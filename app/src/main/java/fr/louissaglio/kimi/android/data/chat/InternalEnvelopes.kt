@@ -33,8 +33,7 @@ object InternalEnvelopes {
 
     // The one text-level strip the web client does beyond origin-based hiding:
     // the image-compression caption inlined next to uploads (agent-core
-    // buildImageCompressionCaption; rerouted through <system-reminder> on newer
-    // servers, but older transcripts carry it inline).
+    // buildImageCompressionCaption).
     private val IMAGE_CAPTION_RE =
         Regex("""<system>Image compressed to fit model limits:[\s\S]*?</system>""")
 

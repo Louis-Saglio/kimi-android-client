@@ -93,8 +93,8 @@ fun SessionsScreen(
     onNavigateToChat: (Session) -> Unit = {},
     onNavigateToArchived: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
-    /** Nav-result flag (ticket 132): true when a restore on the archived screen is
-     * pending the main list's heal refresh. Consumed into a silentRefresh, then reset. */
+    /** Nav-result flag: true when a restore on the archived screen is pending the main
+     * list's heal refresh. Consumed into a silentRefresh, then reset. */
     restoredFromArchive: Boolean = false,
     onRestoredFromArchiveConsumed: () -> Unit = {},
     viewModel: SessionListViewModel = hiltViewModel(),
@@ -120,16 +120,15 @@ fun SessionsScreen(
                     snackbarHostState.showSnackbar(effect.message)
                 is SessionListViewModel.Effect.SessionCreated ->
                     onNavigateToChat(effect.session)
-                // Ticket 128: the forked row is already inserted; the user stays in
-                // the list and gets a confirmation (failures carry the server's message).
+                // The forked row is already inserted; the user stays in the list and gets
+                // a confirmation (failures carry the server's message).
                 is SessionListViewModel.Effect.SessionForked ->
                     snackbarHostState.showSnackbar("Session forked")
                 is SessionListViewModel.Effect.ForkFailed ->
                     snackbarHostState.showSnackbar(effect.message)
-                // Ticket 131: no confirmation dialog on archive — the row is already
-                // gone; the undo snackbar is the safety net (the app's first undo
-                // precedent). An action snackbar gets the Long duration so the Undo
-                // tap stays reachable.
+                // No confirmation dialog on archive: the row is already gone and the undo
+                // snackbar is the safety net. An action snackbar gets the Long duration
+                // so the Undo tap stays reachable.
                 is SessionListViewModel.Effect.SessionArchived -> {
                     val result = snackbarHostState.showSnackbar(
                         message = "Session archived",
@@ -142,8 +141,8 @@ fun SessionsScreen(
                     snackbarHostState.showSnackbar(effect.message)
                 is SessionListViewModel.Effect.RestoreFailed ->
                     snackbarHostState.showSnackbar(effect.message)
-                // Ticket 151: delete has no undo — a failure is the only snackbar the
-                // flow emits (success and already-gone 40401 just drop the row).
+                // Delete has no undo: a failure is the only snackbar the flow emits
+                // (success and already-gone 40401 just drop the row).
                 is SessionListViewModel.Effect.DeleteFailed ->
                     snackbarHostState.showSnackbar(effect.message)
             }
@@ -152,8 +151,8 @@ fun SessionsScreen(
     // Fires on first composition and whenever the screen becomes visible again
     // (back from chat/settings, app foregrounded).
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onScreenStarted() }
-    // The live-status socket (ticket 087) only runs while the list is visible:
-    // chat open or app backgrounded → ON_STOP closes it.
+    // The live-status socket only runs while the list is visible: chat open or app
+    // backgrounded → ON_STOP closes it.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onScreenStopped() }
     SessionsContent(
         uiState = uiState,
@@ -213,13 +212,12 @@ private fun SessionsContent(
             TopAppBar(
                 title = { Text("Kimi Code") },
                 actions = {
-                    // Global message search (ticket 146).
                     IconButton(onClick = onNavigateToSearch) {
                         Icon(SearchIcon, contentDescription = "Search messages")
                     }
-                    // Flat ↔ grouped toggle (ticket 115): the icon is the mode a tap
-                    // switches TO — a list glyph while grouped, the workspace folder
-                    // while flat. The icon carries the state; the tint stays neutral.
+                    // Flat ↔ grouped toggle: the icon is the mode a tap switches TO, a
+                    // list glyph while grouped, the workspace folder while flat. The icon
+                    // carries the state; the tint stays neutral.
                     IconButton(onClick = onViewModeToggle) {
                         Icon(
                             imageVector =
@@ -231,9 +229,9 @@ private fun SessionsContent(
                     IconButton(onClick = onNavigateToSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
-                    // Session management lives next to the session list (ticket 132):
-                    // the overflow hosts the archived sessions entry; Settings stays
-                    // about connection and server config. The chat overflow's idiom.
+                    // Session management lives next to the session list: the overflow
+                    // hosts the archived sessions entry; Settings stays about connection
+                    // and server config. The chat overflow's idiom.
                     var menuExpanded by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
@@ -271,7 +269,8 @@ private fun SessionsContent(
         ) {
             when {
                 !uiState.hasContent && uiState.error != null ->
-                    // verticalScroll makes the otherwise static state reach pull-to-refresh's nested scroll.
+                    // verticalScroll makes the otherwise static state reach pull-to-refresh's
+                    // nested scroll.
                     ErrorState(
                         uiState.error,
                         onRetry,
@@ -447,12 +446,12 @@ private fun SessionList(
 }
 
 /**
- * The grouped view (ticket 115): one header per workspace group — its 114 label plus
- * the group's full server-side count — followed by the group's rows, indented to read
- * as the header's children. A group holding fewer rows than its total gets a footer
- * (ticket 116) that pages the rest of the workspace five at a time; once rows beyond
- * the first page are on screen the footer also offers show less. Tapping the header
- * folds the group away, leaving only the header.
+ * The grouped view: one header per workspace group (its disambiguated label plus the
+ * group's full server-side count), followed by the group's rows, indented to read as
+ * the header's children. A group holding fewer rows than its total gets a footer that
+ * pages the rest of the workspace five at a time; once rows beyond the first page are
+ * on screen the footer also offers show less. Tapping the header folds the group away,
+ * leaving only the header.
  */
 @Composable
 private fun GroupedSessionList(
@@ -576,7 +575,7 @@ internal fun LoadMoreFooter(error: String?, onRetry: () -> Unit) {
 }
 
 /**
- * A group's footer (ticket 116), mirroring the flat list's [LoadMoreFooter]: spinner
+ * A group's footer, mirroring the flat list's [LoadMoreFooter]: spinner
  * while the next page loads, error with retry when the last attempt failed, the
  * show-more button while the group has more sessions server-side. [onShowLess] is
  * non-null once rows beyond the first page are on screen — show less hides the last
@@ -624,12 +623,11 @@ internal fun SessionRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // The row ellipsizes the name to one line; long-press reveals it whole (ticket
-    // 117) and offers the fork (ticket 128), archive (ticket 131) and delete
-    // (ticket 151) actions.
+    // The row ellipsizes the name to one line; long-press reveals it whole and offers
+    // the fork, archive and delete actions.
     var fullNameShown by remember { mutableStateOf(false) }
-    // Delete is the one action that asks again (ticket 151): archive has its undo
-    // snackbar, deletion has none server-side.
+    // Delete is the one action that asks again: archive has its undo snackbar, deletion
+    // has none server-side.
     var deleteConfirmShown by remember { mutableStateOf(false) }
     if (fullNameShown) {
         SessionFullNameDialog(
@@ -659,8 +657,8 @@ internal fun SessionRow(
             )
         },
         supportingContent = {
-            // "<label> · <date>" when the session's cwd yields a workspace label
-            // (ticket 114), the bare date when it has none.
+            // "<label> · <date>" when the session's cwd yields a workspace label, the
+            // bare date when it has none.
             Text(
                 text = listOfNotNull(workspaceLabel, formatTimestamp(session.updatedAt)).joinToString(" · "),
                 maxLines = 1,
@@ -668,14 +666,14 @@ internal fun SessionRow(
             )
         },
         trailingContent = {
-            // Web parity (ticket 145): running is a spinner; the blue dot is the
-            // web's unread marker — a turn finished that the user hasn't opened yet.
+            // Running is a spinner; the blue dot is the web's unread marker: a turn
+            // finished that the user hasn't opened yet.
             when {
                 // A pending interaction reads as "needs me" and wins over "working": a
                 // session blocked on an approval or question is not making progress.
                 session.isAwaitingInteraction -> NeedsAttentionBadge()
-                // The spinner wins while running; the interrupted badge (ticket 159)
-                // shows on an idle row only, ahead of the unread dot (web order).
+                // The spinner wins while running; the interrupted badge shows on an idle
+                // row only, ahead of the unread dot (web order).
                 session.isRunning -> CircularProgressIndicator(
                     modifier = Modifier
                         .size(14.dp)
@@ -700,11 +698,10 @@ internal fun SessionRow(
 }
 
 /**
- * The long-press row dialog (ticket 117): the full selectable name, then one action
- * row per session action — Fork (ticket 128), Archive (ticket 131, the undo
- * snackbar's entry point), Delete (ticket 151, the destructive one — it swaps to a
- * confirmation dialog instead of firing directly). Actions dismiss the dialog
- * before firing.
+ * The long-press row dialog: the full selectable name, then one action row per session
+ * action: Fork, Archive (the undo snackbar's entry point) and Delete (the destructive
+ * one, which swaps to a confirmation dialog instead of firing directly). Actions
+ * dismiss the dialog before firing.
  */
 @Composable
 private fun SessionFullNameDialog(
@@ -724,10 +721,9 @@ private fun SessionFullNameDialog(
                     // when present, otherwise the full cwd path, the id last.
                     Text(session.title?.takeIf { it.isNotBlank() } ?: session.cwd ?: session.id)
                 }
-                // Forking a running session always fails server-side (40901 — ticket
-                // 127), so the action pre-disables, like the chat overflow item.
-                // Archive stays enabled: the server has no busy guard (verified live
-                // 2026-09-14 on 0.42.0 — ticket 131).
+                // Forking a running session always fails server-side (40901), so the
+                // action pre-disables, like the chat overflow item. Archive stays
+                // enabled: the server has no busy guard.
                 DialogActionRow(
                     icon = ForkIcon,
                     label = "Fork session",
@@ -765,10 +761,9 @@ private fun SessionFullNameDialog(
 }
 
 /**
- * Delete's second step (ticket 151): deletion is final — the server has no restore
- * and the app offers no undo — so unlike archive the action confirms first. The
- * confirm button carries the destructive error color (the job screen's Stop
- * precedent).
+ * Delete's second step: deletion is final (the server has no restore and the app
+ * offers no undo), so unlike archive the action confirms first. The confirm button
+ * carries the destructive error color, like the job screen's Stop.
  */
 @Composable
 private fun DeleteSessionConfirmDialog(
@@ -826,9 +821,9 @@ private fun NeedsAttentionBadge() {
 }
 
 /**
- * The interrupted-last-turn badge (ticket 159): a small warning-toned glyph meaning the
- * last turn did not complete. A triage hint on a crowded row, not an alarm — icon-only,
- * the 135 amber so it never reads as an error.
+ * The interrupted-last-turn badge: a small warning-toned glyph meaning the last turn
+ * did not complete. A triage hint on a crowded row, not an alarm: icon-only, in the
+ * warning amber so it never reads as an error.
  */
 @Composable
 private fun InterruptedBadge() {

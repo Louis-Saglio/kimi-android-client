@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Sparkles glyph (Material Symbols "auto_awesome", Apache-2.0 path data) for the
- * swarm card (ticket 134). `Icon` tints it via `LocalContentColor`, so the fill
+ * swarm card. `Icon` tints it via `LocalContentColor`, so the fill
  * is black.
  */
 val SparklesIcon: ImageVector by lazy {

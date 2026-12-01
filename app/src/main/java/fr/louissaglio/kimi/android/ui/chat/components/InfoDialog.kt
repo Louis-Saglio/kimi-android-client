@@ -5,9 +5,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 
-/** Shared read-only dialog (ticket 071): a title, caller-supplied content and a single
- * OK that dismisses — the compaction summary and the context-usage details both were
- * hand-rolled copies of this. */
+/** Shared read-only dialog: a title, caller-supplied content and a single OK that
+ * dismisses. */
 @Composable
 internal fun InfoDialog(
     title: String,

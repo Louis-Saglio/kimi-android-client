@@ -1,26 +1,24 @@
 package fr.louissaglio.kimi.android.data.chat
 
 /**
- * The continuation blocks of an `Agent` call's result text (ticket 158 —
- * docs/server-api.md, Sub-agents): the trailing `resume_hint:` block (0.43.0
- * foreground results, 0.31.0 background stubs and killed-task notifications)
- * and the `next_step:` block (background stubs only — what happens next
- * automatically). Both are single `key: value` lines at column 0, parsed
- * verbatim like the result's other head fields. Pre-0.43.0 foreground results
- * carry neither — every helper then yields null and the surfaces render
- * exactly as before.
+ * The continuation blocks of an `Agent` call's result text (docs/server-api.md,
+ * Sub-agents): the trailing `resume_hint:` block (foreground results, background
+ * stubs and killed-task notifications) and the `next_step:` block (background stubs
+ * only — what happens next automatically). Both are single `key: value` lines at
+ * column 0, parsed verbatim like the result's other head fields. A result carrying
+ * neither makes every helper yield null.
  */
 fun agentResumeHintOf(toolName: String, output: String): String? =
     agentResultField(toolName, output, "resume_hint")
 
-/** The `next_step:` block of a background spawn's result stub (ticket 158);
+/** The `next_step:` block of a background spawn's result stub;
  * null for foreground results and non-`Agent` calls. */
 fun agentNextStepOf(toolName: String, output: String): String? =
     agentResultField(toolName, output, "next_step")
 
 /**
  * The suggested `Agent(resume="agent-N", prompt="…")` call text inside a
- * `resume_hint:` block (ticket 158) — the composer prefill payload behind the
+ * `resume_hint:` block — the composer prefill payload behind the
  * "Next step" section's Continue action. The user reviews and sends it; the
  * server executes it as the next prompt's tool call (no dedicated resume
  * endpoint exists). Verbatim, ids untranslated; null when the hint carries no

@@ -55,19 +55,18 @@ import java.time.Instant
 import kotlinx.coroutines.delay
 
 /**
- * Background-bash job screen (ticket 096): the job's description in the title, a
- * status line (glyph + label + elapsed — ticking every second while running), the
- * command, and the Output section (the `task.watch` stream's live tail — ticket 180 —
- * pinned to the newest output; the ended task's summary when nothing streamed). Stop lives in the app bar while
- * running: killing a runaway job is the natural reaction while watching it. Entry
- * points: a linked chat row or the jobs sheet's bash rows — the chat row itself
- * stays free of the log. No full-screen loading gate: the title and the Command
- * section render immediately from the route arguments (the tapped row's call
+ * Background-bash job screen: the job's description in the title, a status line
+ * (glyph + label + elapsed, ticking every second while running), the command, and the
+ * Output section (the `task.watch` stream's live tail, pinned to the newest output;
+ * the ended task's summary when nothing streamed). Stop lives in the app bar while
+ * running. Entry points: a linked chat row or the jobs sheet's bash rows; the chat
+ * row itself stays free of the log. No full-screen loading gate: the title and the
+ * Command section render immediately from the route arguments (the tapped row's call
  * input); the status line waits for the task's frame (it carries started_at).
  *
- * Store-backed mode (ticket 098 — a sub-agent-owned task, opened from a sub-agent
- * page): no output (an explicit placeholder instead), no Stop; the status line
- * follows the sub-agent store's record of the child's task frames.
+ * Store-backed mode (a sub-agent-owned task, opened from a sub-agent page): no output
+ * (an explicit placeholder instead), no Stop; the status line follows the sub-agent
+ * store's record of the child's task frames.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,8 +79,8 @@ fun JobDetailScreen(
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect -> snackbarHostState.showSnackbar(effect.message) }
     }
-    // The socket-gate registration is scoped to visibility (the SubagentScreen
-    // precedent): the session socket stays collected while this screen is on top.
+    // The socket-gate registration is scoped to visibility: the session socket stays
+    // collected while this screen is on top.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onScreenStarted() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onScreenStopped() }
     Scaffold(
@@ -101,8 +100,8 @@ fun JobDetailScreen(
                     }
                 },
                 actions = {
-                    // No Stop in store-backed mode (ticket 098): the sub-agent's own
-                    // task controls are not wired (no ticket owns them yet).
+                    // No Stop in store-backed mode: the sub-agent's own task controls
+                    // are not wired.
                     if (!uiState.storeBacked && uiState.status == Job.Status.Running) {
                         TextButton(onClick = viewModel::onStop) {
                             Text("Stop", color = MaterialTheme.colorScheme.error)
@@ -122,8 +121,8 @@ fun JobDetailScreen(
 
 @Composable
 private fun JobDetailContent(uiState: JobDetailViewModel.UiState) {
-    // The 1 s elapsed ticker (the jobs sheet's taskClock model): ticks only while the
-    // job runs; a terminal job's elapsed stays frozen at completed_at.
+    // The 1 s elapsed ticker: ticks only while the job runs; a terminal job's elapsed
+    // stays frozen at completed_at.
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(uiState.status) {
         if (uiState.status == Job.Status.Running) {
@@ -162,10 +161,10 @@ private fun JobDetailContent(uiState: JobDetailViewModel.UiState) {
     }
 }
 
-/** Glyph + plain-English label + elapsed (`mm:ss`, `h:mm:ss` past an hour — the
- * shared [formatElapsed]). While running with a known kill budget (ticket 097) the
- * line reads `running · <elapsed> / <budget>` — `· default` appended when the budget
- * is the harness's 600 s fallback — and a determinate bar fills toward the budget,
+/** Glyph + plain-English label + elapsed (`mm:ss`, `h:mm:ss` past an hour: the shared
+ * [formatElapsed]). While running with a known kill budget the line reads
+ * `running · <elapsed> / <budget>` (`· default` appended when the budget is the
+ * harness's 600 s fallback) and a determinate bar fills toward the budget,
  * state-driven by the 1 s ticker (no infinite animation; the fraction coerces to
  * 0..1, a job can outlive a stale default). A live-recorded timeout reads
  * "timed out after <budget-or-elapsed>" in place of "failed" (outcome `timed_out`). */
@@ -255,13 +254,13 @@ private fun JobSection(title: String, modifier: Modifier = Modifier, content: @C
     }
 }
 
-/** The output text (the ToolDetailBlock recipe): one monospace block scrolling
- * internally, re-pinned to the tail each time it grows while the job runs. While
- * [JobDetailViewModel.UiState.isLoading] (a watch awaiting its first chunk) a small
- * spinner stands in for the block — the rest of the shell already renders from the
- * route-seeded state. A watch error (ticket 180) reads "Output unavailable: …" above
- * the fallback block. In store-backed mode (ticket 098) an explicit placeholder
- * replaces the block: no output channel is wired for a sub-agent-owned task. */
+/** The output text: one monospace block scrolling internally, re-pinned to the tail
+ * each time it grows while the job runs. While [JobDetailViewModel.UiState.isLoading]
+ * (a watch awaiting its first chunk) a small spinner stands in for the block; the
+ * rest of the shell already renders from the route-seeded state. A watch error reads
+ * "Output unavailable: …" above the fallback block. In store-backed mode an explicit
+ * placeholder replaces the block: no output channel is wired for a sub-agent-owned
+ * task. */
 @Composable
 private fun JobOutputBlock(uiState: JobDetailViewModel.UiState, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

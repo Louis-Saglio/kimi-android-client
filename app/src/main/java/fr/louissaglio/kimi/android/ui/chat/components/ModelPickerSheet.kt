@@ -39,7 +39,7 @@ import fr.louissaglio.kimi.android.ui.common.formatTokenCount
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-/** Model picker bottom sheet (ticket 031, redesigned 108): every server model, grouped
+/** Model picker bottom sheet: every server model, grouped
  * by provider — one collapsible section per distinct [ServerModel.provider] headed by the
  * raw provider id, the server's ordering kept inside each group. The sheet opens compact:
  * only the group holding the effective model starts expanded (fallback: the server
@@ -48,13 +48,13 @@ import java.time.format.DateTimeFormatter
  * "Default" badge on the server-wide default and a check on the effective one (the
  * session's choice, else the default); models sharing a display name across providers get
  * their model id appended to the subtitle ("1M context · kimi-code/k3-256k") so the rows
- * stay distinguishable. The thinking effort (ticket 032) sits pinned below the groups as
+ * stay distinguishable. The thinking effort sits pinned below the groups as
  * one compact row — a "Thinking" label plus one segment per supported effort, like the
  * web picker — hidden entirely for models without `support_efforts`; the selected segment
  * is the EFFECTIVE effort (the stored choice, else the model's `default_effort`). A tap
- * persists but keeps the sheet open (108): model and effort are settable in one visit and
+ * persists but keeps the sheet open: model and effort are settable in one visit and
  * the effort row visibly follows a model change; dismissal is by scrim/swipe. Settings
- * reuses the sheet (109) to edit the SERVER default: there `currentModelId` is the server
+ * reuses the sheet to edit the SERVER default: there `currentModelId` is the server
  * default and `serverDefaultModel` is null — the check alone marks the current value, the
  * "Default" badge would be noise. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,20 +68,20 @@ internal fun ModelPickerSheet(
     selectedEffort: String?,
     /** The current model's server default effort, used when nothing is stored. */
     defaultEffort: String?,
-    /** Ticket 170: the active effort's English description (managed provider only,
+    /** The active effort's English description (managed provider only,
      * already gated by the caller); null renders nothing. */
     effortDescription: String? = null,
     onModelSelected: (String) -> Unit,
     onEffortSelected: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // The upgrade guide is a read-only read of catalog metadata (ticket 166): opening
+    // The upgrade guide is a read-only read of catalog metadata: opening
     // it never selects a model or touches the stored/session preference.
     var upgradeGuide by remember { mutableStateOf<ServerModel?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
-            // Display names collide across providers (two "K3-256k" rows on one
-            // server, 108) — colliding names get the model id in the subtitle.
+            // Display names can collide across providers: colliding names get the model id
+            // in the subtitle.
             val collidingNames = availableModels.groupingBy { it.displayName }.eachCount()
             // groupBy keeps encounter order: providers and their models stay server-ordered.
             val groups = availableModels.groupBy { it.provider }
@@ -125,7 +125,7 @@ internal fun ModelPickerSheet(
                             )
                             if (upgrade != null) {
                                 // Outside the check row on purpose: the row tap selects
-                                // the model, the guide is a read-only detour (ticket 166).
+                                // the model, the guide is a read-only detour.
                                 TextButton(
                                     onClick = { upgradeGuide = model },
                                     modifier = Modifier.padding(start = 16.dp),
@@ -144,7 +144,7 @@ internal fun ModelPickerSheet(
                     effectiveEffort = selectedEffort ?: defaultEffort,
                     onEffortSelected = onEffortSelected,
                 )
-                // The cloud's English description of the active effort (ticket 170):
+                // The cloud's English description of the active effort:
                 // the three bare labels carry no hint of what `max` costs otherwise.
                 if (effortDescription != null) {
                     Text(
@@ -166,8 +166,7 @@ internal fun ModelPickerSheet(
     }
 }
 
-/** Collapsible header of a provider group: the old section-header styling (032/108) with
- * a chevron marking the expansion state. */
+/** Collapsible header of a provider group, with a chevron marking the expansion state. */
 @Composable
 private fun ProviderGroupHeader(provider: String, expanded: Boolean, onToggle: () -> Unit) {
     Row(

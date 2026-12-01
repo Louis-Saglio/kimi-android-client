@@ -9,7 +9,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * A resolved (answered or dismissed) `AskUserQuestion` call, rebuilt locally from
- * the tool row's own strings (ticket 089) — no server round-trip:
+ * the tool row's own strings, with no server round-trip:
  *
  * - the call args (`input`): `{"questions":[{"question","header","options":
  *   [{"label","description"}],"multi_select":false}]}` — the tool schema carries
@@ -20,7 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
  *
  * Answer values resolve to options by label match; anything unmatched is the free-text
  * ("Other") answer. Single-select items (`multi_select: false`) match the whole string.
- * Multi-select items (ticket 090) come back flattened as labels joined with `", "`
+ * Multi-select items come back flattened as labels joined with `", "`
  * (`"Red, Blue"`, free text appended the same way for `multi_with_other`): the value is
  * split on `", "`, segments matching an option label mark it selected, unmatched
  * segments rejoin as the Other text.
@@ -35,7 +35,7 @@ data class ResolvedQuestion(
         val header: String,
         val text: String,
         val options: List<Option>,
-        /** True when the item was asked multi-select (090); absent in the input = false. */
+        /** True when the item was asked multi-select; absent in the input = false. */
         val multiSelect: Boolean,
         /** The matched option labels of the answer, in answer order; empty when none matched. */
         val selectedLabels: List<String>,
@@ -49,7 +49,7 @@ data class ResolvedQuestion(
     val dismissed: Boolean get() = note != null
 }
 
-/** The read-only card reuses the live `QuestionCard` (ticket 089): this adapts a
+/** The read-only card reuses the live `QuestionCard`: this adapts a
  * [ResolvedQuestion] to the card's model — synthesized item/option ids in the
  * server's own `q_<i>` / `opt_<i>_<o>` convention, and the card's draft maps
  * prefilled with the given answers. */
@@ -118,14 +118,13 @@ object ResolvedQuestionParser {
                     description = option["description"]?.jsonPrimitive?.contentOrNull,
                 )
             } ?: return null
-            // The answer key is the question text on current transcripts; legacy
-            // transcripts keyed answers by the synthesized q_<index> id (same
-            // fallback as the web client's askUserToolParse).
+            // The answer key is the question text, falling back to the synthesized
+            // q_<index> id (same as the web client's askUserToolParse).
             val value = answers[text]?.jsonPrimitive?.contentOrNull
                 ?: answers["q_${questions.indexOf(element)}"]?.jsonPrimitive?.contentOrNull
             if (multiSelect) {
                 // Multi answers come back flattened: labels joined with ", ", the
-                // multi_with_other free text appended the same way (090). Segments
+                // multi_with_other free text appended the same way. Segments
                 // matching an option label select it; the rest rejoins as Other.
                 val segments = value?.split(", ")?.filter { it.isNotEmpty() }.orEmpty()
                 val (matched, unmatched) = segments.partition { s -> options.any { it.label == s } }

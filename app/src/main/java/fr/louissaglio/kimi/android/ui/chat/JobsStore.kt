@@ -9,14 +9,13 @@ import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** One background job as the jobs widget renders it (ticket 092): a background
- * sub-agent or shell task — mapped from the task frame by [toBackgroundJob] (ticket
- * 179). [agentId] links a sub-agent job to its page (the frame's `child_agent_id`);
- * null on bash jobs. [timedOut] retains that the terminal cause was the kill budget
- * (ticket 097 — outcome `timed_out`, which [status] collapses to Failed). Terminal
- * jobs linger until the session is left — no eviction. [startedAt] is null when the
- * frame carried none, and on a job healed from a transcript `task` origin (ticket
- * 099): unknown stays unknown instead of a sentinel. */
+/** One background job as the jobs widget renders it: a background sub-agent or shell
+ * task, mapped from the task frame by [toBackgroundJob]. [agentId] links a sub-agent
+ * job to its page (the frame's `child_agent_id`); null on bash jobs. [timedOut]
+ * retains that the terminal cause was the kill budget (outcome `timed_out`, which
+ * [status] collapses to Failed). Terminal jobs linger until the session is left, with
+ * no eviction. [startedAt] is null when the frame carried none, and on a job healed
+ * from a transcript `task` origin: unknown stays unknown instead of a sentinel. */
 data class Job(
     val taskId: String,
     val kind: Kind,
@@ -38,18 +37,17 @@ data class Job(
 }
 
 /**
- * The jobs-widget collaborator (ticket 092 — the 065/072 pattern): the background-task
- * list backing the composer pill and its sheet. A logic holder, NOT a second state
- * source: [ChatViewModel.UiState.jobs] stays the single state holder — intents arrive
- * as calls, updates report back through [updateState] and one-shot effects through
- * [sendEffect] (the DeltaCoalescer callback pattern).
+ * The background-task list behind the composer pill and its sheet. A logic holder, NOT
+ * a second state source: [ChatViewModel.UiState.jobs] stays the single state holder.
+ * Intents arrive as calls, updates report back through [updateState] and one-shot
+ * effects through [sendEffect].
  *
- * Event-driven, NO polling, no REST (ticket 179 — server 2.5.0 removed `/tasks`): fed
- * by the main agent's `task.list` (every connection's running tasks, before the
- * subscribe ack — the cold-start seed and the reconnect heal, [onListed]) and its
- * full-state `task` frames ([onUpdated]), a task control's replied state included.
- * Only background tasks are jobs ([toBackgroundJob]): a foreground task's tool call
- * is its UI home until `task.background` detaches it.
+ * Event-driven, no polling and no REST route for tasks: fed by the main agent's
+ * `task.list` (every connection's running tasks, before the subscribe ack: the
+ * cold-start seed and the reconnect heal, [onListed]) and its full-state `task` frames
+ * ([onUpdated]), a task control's replied state included. Only background tasks are
+ * jobs ([toBackgroundJob]): a foreground task's tool call is its UI home until
+ * `task.background` detaches it.
  */
 internal class JobsStore(
     private val scope: () -> CoroutineScope,
@@ -108,10 +106,10 @@ internal class JobsStore(
     }
 }
 
-/** The task frame → the jobs widget's [Job] (ticket 179), or null when the task is no
- * job: an `other`-kind task (e.g. a background question — its card is the UI) or a
- * foreground (`detached:false`) one, whose waiting tool call already renders it.
- * Shared with SubagentStreamStore, whose records hold the sub-agent-owned jobs. */
+/** The task frame → the jobs widget's [Job], or null when the task is no job: an
+ * `other`-kind task (e.g. a background question: its card is the UI) or a foreground
+ * (`detached:false`) one, whose waiting tool call already renders it. Shared with
+ * SubagentStreamStore, whose records hold the sub-agent-owned jobs. */
 internal fun TaskState.toBackgroundJob(): Job? {
     val kind = when (kind) {
         TaskState.Kind.Shell -> Job.Kind.Bash
@@ -134,7 +132,7 @@ internal fun TaskState.toBackgroundJob(): Job? {
 /** An ended task's outcome → the job's terminal status: `killed` → Cancelled,
  * `completed` → Completed, everything else (`failed`, `timed_out`, `lost`, or an
  * outcome this build does not know) → Failed. Shared with SubagentStreamStore, whose
- * transcript task-origin healing (ticket 099) maps the origin's outcome through it. */
+ * transcript task-origin healing maps the origin's outcome through it. */
 internal fun TaskOutcome?.toJobStatus(): Job.Status = when (this) {
     TaskOutcome.Completed -> Job.Status.Completed
     TaskOutcome.Killed -> Job.Status.Cancelled

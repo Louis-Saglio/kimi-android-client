@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
 
 /**
- * Device-local "turn finished, not yet viewed" markers (ticket 145), one JSON file
+ * Device-local "turn finished, not yet viewed" markers, one JSON file
  * per server — the Android port of the web client's `kimi-web.unread` localStorage
  * map. The server has no unread concept: a mark comes from an observed work_changed
  * idle frame (reason "completed") and clears when the session is opened. Same
@@ -25,7 +25,7 @@ class UnreadSessionsStore(
 
     private val states = mutableMapOf<String, MutableStateFlow<Set<String>>>()
 
-    /** [serverKey]'s unread ids; the first access per key loads them from disk. Blocking on that first call. */
+    /** [serverKey]'s unread ids; the first access per key loads them from disk, blocking. */
     @Synchronized
     fun unreadIds(serverKey: String): StateFlow<Set<String>> = stateFor(serverKey).asStateFlow()
 

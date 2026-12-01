@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * One file's before/after viewer for a turn (ticket 150): both phases
+ * One file's before/after viewer for a turn: both phases
  * (`start`/`end`) are fetched in parallel on open, so the Before/After toggle
  * switches instantly; each side carries its own error state with a per-side retry.
  * The data is committed history — like the changes list, there is no poll and no
@@ -66,7 +66,7 @@ class TurnFileContentViewModel @Inject constructor(
         field = MutableStateFlow(UiState(path))
 
     init {
-        // Both sides on open (ticket 150): the toggle never waits on the network.
+        // Both sides on open: the toggle never waits on the network.
         fetch(Tab.Before)
         fetch(Tab.After)
     }
@@ -85,7 +85,7 @@ class TurnFileContentViewModel @Inject constructor(
         viewModelScope.launch {
             chatRepository.getFileContent(settingsRepository.current(), sessionId, turnId, path, tab.phase)
                 .onSuccess { snapshot ->
-                    // The snapshot version is a debugging aid (ticket 150) — logged,
+                    // The snapshot version is a debugging aid — logged,
                     // displayed nowhere.
                     Log.d(TAG, "${tab.phase.wire} snapshot of $path at turn $turnId: version ${snapshot?.version}")
                     updateSide(tab) { it.copy(resolved = true, snapshot = snapshot, error = null) }

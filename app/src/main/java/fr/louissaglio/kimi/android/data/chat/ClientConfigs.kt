@@ -9,10 +9,10 @@ import kotlinx.serialization.json.contentOrNull
 
 /**
  * The two named cloud configs behind `POST /api/v1/client_configs`
- * (docs/server-api.md, Client configs — tickets 167/170): `model_switch_confirm`
+ * (docs/server-api.md, Client configs): `model_switch_confirm`
  * asks the client to confirm a model switch, `effort_switch_confirm` supplies
  * thinking-effort descriptions and optional confirmation rules. Both are optional
- * cloud policy: a null/disabled config leaves today's immediate selection intact.
+ * cloud policy: a null/disabled config leaves selection immediate.
  *
  * They share one rule shape: `from`/`to` are a string or a non-empty string array,
  * `*` matches anything, `session_type` is `old`/`new`/`all`, and the localized
@@ -52,14 +52,12 @@ data class SwitchConfirm(
         if (!enabled) null else rules.firstOrNull { it.matches(fromId, toId, age) }
 }
 
-/** `effort_switch_confirm` (ticket 170): the per-effort English descriptions and the
+/** `effort_switch_confirm`: the per-effort English descriptions and the
  * optional change-confirmation section. */
 data class EffortSwitchConfig(
     val descriptions: Map<String, String>,
     val confirm: SwitchConfirm,
 )
-
-// --- Wire DTOs ---------------------------------------------------------------
 
 /** `data` of a `POST /api/v1/client_configs` answer. [config] is null for an
  * unregistered name or an absent/malformed cloud value — both mean "no policy". */

@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * One turn's file-changes list (ticket 149): a plain one-shot fetch of
+ * One turn's file-changes list: a plain one-shot fetch of
  * `GET .../file-history/changes?turn_id=N` — the data is committed history, so
  * there is no poll and no socket interest (unlike the job screen). A turn with
  * nothing recorded (`recorded: false`, changes empty) renders the empty state.

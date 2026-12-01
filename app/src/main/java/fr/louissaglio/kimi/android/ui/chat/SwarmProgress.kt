@@ -1,17 +1,16 @@
 package fr.louissaglio.kimi.android.ui.chat
 
-/** The aggregate of one `AgentSwarm` call's member phases (ticket 135). */
+/** The aggregate of one `AgentSwarm` call's member phases. */
 internal enum class SwarmAggregateStatus { Running, Failed, Cancelled, Completed }
 
 /**
- * The swarm aggregate (ticket 135): the pure derivation behind the chat timeline's
- * swarm card (ToolRows' SwarmCard) and the roster screen's summary strip
- * (SwarmScreen). Input is the member list plus the call's expected total (the
+ * The swarm aggregate: the pure derivation behind the chat timeline's swarm card
+ * (ToolRows' SwarmCard) and the roster screen's summary strip (SwarmScreen). Input is
+ * the member list plus the call's expected total (the
  * `ToolPayload.AgentSwarm.expectedTotal` from the call's args — known before all
  * members have spawned) and the call's own running flag; output is the per-phase
- * counts, the done/total pair and the aggregate status. Mirroring the web's
- * 0.43.0 swarm-card: a deliberately stopped member (Cancelled) never counts as
- * failed.
+ * counts, the done/total pair and the aggregate status. As on the web, a deliberately
+ * stopped member (Cancelled) never counts as failed.
  */
 internal data class SwarmProgress(
     val queued: Int,
@@ -23,7 +22,7 @@ internal data class SwarmProgress(
     val expectedTotal: Int?,
     val toolRunning: Boolean,
     /** The shared model line ("model · effort") when every member carries the same
-     * non-null pair, null when mixed or unknown (ticket 135, web parity). */
+     * non-null pair, null when mixed or unknown. */
     val modelLine: String?,
 ) {
     val members: Int get() = queued + working + suspended + completed + failed + cancelled
@@ -37,7 +36,7 @@ internal data class SwarmProgress(
 
     val inProgress: Int get() = queued + working + suspended
 
-    /** The matrix (ticket 135): Running while any member is active or the call
+    /** The matrix: Running while any member is active or the call
      * itself still runs; then Failed when any member failed; then Cancelled when
      * at least one member was cancelled and none completed; else Completed —
      * including the empty-members settled case. */

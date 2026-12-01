@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Shield glyph (Material Icons "shield", Apache-2.0 path data) for the permission-mode
- * affordances (ticket 141): the composer chip carries it for every mode, and the picker
+ * affordances: the composer chip carries it for every mode, and the picker
  * sheet's "Ask When Needed" row reuses it. `Icon` tints it via `LocalContentColor`, so
  * the fill is black.
  */

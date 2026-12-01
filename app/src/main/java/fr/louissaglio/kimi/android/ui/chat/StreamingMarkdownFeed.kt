@@ -1,13 +1,11 @@
 package fr.louissaglio.kimi.android.ui.chat
 
 /**
- * Append-only feeding logic for `StreamingMarkdownState` (ticket 082). The
- * timeline publishes FULL text snapshots per message (the coalesced stream),
- * while the renderer's streaming state only accepts `append(chunk)`: this
- * holder tracks what the state has already consumed ([fed]) and classifies
- * each new snapshot as an append, a no-op, or a reset (different message in
- * this row slot, history replace). Pure logic holder so the decision is
- * unit-testable off the composition.
+ * Append-only feeding logic for `StreamingMarkdownState`. The timeline publishes FULL
+ * text snapshots per message (the coalesced stream), while the renderer's streaming
+ * state only accepts `append(chunk)`: this holder tracks what the state has already
+ * consumed ([fed]) and classifies each new snapshot as an append, a no-op, or a reset
+ * (different message in this row slot, history replace).
  */
 internal class StreamingMarkdownFeed {
 
@@ -19,7 +17,7 @@ internal class StreamingMarkdownFeed {
         /** [chunk] is the not-yet-consumed suffix of the new snapshot. */
         data class Append(val chunk: String) : Action
 
-        /** The new snapshot is not an extension of [fed] — the state must be discarded and re-seeded. */
+        /** The new snapshot is not an extension of [fed]: the state is discarded and re-seeded. */
         data object Reset : Action
 
         data object None : Action

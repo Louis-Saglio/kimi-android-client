@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 
 /** Full-screen error with a Retry button, shared by the chat and sessions screens.
  * Retry needs no enabled gate: every ViewModel clears the error synchronously on the
- * tap, so this state swaps out in the same frame (ticket 071). [modifier] slots
+ * tap, so this state swaps out in the same frame. [modifier] slots
  * between the fill and the padding: the sessions screen passes a verticalScroll so the
  * otherwise static state reaches pull-to-refresh's nested scroll. */
 @Composable

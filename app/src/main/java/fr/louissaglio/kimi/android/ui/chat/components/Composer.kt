@@ -63,12 +63,12 @@ internal fun ChatInputBar(
     isWorking: Boolean,
     attachments: List<PendingAttachment>,
     modelLabel: String?,
-    /** The chip's effective effort (ticket 108); null on effort-less models. */
+    /** The chip's effective effort; null on effort-less models. */
     modelEffort: String?,
-    /** The session's effective permission mode (ticket 141); null hides the chip
+    /** The session's effective permission mode; null hides the chip
      * until the `agent` frame or a stored pick lands. */
     permissionMode: PermissionMode?,
-    /** The composer's swarm chip (ticket 174): on = the next prompt carries
+    /** The composer's swarm chip: on = the next prompt carries
      * `swarm_mode:true`, off = `false`. */
     swarmMode: Boolean,
     contextUsage: ContextUsage?,
@@ -86,7 +86,7 @@ internal fun ChatInputBar(
     // The composer stays live mid-turn: while the agent works, the send action steers the
     // message into the running turn instead of starting a new prompt (docs/server-api.md,
     // Steer) — the button swaps to a Steer label so the user knows which one will fire.
-    // Attachments alone are sendable (ticket 033); text alone unchanged.
+    // Attachments alone are sendable.
     val canSend = (text.isNotBlank() || attachments.isNotEmpty()) && !isSending
     // imePadding docks the bar above the keyboard (the manifest sets adjustResize).
     Surface(modifier = Modifier.imePadding()) {
@@ -103,10 +103,10 @@ internal fun ChatInputBar(
                     }
                 }
             }
-            // One rounded container echoes the web composer pill (ticket 038): the field
+            // One rounded container echoes the web composer pill: the field
             // spans the full width on top, an action row below holds attach, the model
-            // chip, the context ring, the permission chip (ticket 141), the swarm chip
-            // (ticket 174) and stop/send (ticket 053). The field carries no
+            // chip, the context ring, the permission chip, the swarm chip
+            // and stop/send. The field carries no
             // outline or fill of its own — the container is the boundary.
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
@@ -150,7 +150,7 @@ internal fun ChatInputBar(
                         // and the ring sit in this weighted middle zone, where the model
                         // chip ellipsizes under pressure instead of pushing the turn
                         // controls off screen — with all five elements present the row
-                        // overflowed and the send button was clipped.
+                        // would overflow and clip the send button.
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
@@ -163,9 +163,9 @@ internal fun ChatInputBar(
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                             }
-                            // Context usage right of the model chip (ticket 053): model-scoped
+                            // Context usage right of the model chip: model-scoped
                             // info next to the model it belongs to; hidden until known. The
-                            // ring's dialog carries the compact affordance at ≥80% (057).
+                            // ring's dialog carries the compact affordance at ≥80%.
                             contextUsage?.let {
                                 ContextUsageRing(it, compactEnabled = compactEnabled, onCompact = onCompact)
                             }
@@ -173,7 +173,7 @@ internal fun ChatInputBar(
                             SwarmModeChip(selected = swarmMode, onToggle = onSwarmModeToggle)
                         }
                         if (isWorking) {
-                            // Stop sits with the turn controls (ticket 053), for app- and
+                            // Stop sits with the turn controls, for app- and
                             // web-started turns alike. The filled M3 error/onError pair —
                             // not the tonal errorContainer/error one, which inverts in dark
                             // theme (dark circle, pale glyph): here the glyph stays darker
@@ -200,9 +200,9 @@ internal fun ChatInputBar(
                                 // M3 Buttons default to 40dp tall; the composer row
                                 // keeps every touch target at 48dp.
                                 modifier = Modifier.heightIn(min = 48.dp),
-                                // 16dp instead of M3's 24dp sides (ticket 185): on a
-                                // 360dp phone the default left the middle zone short
-                                // of the ring + permission + swarm chips' 48dp each.
+                                // 16dp instead of M3's 24dp sides: on a 360dp phone the
+                                // default leaves the middle zone short of the ring +
+                                // permission + swarm chips' 48dp each.
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             ) {
                                 Text("Steer")
@@ -223,12 +223,12 @@ internal fun ChatInputBar(
     }
 }
 
-/** Model/effort selector inside the composer (ticket 038): an M3 assist chip with a
+/** Model/effort selector inside the composer: an M3 assist chip with a
  * chevron, opening the ModelPickerSheet. The label carries the effective effort next
- * to the model name (ticket 108 — revisiting 032's sheet-only call), so a glance tells
- * both. The caller caps the chip's width in the composer's weighted middle zone: under
- * pressure the label ellipsizes so the pinned turn controls keep their space. The
- * composer's chips go borderless: the composer pill is their boundary (ticket 185). */
+ * to the model name, so a glance tells both. The caller caps the chip's width in the
+ * composer's weighted middle zone: under pressure the label ellipsizes so the pinned
+ * turn controls keep their space. The composer's chips go borderless: the composer
+ * pill is their boundary. */
 @Composable
 private fun ModelChip(model: String, effort: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     AssistChip(
@@ -260,7 +260,7 @@ private fun ModelChip(model: String, effort: String?, onClick: () -> Unit, modif
     )
 }
 
-/** Permission-mode selector after the context ring (ticket 141): an icon-only M3
+/** Permission-mode selector after the context ring: an icon-only M3
  * assist chip, the mode's own glyph (Hand/Shield/Bolt) in the mode's risk tint plus a
  * chevron, opening the PermissionPickerSheet. The mode changes rarely, so the chip's
  * resting job is the risk signal, which the glyph and tint carry alone; the label
@@ -294,13 +294,13 @@ private fun PermissionModeChip(mode: PermissionMode, onClick: () -> Unit) {
     )
 }
 
-/** Swarm-mode toggle after the permission chip (ticket 174, the web's composer
- * "Swarm" chip): an M3 icon toggle button, the sparkles glyph on the selected
- * (secondaryContainer) fill when on, bare when off. Its state rides every prompt as
- * `swarm_mode`. Icon-only like the permission chip, for the same reason (ticket 185):
- * a "Swarm" label took ~75dp of the middle zone, measured before the weighted model
- * chip, so it starved that chip and was itself squeezed under 48dp mid-turn. The
- * label lives in the semantics; the toggle's Checkbox role announces on/off. */
+/** Swarm-mode toggle after the permission chip (the web's composer "Swarm" chip): an
+ * M3 icon toggle button, the sparkles glyph on the selected (secondaryContainer) fill
+ * when on, bare when off. Its state rides every prompt as `swarm_mode`. Icon-only like
+ * the permission chip, for the same reason: a "Swarm" label would take ~75dp of the
+ * middle zone, measured before the weighted model chip, starving that chip and being
+ * squeezed under 48dp mid-turn. The label lives in the semantics; the toggle's
+ * Checkbox role announces on/off. */
 @Composable
 private fun SwarmModeChip(selected: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     IconToggleButton(
@@ -322,7 +322,7 @@ private fun SwarmModeChip(selected: Boolean, onToggle: () -> Unit, modifier: Mod
     }
 }
 
-/** One staged attachment above the input (ticket 033): a bounded thumbnail for images,
+/** One staged attachment above the input: a bounded thumbnail for images,
  * a generic sheet glyph otherwise, then name + size. A spinner marks the in-flight
  * upload, an error tint a failed one (the send snackbar's Retry re-tries); the ×
  * removes the chip before the send. */

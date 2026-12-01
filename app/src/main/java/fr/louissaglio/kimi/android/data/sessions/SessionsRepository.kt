@@ -22,10 +22,9 @@ class SessionsRepository @Inject constructor(
      * passed per call (same pattern as ConnectionChecker) so saved-settings edits apply
      * immediately. [beforeId] is sent as the `before_id` cursor to page backwards;
      * null fetches the first page. [workspaceId] is sent as the `workspace_id` filter —
-     * the grouped view's per-group expansion (ticket 116, web parity). [pageSize]
-     * overrides the server default (20): the group expansion pages 5 at a time, like
-     * the grouped fetch's first page. This is the
-     * error boundary: failures come back as [Result.failure] of
+     * the grouped view's per-group expansion. [pageSize] overrides the server default
+     * (20): the group expansion pages 5 at a time, like the grouped fetch's first page.
+     * This is the error boundary: failures come back as [Result.failure] of
      * [fr.louissaglio.kimi.android.data.DataError].
      */
     suspend fun listSessions(
@@ -51,7 +50,7 @@ class SessionsRepository @Inject constructor(
     }
 
     /**
-     * Fetches one page of the ARCHIVED session list (ticket 132): the v1 list filtered
+     * Fetches one page of the ARCHIVED session list: the v1 list filtered
      * by `archived_only=true`, combined with `exclude_empty=true` so prompt-less
      * sessions stay hidden (web parity — docs/server-api.md, Sessions → List).
      * [beforeId] is the same `before_id` cursor as [listSessions]; the order is the
@@ -82,11 +81,11 @@ class SessionsRepository @Inject constructor(
 
     /**
      * Fetches the workspace-grouped session list from
-     * `GET /api/v2/sessions?view=by_workspace&group.page_size=5` (docs/server-api.md —
-     * ticket 115): each workspace group carries its 5 most recent sessions and its full
-     * count. One request only: the page size counts groups (default 50), which covers
-     * an ordinary set of workspaces — a true `has_more` leaves the remaining groups unshown (out
-     * of scope). Same error-boundary contract as [listSessions].
+     * `GET /api/v2/sessions?view=by_workspace&group.page_size=5` (docs/server-api.md):
+     * each workspace group carries its 5 most recent sessions and its full count. One
+     * request only: the page size counts groups (default 50), which covers an ordinary
+     * set of workspaces — a true `has_more` leaves the remaining groups unshown. Same
+     * error-boundary contract as [listSessions].
      */
     suspend fun listSessionGroups(settings: ServerSettings): Result<List<SessionGroup>> =
         api.get(settings, "/api/v2/sessions?view=by_workspace&group.page_size=5") { body ->
@@ -122,8 +121,8 @@ class SessionsRepository @Inject constructor(
     }
 
     /**
-     * Forks a session via `POST /api/v1/sessions/{id}:fork` (docs/server-api.md —
-     * ticket 127): the fork inherits the workspace, the cwd and the full history, and
+     * Forks a session via `POST /api/v1/sessions/{id}:fork` (docs/server-api.md):
+     * the fork inherits the workspace, the cwd and the full history, and
      * the server defaults the title to "Fork: <source title>", so the body is always
      * the empty object (web parity). A turn running on the source is refused with
      * envelope 40901. Same error-boundary contract as [listSessions].
@@ -134,9 +133,9 @@ class SessionsRepository @Inject constructor(
         }
 
     /**
-     * Archives a session via `POST /api/v1/sessions/{id}:archive` (docs/server-api.md —
-     * ticket 131). Unlike fork there is no busy guard server-side: a running session
-     * archives fine (verified live 2026-09-14 on 0.42.0). Archiving never bumps
+     * Archives a session via `POST /api/v1/sessions/{id}:archive` (docs/server-api.md).
+     * Unlike fork there is no busy guard server-side: a running session archives
+     * fine. Archiving never bumps
      * `updated_at`, so the row keeps its recency position for the undo reinsert.
      * Same error-boundary contract as [listSessions].
      */
@@ -147,7 +146,7 @@ class SessionsRepository @Inject constructor(
 
     /**
      * Restores an archived session via `POST /api/v1/sessions/{id}:restore`
-     * (docs/server-api.md — ticket 131): answers the full session envelope
+     * (docs/server-api.md): answers the full session envelope
      * (`archived:false`). Restore pushes no WS event, so the list-undo path
      * reinserts its remembered row rather than waiting for a frame. Same
      * error-boundary contract as [listSessions].
@@ -158,12 +157,11 @@ class SessionsRepository @Inject constructor(
         }
 
     /**
-     * Deletes a session via `POST /api/v1/sessions/{id}:delete` (docs/server-api.md —
-     * ticket 151; the route is new in 0.42.0). Deletion is final — the server has no
-     * restore — and a running session's background work is drained server-side first,
-     * so the call can take a moment. An unknown id answers envelope 40401, which the
-     * caller treats as an already-gone success. Same error-boundary contract as
-     * [listSessions].
+     * Deletes a session via `POST /api/v1/sessions/{id}:delete` (docs/server-api.md).
+     * Deletion is final — the server has no restore — and a running session's
+     * background work is drained server-side first, so the call can take a moment. An unknown id
+     * answers envelope 40401, which the caller treats as an already-gone success. Same
+     * error-boundary contract as [listSessions].
      */
     suspend fun deleteSession(settings: ServerSettings, sessionId: String): Result<Boolean> =
         api.post(settings, "/api/v1/sessions/$sessionId:delete", api.jsonBody {}) { responseBody ->
@@ -172,7 +170,7 @@ class SessionsRepository @Inject constructor(
 
     /**
      * Reloads a session after another client changed it, via
-     * `POST /api/v1/sessions/{id}:reload` (2.3.0, ticket 168): closes and resumes the
+     * `POST /api/v1/sessions/{id}:reload`: closes and resumes the
      * session server-side and answers the standard session envelope. The chat calls
      * it on a 40932 send failure, then rebuilds from a snapshot; it never resubmits
      * the prompt. A busy session answers envelope 40901. Same error-boundary
@@ -185,7 +183,7 @@ class SessionsRepository @Inject constructor(
 
     /**
      * Evicts another process's occupancy lock via
-     * `POST /api/v1/sessions/{id}:takeover` (2.3.1, ticket 169): the escape hatch for
+     * `POST /api/v1/sessions/{id}:takeover`: the escape hatch for
      * a lock left behind by a crashed or exited client. Success carries
      * `taken_over: true` (an idle session's no-op included); unknown id → 40401.
      * The caller never resubmits the prompt after it. Same error-boundary contract
@@ -222,7 +220,7 @@ class SessionsRepository @Inject constructor(
         updatedAt = runCatching { Instant.ofEpochMilli(meta.updatedAt) }.getOrDefault(Instant.EPOCH),
         isRunning = activity.status == "running",
         // v2's activity.status carries the pending-interaction state; the badge rule
-        // (ticket 087) is the same as v1's — approvals AND questions read as "needs me".
+        // is the same as v1's — approvals AND questions read as "needs me".
         isAwaitingInteraction = activity.status == "approval" || activity.status == "question",
     )
 

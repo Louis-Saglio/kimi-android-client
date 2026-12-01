@@ -34,9 +34,9 @@ class SettingsViewModel @Inject constructor(
         val isLoaded: Boolean = false,
         val isTestingConnection: Boolean = false,
         val testResult: TestResult? = null,
-        // The server-wide config (ticket 109); null until the fetch lands and after a
-        // failure — the Models section only renders on a successful read, the same
-        // degradation rule as the chat's model chip.
+        // The server-wide config; null until the fetch lands and after a failure: the
+        // Models section only renders on a successful read, the same degradation rule as
+        // the chat's model chip.
         val serverConfig: ServerConfig? = null,
         val availableModels: List<ServerModel> = emptyList(),
     ) {
@@ -65,8 +65,8 @@ class SettingsViewModel @Inject constructor(
                 if (effortOptions.isNotEmpty() && effort != null) "$label · $effort" else label
             }
 
-        /** Row value for the default permission mode (ticket 142): the upstream label
-         * for a known wire value, the raw wire value for one this app predates. */
+        /** Row value for the default permission mode: the upstream label for a known
+         * wire value, the raw wire value for one this app does not know. */
         val defaultPermissionLabel: String?
             get() = serverConfig?.defaultPermissionMode?.let { wire ->
                 PermissionMode.fromWire(wire)?.label ?: wire
@@ -148,8 +148,8 @@ class SettingsViewModel @Inject constructor(
         )
     }
 
-    /** Server-wide config write (ticket 109): the row only moves on success; a failed
-     * write leaves the shown values untouched and surfaces the snackbar. */
+    /** Server-wide config write: the row only moves on success; a failed write leaves
+     * the shown values untouched and surfaces the snackbar. */
     private fun applyConfigWrite(
         write: suspend () -> Result<Unit>,
         apply: (ServerConfig) -> ServerConfig,

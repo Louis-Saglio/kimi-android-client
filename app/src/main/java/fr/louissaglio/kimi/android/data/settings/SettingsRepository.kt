@@ -42,7 +42,8 @@ class SettingsRepository @Inject constructor(
     val settings: StateFlow<ServerSettings> =
         settingsFlow.stateIn(applicationScope, SharingStarted.Eagerly, ServerSettings())
 
-    // Unlike settings.value, this suspends until the first disk read, so callers never see defaults in place of stored values.
+    // Unlike settings.value, this suspends until the first disk read, so callers never
+    // see defaults in place of stored values.
     suspend fun current(): ServerSettings = settingsFlow.first()
 
     suspend fun save(settings: ServerSettings) {
@@ -57,8 +58,8 @@ class SettingsRepository @Inject constructor(
         .map { prefs -> prefs[Keys.SESSION_LIST_GROUPED] ?: false }
 
     /**
-     * The persisted flat/grouped toggle of the session list (ticket 115); flat is the
-     * default. Suspends until the first disk read, like [current].
+     * The persisted flat/grouped toggle of the session list; flat is the default.
+     * Suspends until the first disk read, like [current].
      */
     suspend fun isSessionListGrouped(): Boolean = sessionListGroupedFlow.first()
 

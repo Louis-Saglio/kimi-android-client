@@ -13,7 +13,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Platform attachment I/O behind the chat screen (tickets 033/034): reads picked
+ * Platform attachment I/O behind the chat screen: reads picked
  * content Uris into upload-ready bytes and persists downloaded bytes as FileProvider
  * Uris other apps can open.
  */
@@ -43,17 +43,17 @@ class AttachmentStore @Inject constructor(
     }
 
     /** Writes downloaded bytes to the cache dir and returns a FileProvider content Uri
-     * other apps may read (ticket 034); null on any failure. Blocking. */
+     * other apps may read; null on any failure. Blocking. */
     fun writeToCache(name: String, bytes: ByteArray): Uri? = runCatching {
         val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
         val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "attachment" }
         val file = File(dir, safeName).apply { writeBytes(bytes) }
         // The authority and the cache path match the manifest provider and
-        // res/xml/file_paths.xml (ticket 034).
+        // res/xml/file_paths.xml.
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }.getOrNull()
 
-    /** One picked document resolved to upload-ready bytes (ticket 033). The display
+    /** One picked document resolved to upload-ready bytes. The display
      * name/size come from the provider's OpenableColumns, the MIME type from the
      * ContentResolver (the server re-sniffs it from the bytes anyway). */
     class Picked(
@@ -73,16 +73,15 @@ class AttachmentStore @Inject constructor(
     }
 
     companion object {
-        /** Pick-time size cap: the APP's own guard rail (ticket 059), not the server's
-         * — server 0.31.0 removed its upload cap entirely (docs/server-api.md, Files;
-         * uploads stream to disk, 413/41301 no longer occurs on /files). 256 MiB sits
-         * comfortably above realistic phone picks while keeping a multi-GB video from
-         * being copied into the cache and held in UiState memory. */
+        /** Pick-time size cap: the APP's own guard rail, not the server's (the server
+         * has no upload cap: docs/server-api.md, Files). 256 MiB sits comfortably above
+         * realistic phone picks while keeping a multi-GB video from being copied into
+         * the cache and held in UiState memory. */
         const val MAX_PICK_BYTES = 256L * 1024 * 1024
     }
 }
 
-/** The pick-read pipeline minus its ContentResolver plumbing (ticket 063):
+/** The pick-read pipeline minus its ContentResolver plumbing:
  * [advertisedSize] is the provider's OpenableColumns.SIZE hint (-1 when omitted —
  * providers lie, so the capped stream read stays the real guard). */
 private fun readPicked(
@@ -110,7 +109,7 @@ private fun readPicked(
     }
 }
 
-/** Outcome of a capped stream read (ticket 063): overflow reaches the caller
+/** Outcome of a capped stream read: overflow reaches the caller
  * apart from I/O failure — the first maps to TooLarge, the second to
  * Unreadable. */
 private sealed interface CappedRead {

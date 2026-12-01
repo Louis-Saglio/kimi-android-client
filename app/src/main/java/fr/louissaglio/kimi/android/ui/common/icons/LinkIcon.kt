@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Chain-link glyph (Material Icons "link", Apache-2.0 path data) marking `FetchURL`
- * tool rows (ticket 122). `Icon` tints it via `LocalContentColor`, so the fill is
+ * tool rows. `Icon` tints it via `LocalContentColor`, so the fill is
  * black.
  */
 val LinkIcon: ImageVector by lazy {

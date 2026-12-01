@@ -17,10 +17,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * The archived sessions screen's state holder (ticket 132). Transient by design: no
- * socket, no disk cache — the screen loads on entry (one fresh ViewModel per
- * navigation, so init IS the per-entry load) and heals via pull-to-refresh only;
- * restore pushes no WS event, so nothing live-updates this list.
+ * The archived sessions screen's state holder. Transient by design: no socket, no disk
+ * cache. The screen loads on entry (one fresh ViewModel per navigation, so init is the
+ * per-entry load) and heals via pull-to-refresh only; restore pushes no WS event, so
+ * nothing live-updates this list.
  */
 @HiltViewModel
 class ArchivedSessionsViewModel @Inject constructor(
@@ -42,11 +42,12 @@ class ArchivedSessionsViewModel @Inject constructor(
     )
 
     sealed interface Effect {
-        /** A refresh with content on screen failed: the list stays, the message shows in a snackbar. */
+        /** A refresh with content on screen failed: the list stays, the message shows in a
+         * snackbar. */
         data class RefreshFailed(val message: String) : Effect
 
         /** Restore succeeded: the row is already removed; the collector shows the plain
-         * snackbar and flags the main list for its return-heal refresh (ticket 132). */
+         * snackbar and flags the main list for its return-heal refresh. */
         data object SessionRestored : Effect
 
         /** The restore POST failed: the row stays, the server's message shows. */
@@ -72,8 +73,8 @@ class ArchivedSessionsViewModel @Inject constructor(
 
     /**
      * Loads the next page when the list scrolls near its end. Same guards as the main
-     * list (ticket 010): no-op while any load is in flight or once the server reported
-     * no more pages; the job (not the state flag) is the re-entrancy guard.
+     * list: no-op while any load is in flight or once the server reported no more
+     * pages; the job (not the state flag) is the re-entrancy guard.
      */
     fun onEndReached() {
         val state = uiState.value
@@ -100,7 +101,7 @@ class ArchivedSessionsViewModel @Inject constructor(
     }
 
     /**
-     * Restores [sessionId] (ticket 132). On success the row drops out and the plain
+     * Restores [sessionId]. On success the row drops out and the plain
      * [Effect.SessionRestored] snackbar is emitted — no undo: re-archiving is one
      * gesture away in the main list. On failure the row stays and the server's message
      * shows. Restore pushes no WS event, so the removal here and the nav-result flag
@@ -110,9 +111,8 @@ class ArchivedSessionsViewModel @Inject constructor(
         viewModelScope.launch {
             sessionsRepository.restoreSession(settingsRepository.current(), sessionId)
                 .onSuccess {
-                    // Same guard as the main list's create (ticket 086): cancel
-                    // in-flight loads so a stale page landing after the removal
-                    // cannot resurrect the row.
+                    // Same guard as the main list's create: cancel in-flight loads so a
+                    // stale page landing after the removal cannot resurrect the row.
                     loadJob?.cancel()
                     loadMoreJob?.cancel()
                     uiState.update { state ->

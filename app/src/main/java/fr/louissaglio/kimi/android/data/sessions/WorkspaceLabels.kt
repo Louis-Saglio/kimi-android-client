@@ -1,13 +1,13 @@
 package fr.louissaglio.kimi.android.data.sessions
 
 /**
- * Disambiguated workspace labels for the session list (ticket 114): each cwd is
+ * Disambiguated workspace labels for the session list: each cwd is
  * labeled by its last path segment; while another cwd in the set produces the same
  * label, that cwd's next parent segment is prepended until the labels differ
  * (`/home/a/app` vs `/home/b/app` → `a/app` / `b/app`). A label depends on the whole
  * set, so it cannot live on [Session]. Null and segmentless cwds (`/`) get no label
  * and are absent from the result; identical cwds share one label. The grouped view
- * (ticket 115) reuses this for its group headers.
+ * reuses this for its group headers.
  */
 fun workspaceLabelsFor(cwds: Collection<String?>): Map<String, String> {
     // Leaf-first path segments per distinct cwd; trailing slashes and empty segments

@@ -16,11 +16,11 @@ import fr.louissaglio.kimi.android.ui.common.icons.HandIcon
 import fr.louissaglio.kimi.android.ui.common.icons.ShieldIcon
 
 /**
- * The session's permission mode (ticket 141), keyed by its WIRE value. The declaration
+ * The session's permission mode, keyed by its WIRE value. The declaration
  * order is the sheet's row order — Always Ask, Ask When Needed, Never Ask: the wire
  * enum is NOT positional (yolo maps to the middle label because the dangerous-command
  * guard still asks in yolo while auto gates nothing), so this mapping is hardcoded and
- * must never be sorted by name. Labels/descriptions mirror the 0.42.0 web bundle (en).
+ * must never be sorted by name. Labels/descriptions mirror the web client's (en).
  * Public like ToolStatus: ChatViewModel's UiState exposes it.
  */
 enum class PermissionMode(
@@ -55,7 +55,7 @@ enum class PermissionMode(
     }
 }
 
-/** The risk tint of a mode (ticket 141): Always Ask stays the composer's neutral
+/** The risk tint of a mode: Always Ask stays the composer's neutral
  * content color, Ask When Needed wears tertiary, and Never Ask — the one dangerous
  * choice — wears the scheme's error, on the chip and on its sheet row alike. */
 internal val PermissionMode.tint: Color
@@ -65,12 +65,12 @@ internal val PermissionMode.tint: Color
         PermissionMode.NeverAsk -> MaterialTheme.colorScheme.error
     }
 
-/** Permission-mode picker bottom sheet (ticket 141), the ModelPickerSheet pattern
+/** Permission-mode picker bottom sheet, the ModelPickerSheet pattern
  * reduced to the server's three static modes: one row per mode — icon, label,
  * description — with a check on the current value (the local pick, else the
  * server-reported mode). In the chat a tap selects and dismisses; there is no
  * confirmation even for Never Ask (web parity — the error tint carries the risk
- * signal). Settings reuses the sheet (ticket 142) to edit the SERVER default: a tap
+ * signal). Settings reuses the sheet to edit the SERVER default: a tap
  * persists through the ViewModel and the caller keeps the sheet open, the check
  * moving on success — the ModelPickerSheet's settings contract. */
 @OptIn(ExperimentalMaterial3Api::class)

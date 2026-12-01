@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Clock glyph (Material Icons "schedule", Apache-2.0 path data) marking the cron
  * tool rows — `CronCreate`/`CronDelete` (parsed payload) and `CronList`
- * (name-keyed, it carries no args), ticket 124. `Icon` tints it via
+ * (name-keyed, it carries no args). `Icon` tints it via
  * `LocalContentColor`, so the fill is black.
  */
 val ClockIcon: ImageVector by lazy {

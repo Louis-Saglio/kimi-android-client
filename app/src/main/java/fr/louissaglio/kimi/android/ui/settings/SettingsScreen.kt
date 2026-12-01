@@ -187,13 +187,12 @@ private fun SettingsContent(
     }
 }
 
-/** The server-wide model settings (ticket 109, revised after review): a single
- * "Default model" row opening the chat's model-picker sheet — the check IS the server
- * default here, so no "Default" badge —, the "Default permission" row (ticket 142)
- * opening the chat's permission sheet the same way, then the read-only providers under
- * their own header. A pick writes through the ViewModel; the sheet's check moves on
- * success and stays put on failure (the failure also dismisses the sheet for the
- * snackbar). */
+/** The server-wide model settings: a single "Default model" row opening the chat's
+ * model-picker sheet (the check is the server default here, so no "Default" badge), the
+ * "Default permission" row opening the chat's permission sheet the same way, then the
+ * read-only providers under their own header. A pick writes through the ViewModel; the
+ * sheet's check moves on success and stays put on failure (the failure also dismisses
+ * the sheet for the snackbar). */
 @Composable
 private fun ServerConfigSections(
     uiState: SettingsViewModel.UiState,

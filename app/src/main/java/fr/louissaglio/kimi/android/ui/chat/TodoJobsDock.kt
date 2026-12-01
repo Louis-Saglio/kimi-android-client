@@ -20,7 +20,7 @@ import fr.louissaglio.kimi.android.data.chat.Todo
 
 /**
  * The todos + jobs pills and their sheets, shared by the chat screen (above the
- * composer — tickets 042/092) and the read-only sub-agent page (its bottom bar): the
+ * composer) and the read-only sub-agent page (its bottom bar): the
  * AnimatedVisibility pill row, the sheet-open state, and the sheets themselves
  * ([TodosSummaryRow]/[JobsSummaryRow], [TodosSheet]/[JobsSheet]). The caller only
  * supplies the data and the navigation/cancel intents.
@@ -29,9 +29,8 @@ import fr.louissaglio.kimi.android.data.chat.Todo
  * missing agentId when its sheet row is tapped (see [subagentIdForTask]); an
  * unresolvable tap is a no-op and keeps the sheet open. [onOpenJob] and [onCancelJob]
  * are optional: null hides the affordance. The sub-agent page wires [onOpenJob] too
- * (ticket 098 — the job screen's store-backed mode covers sub-agent-owned tasks) but
- * keeps [onCancelJob] null: its own task controls are not wired (no ticket owns
- * them yet).
+ * (the job screen's store-backed mode covers sub-agent-owned tasks) but keeps
+ * [onCancelJob] null: its own task controls are not wired.
  */
 @Composable
 internal fun TodoJobsDock(
@@ -45,10 +44,9 @@ internal fun TodoJobsDock(
 ) {
     var showTodos by rememberSaveable { mutableStateOf(false) }
     var showJobs by rememberSaveable { mutableStateOf(false) }
-    // The agent's todo list (ticket 042) and the background-jobs counter (ticket 092)
-    // share one row. The jobs pill is sticky (ticket 094): visible whenever there is
-    // ANY background task, running or terminal — the sheet is the job history, and
-    // the pill is its only entry point.
+    // The agent's todo list and the background-jobs counter share one row. The jobs
+    // pill is sticky: visible whenever there is ANY background task, running or
+    // terminal — the sheet is the job history, and the pill is its only entry point.
     val todosVisible = !todos.isNullOrEmpty()
     val jobsVisible = jobs.isNotEmpty()
     AnimatedVisibility(

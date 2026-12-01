@@ -7,9 +7,8 @@ import kotlinx.serialization.json.JsonObject
 /**
  * Generic REST envelope of the Kimi Code server. Note per docs/server-api.md:
  * errors come back as HTTP 200 with a non-zero [code], so [code] must be checked
- * in addition to the HTTP status. [details] is the 2.3.0 top-level error field —
- * only the 40931 occupancy envelope's holder is consumed (ticket 169); every other
- * error leaves it null.
+ * in addition to the HTTP status. [details] is the top-level error field — only the
+ * 40931 occupancy envelope's holder is consumed; every other error leaves it null.
  */
 @Serializable
 data class Envelope<T>(

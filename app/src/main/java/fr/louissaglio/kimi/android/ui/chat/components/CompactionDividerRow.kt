@@ -21,11 +21,11 @@ import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.ui.common.formatTokenCount
 
 /**
- * The compaction divider row (ticket 056), web parity: "Compacting context…" with a
+ * The compaction divider row, web parity: "Compacting context…" with a
  * small spinner while the server summarizes, then "Context compacted" — with the
  * " (26.5k → 386 tokens)" delta when the completion event carried the numbers (they
  * are not persisted, so history-sourced rows go without). A done row with a summary
- * is tappable and opens the "Compaction summary" screen (ticket 130); a trailing
+ * is tappable and opens the "Compaction summary" screen; a trailing
  * chevron marks that affordance, the tool rows' navigation cue.
  */
 @Composable

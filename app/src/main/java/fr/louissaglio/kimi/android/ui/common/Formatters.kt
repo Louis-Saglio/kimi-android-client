@@ -4,7 +4,7 @@ import android.text.format.DateUtils
 import java.time.Duration
 import java.time.Instant
 
-/** Platform relative timestamp (ticket 113): the framework owns the strings
+/** Platform relative timestamp: the framework owns the strings
  * ("5 minutes ago", "Yesterday", absolute date past a week) and their
  * localization — no app-side age branching. The no-Context overload uses system
  * resources, so this stays callable from any composable. Shared by the chat
@@ -14,9 +14,8 @@ internal fun formatTimestamp(instant: Instant): String =
         instant.toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
     ).toString()
 
-/** The one k/M scaler (ticket 071): one TRUNCATED decimal, dropped when zero —
- * "25.5k", "1M". Token counts and byte sizes both go through it, so the two cannot
- * drift back into different rounding policies. */
+/** The one k/M scaler: one TRUNCATED decimal, dropped when zero — "25.5k", "1M".
+ * Token counts and byte sizes both go through it, so they share one rounding policy. */
 private fun scaled(count: Long, divisor: Long, suffix: String): String {
     val whole = count / divisor
     val tenth = count % divisor * 10 / divisor
@@ -39,7 +38,7 @@ internal fun formatFileSize(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-/** Elapsed duration (ticket 092's jobs sheet): "mm:ss", switching to "h:mm:ss" past
+/** Elapsed duration (the jobs sheet): "mm:ss", switching to "h:mm:ss" past
  * an hour — the web client's task-panel convention. Negative clamps to zero. */
 internal fun formatElapsed(duration: Duration): String {
     val totalSeconds = duration.seconds.coerceAtLeast(0)

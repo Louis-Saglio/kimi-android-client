@@ -51,7 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Copy-menu idiom shared by the message bubbles (ticket 039): a long-press — via
+/** Copy-menu idiom shared by the message bubbles: a long-press — via
  * [longPressable], so the markdown renderer's link taps and the attachment/image
  * clickables inside [content] keep working — or the TalkBack long-click opens a
  * dropdown with a Copy entry. Copy places the raw message text on the clipboard and
@@ -98,11 +98,11 @@ private fun CopyableMessage(
     }
 }
 
-/** User prompt bubble (ticket 039): the web's hover actions become a long-press →
+/** User prompt bubble: the web's hover actions become a long-press →
  * dropdown menu (M3 touch idiom) with a Copy entry — [CopyableMessage] — and the server
  * timestamp shows as a subtle caption under the bubble, right-aligned with it. The
  * caption swaps to a green "✓ Copied" for a moment after a copy; [AssistantBubble]
- * shares the idiom. A queued prompt's echo instead captions "Queued #N" (ticket 154). */
+ * shares the idiom. A queued prompt's echo instead captions "Queued #N". */
 @Composable
 internal fun UserBubble(
     message: ChatItem.UserMessage,
@@ -136,9 +136,8 @@ internal fun UserBubble(
                                     loadImageBytes = loadImageBytes,
                                     onClick = { onImageClick(image) },
                                 )
-                                // The 0.42.0 media part's `name` (ticket 160): the
-                                // thumbnail gains its filename label, pinned to the
-                                // thumbnail's width.
+                                // The media part's `name` labels the thumbnail with its
+                                // filename, pinned to the thumbnail's width.
                                 if (image.name != null) {
                                     Text(
                                         text = image.name,
@@ -159,7 +158,7 @@ internal fun UserBubble(
             }
             val caption = when {
                 copied -> "✓ Copied"
-                // The queued prompt's sub-state (ticket 154) outranks the timestamp:
+                // The queued prompt's sub-state outranks the timestamp:
                 // it says where the prompt is, not when it was sent.
                 message.queued != null -> "Queued #${message.queued}"
                 message.createdAt != null -> formatTimestamp(message.createdAt)
@@ -177,10 +176,10 @@ internal fun UserBubble(
     }
 }
 
-/** Web-parity assistant row (ticket 024): full-width plain markdown on the chat
+/** Web-parity assistant row: full-width plain markdown on the chat
  * background — no bubble. Live and final messages share this path, so streaming
  * deltas get the same layout. Thinking stays above the reply, dimmed. Copy uses the
- * same long-press → menu idiom as the user bubble (ticket 039 follow-up); the raw
+ * same long-press → menu idiom as the user bubble; the raw
  * markdown source goes to the clipboard and a brief "✓ Copied" caption confirms. */
 @Composable
 internal fun AssistantBubble(message: ChatItem.AssistantMessage) {
@@ -213,7 +212,7 @@ internal fun AssistantBubble(message: ChatItem.AssistantMessage) {
     }
 }
 
-/** Turn-end footer (ticket 155): one muted line closing a turn that stopped early,
+/** Turn-end footer: one muted line closing a turn that stopped early,
  * its [label] the `turn.ended.interruptReason` copy (ChatTimeline.turnEndCopy). The
  * bubble captions' treatment (labelSmall, onSurfaceVariant) — the interrupted state
  * has no other visual mark; only this line differentiates the stop reasons. */
@@ -260,7 +259,7 @@ internal fun CopyGlyph(tint: Color, background: Color, modifier: Modifier = Modi
     }
 }
 
-/** Long-press detector for the message rows' copy menu (ticket 039). Unlike
+/** Long-press detector for the message rows' copy menu. Unlike
  * `combinedClickable`, it never consumes the down event: the markdown renderer's
  * link taps and the attachment/image clickables watch the stream without consuming
  * either, so a consuming parent would silently cancel them. This watches the

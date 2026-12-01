@@ -15,12 +15,12 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    /** The row-tap → detail-screen payload hand-off (ticket 119): the NavHost's
-     * EditDiff navigation stages the payload here, the screen consumes it. */
+    /** Row-tap → detail-screen payload hand-off: the NavHost's EditDiff navigation stages
+     * the payload here, the screen consumes it. */
     @Inject
     lateinit var toolContentStore: ToolContentStore
 
-    /** The compaction divider's summary hand-off (ticket 130), same pattern. */
+    /** The compaction divider's summary hand-off, same pattern. */
     @Inject
     lateinit var compactionSummaryStore: CompactionSummaryStore
 

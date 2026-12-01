@@ -31,7 +31,7 @@ import fr.louissaglio.kimi.android.ui.search.SearchScreen
 import fr.louissaglio.kimi.android.ui.settings.SettingsScreen
 import kotlinx.serialization.Serializable
 
-// Type-safe routes (ticket 083): the serializers own the route patterns and the Uri
+// Type-safe routes: the serializers own the route patterns and the Uri
 // encoding — no string templates, navArgument blocks, or hand-rolled Uri.encode.
 // ViewModels read the args back with SavedStateHandle.toRoute<T>().
 
@@ -41,13 +41,13 @@ object Sessions
 @Serializable
 object Settings
 
-/** Read-only archived-session list with per-row Restore (ticket 132); entry from the
+/** Read-only archived-session list with per-row Restore; entry from the
  * session list's overflow menu. */
 @Serializable
 object Archived
 
-/** Message search: global (ticket 146, entry from the session list's top bar) or
- * scoped to one session (ticket 147, entry from the chat's top bar — the title rides
+/** Message search: global (entry from the session list's top bar) or
+ * scoped to one session (entry from the chat's top bar — the title rides
  * along so the scoped screen can name its scope before any fetch). */
 @Serializable
 data class Search(val sessionId: String? = null, val sessionTitle: String? = null)
@@ -57,27 +57,27 @@ data class Search(val sessionId: String? = null, val sessionTitle: String? = nul
 @Serializable
 data class Chat(val sessionId: String, val title: String? = null, val cwd: String? = null)
 
-/** Read-only sub-agent stream page (ticket 045); both ids reach the ViewModel
+/** Read-only sub-agent stream page; both ids reach the ViewModel
  * through its SavedStateHandle. */
 @Serializable
 data class Subagent(val sessionId: String, val subagentId: String)
 
-/** One `AgentSwarm` call's roster screen (ticket 134): ids only — the member list
+/** One `AgentSwarm` call's roster screen: ids only — the member list
  * and the swarm's label read live from the SubagentStreamStore. */
 @Serializable
 data class Swarm(val sessionId: String, val toolCallId: String)
 
-/** Background-bash job detail page (ticket 096): information, live output tail and
+/** Background-bash job detail page: information, live output tail and
  * the Stop action; both ids reach the ViewModel through its SavedStateHandle. The
- * timeout budget and the timed-out flag (ticket 097) ride as optional arguments —
+ * timeout budget and the timed-out flag ride as optional arguments —
  * REST never exposes the timeout and collapses `timed_out` to `failed`, so the chat
  * resolves them from its own state at navigation time; absent (deep link, unknown
  * row), the screen falls back to plain elapsed and "failed". The description and
  * command ride along the same way (the tapped row already carries the call input),
  * so the title and the Command section render before the task's frame lands; a frame
- * carrying them overwrites both. [ownerAgentId] (ticket 098) selects the data mode:
+ * carrying them overwrites both. [ownerAgentId] selects the data mode:
  * null/"main" is the frame-backed mode (the session socket's task record, Stop via
- * `task.stop` — ticket 179); a sub-agent id is the store-backed mode — a
+ * `task.stop`); a sub-agent id is the store-backed mode — a
  * sub-agent-owned task gets its status from the SubagentStreamStore's records (no
  * output, no Stop). */
 @Serializable
@@ -92,32 +92,32 @@ data class JobDetail(
     val ownerAgentId: String? = null,
 )
 
-/** The Edit call's unified diff screen (ticket 119): only the tool call id rides
+/** The Edit call's unified diff screen: only the tool call id rides
  * the route — the payload itself (potentially large old/new strings) goes through
  * the process-lifetime [ToolContentStore], staged by the navigating tap and
  * consumed by the screen's ViewModel. */
 @Serializable
 data class EditDiff(val toolCallId: String)
 
-/** The Read/Write file content screen (ticket 120): same shape as [EditDiff] — only
+/** The Read/Write file content screen: same shape as [EditDiff] — only
  * the tool call id rides the route; the payload and the call's output snapshot go
  * through the [ToolContentStore]. */
 @Serializable
 data class FileContent(val toolCallId: String)
 
-/** The compaction summary screen (ticket 130): same shape as [FileContent] — only the
+/** The compaction summary screen: same shape as [FileContent] — only the
  * divider id rides the route; the summary markdown goes through the
  * [CompactionSummaryStore]. */
 @Serializable
 data class CompactionSummary(val dividerId: String)
 
-/** One turn's file-changes list (ticket 149): the turn id is the main agent's
+/** One turn's file-changes list: the turn id is the main agent's
  * 0-based turn index — the transcript ordinal — resolved by the chat at navigation
  * time; the list itself is fetched from the file-history route, nothing is staged. */
 @Serializable
 data class TurnChanges(val sessionId: String, val turnId: Int)
 
-/** One file's before/after viewer for a turn (ticket 150), opened from the
+/** One file's before/after viewer for a turn, opened from the
  * [TurnChanges] list: ids plus the file's server-local absolute path — the content
  * route's query param — so the screen can fetch both phases without staging. */
 @Serializable
@@ -125,7 +125,7 @@ data class TurnFileContent(val sessionId: String, val turnId: Int, val path: Str
 
 /** Links that open the app on a screen: `kimi-code://sessions` (the session list) and
  * `kimi-code://session/<id>` (that session's chat, with the list below it). Another
- * app, a notification or a test can open a session directly. */
+ * app or a notification can open a session directly. */
 const val SESSIONS_LINK = "kimi-code://sessions"
 const val SESSION_LINK_BASE = "kimi-code://session"
 
@@ -149,8 +149,8 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
     }
     NavHost(navController = navController, startDestination = Sessions) {
         composable<Sessions>(deepLinks = listOf(navDeepLink { uriPattern = SESSIONS_LINK })) { entry ->
-            // The nav-result flag the archived screen sets when a restore succeeds
-            // (ticket 132): rides the list entry's SavedStateHandle, so it survives
+            // The nav-result flag the archived screen sets when a restore succeeds:
+            // rides the list entry's SavedStateHandle, so it survives
             // until the list is back on top, where the screen consumes it into the
             // heal refresh.
             val restoredFromArchive by entry.savedStateHandle
@@ -164,7 +164,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                 onRestoredFromArchiveConsumed = {
                     entry.savedStateHandle[KEY_RESTORED_FROM_ARCHIVE] = false
                 },
-                // launchSingleTop: a fast double-tap must not stack the destination (071).
+                // launchSingleTop: a fast double-tap must not stack the destination.
                 onNavigateToChat = { session ->
                     navController.navigate(Chat(session.id, session.title, session.cwd)) {
                         launchSingleTop = true
@@ -190,7 +190,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
             SearchScreen(
                 onNavigateBack = { navController.popBackStack() },
                 // A hit opens its session's chat; jump-to-message is out of scope.
-                // Scoped (ticket 147): every hit is the current session's, and the
+                // Scoped: every hit is the current session's, and the
                 // chat is right below — a tap just returns to it.
                 onOpenSession = { hit ->
                     if (route.sessionId != null) {
@@ -206,9 +206,9 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
         // sessionId/title/cwd reach the ViewModel through its SavedStateHandle;
         // the screen itself needs nothing from the route.
         composable<Chat>(deepLinks = listOf(navDeepLink<Chat>(basePath = SESSION_LINK_BASE))) { entry ->
-            // Ticket 158: a sub-agent page's Continue pops back with the composer
-            // prefill riding this entry's SavedStateHandle (the 132 nav-result
-            // pattern); the screen consumes it once into the composer's text.
+            // A sub-agent page's Continue pops back with the composer prefill riding
+            // this entry's SavedStateHandle; the screen consumes it once into the
+            // composer's text.
             val resumePrefill by entry.savedStateHandle
                 .getStateFlow<String?>(KEY_RESUME_PREFILL, null)
                 .collectAsStateWithLifecycle()
@@ -245,7 +245,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                         launchSingleTop = true
                     }
                 },
-                // Ticket 127/133: the fork opens as a new Chat on top — back returns
+                // The fork opens as a new Chat on top — back returns
                 // to the source session. Never launchSingleTop here: Chat→Chat is a
                 // same-destination navigation, so singleTop would recreate the top
                 // entry with the SAME id, retain the old ChatViewModel, and keep
@@ -253,20 +253,20 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                 onNavigateToChat = { session ->
                     navController.navigate(Chat(session.id, session.title, session.cwd))
                 },
-                // Ticket 149: the overflow's "Files changed" opens the turn's list.
+                // The overflow's "Files changed" opens the turn's list.
                 onNavigateToTurnChanges = { sessionId, turnId ->
                     navController.navigate(TurnChanges(sessionId, turnId)) {
                         launchSingleTop = true
                     }
                 },
-                // Ticket 147: the top bar's magnifier opens the search screen scoped
+                // The top bar's magnifier opens the search screen scoped
                 // to this session.
                 onNavigateToSearch = { sessionId, sessionTitle ->
                     navController.navigate(Search(sessionId, sessionTitle)) {
                         launchSingleTop = true
                     }
                 },
-                // Ticket 130: a done compaction divider stages its summary and opens
+                // A done compaction divider stages its summary and opens
                 // the screen — no summary, no navigation (the row is not clickable then).
                 onOpenCompactionSummary = { divider ->
                     divider.summary?.let { summary ->
@@ -286,7 +286,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
             )
         }
         composable<Subagent> { entry ->
-            // Nested sub-agents (ticket 071): the page can navigate one level deeper,
+            // Nested sub-agents: the page can navigate one level deeper,
             // into another sub-agent of the SAME session (from this entry's route).
             val route = entry.toRoute<Subagent>()
             SubagentScreen(
@@ -296,9 +296,8 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                         launchSingleTop = true
                     }
                 },
-                // The page's background bash jobs are owned by its sub-agent
-                // (ticket 098): the owner stamp puts the job screen in its
-                // store-backed mode.
+                // The page's background bash jobs are owned by its sub-agent: the owner
+                // stamp puts the job screen in its store-backed mode.
                 onNavigateToJob = { sessionId, taskId, budgetSeconds, budgetIsDefault, timedOut, description, command ->
                     navController.navigate(
                         JobDetail(
@@ -309,23 +308,22 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                         launchSingleTop = true
                     }
                 },
-                // Same store hand-off as the chat's Edit rows (ticket 119).
+                // Same store hand-off as the chat's Edit rows.
                 onNavigateToEditDiff = { toolCallId, payload ->
                     toolContentStore.put(toolCallId, payload)
                     navController.navigate(EditDiff(toolCallId)) {
                         launchSingleTop = true
                     }
                 },
-                // Same store hand-off as the chat's Read/Write rows (ticket 120).
+                // Same store hand-off as the chat's Read/Write rows.
                 onNavigateToFileContent = { toolCallId, payload, output ->
                     toolContentStore.put(toolCallId, payload, output)
                     navController.navigate(FileContent(toolCallId)) {
                         launchSingleTop = true
                     }
                 },
-                // Ticket 158: Continue pops back to the chat, the composer prefill
-                // riding the chat entry's SavedStateHandle (the 132 nav-result
-                // pattern).
+                // Continue pops back to the chat, the composer prefill riding the chat
+                // entry's SavedStateHandle.
                 onContinueWithResume = { prefill ->
                     navController.previousBackStackEntry?.savedStateHandle?.set(KEY_RESUME_PREFILL, prefill)
                     navController.popBackStack()
@@ -336,8 +334,8 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
             JobDetailScreen(onNavigateBack = { navController.popBackStack() })
         }
         composable<Swarm> { entry ->
-            // A member row opens the member's own sub-agent page (ticket 134 → 045's
-            // screen) of the SAME session (from this entry's route).
+            // A member row opens the member's own sub-agent page of the SAME session
+            // (from this entry's route).
             val route = entry.toRoute<Swarm>()
             SwarmScreen(
                 onNavigateBack = { navController.popBackStack() },
@@ -353,7 +351,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
         }
         composable<FileContent> { backStackEntry ->
             val route = backStackEntry.toRoute<FileContent>()
-            // No ViewModel for this static snapshot screen (ticket 120): the staged
+            // No ViewModel for this static snapshot screen: the staged
             // entry is consumed once per destination instance — the remember is what
             // keeps later recompositions from re-consuming an already-served id. A
             // recreation after the store lost the entry (process death with this
@@ -364,7 +362,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
         }
         composable<CompactionSummary> { backStackEntry ->
             val route = backStackEntry.toRoute<CompactionSummary>()
-            // Same static-snapshot contract as FileContent (ticket 130): consume once
+            // Same static-snapshot contract as FileContent: consume once
             // into a remember — a bare call would re-consume to null on the next
             // recomposition.
             val staged = remember { compactionSummaryStore.consume(route.dividerId) }
@@ -374,7 +372,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
             val route = entry.toRoute<TurnChanges>()
             TurnChangesRoute(
                 onNavigateBack = { navController.popBackStack() },
-                // Ticket 150: a comparable row opens the file's before/after viewer.
+                // A comparable row opens the file's before/after viewer.
                 onOpenFile = { change ->
                     navController.navigate(TurnFileContent(route.sessionId, route.turnId, change.path)) {
                         launchSingleTop = true
@@ -388,10 +386,10 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
     }
 }
 
-/** Nav-result flag for the archived screen's restores (ticket 132), keyed on the
+/** Nav-result flag for the archived screen's restores, keyed on the
  * session list entry's SavedStateHandle. */
 private const val KEY_RESTORED_FROM_ARCHIVE = "restored_from_archive"
 
-/** Nav-result composer prefill from a sub-agent page's Continue (ticket 158),
+/** Nav-result composer prefill from a sub-agent page's Continue,
  * keyed on the chat entry's SavedStateHandle. */
 private const val KEY_RESUME_PREFILL = "resume_prefill"

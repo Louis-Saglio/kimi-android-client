@@ -16,9 +16,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /** Models/config REST (`GET /api/v1/models`, `GET`/`POST /api/v1/config`) with the
- * per-server-URL caches the send path and the Settings "Models" section (109) read.
+ * per-server-URL caches the send path and the Settings "Models" section read.
  * A cache entry lives until the server URL changes or a global
- * `event.config.changed`/`event.model_catalog.changed` frame drops it (110). */
+ * `event.config.changed`/`event.model_catalog.changed` frame drops it. */
 @Singleton
 class ModelsRepository @Inject constructor(
     private val api: ApiClient,
@@ -57,18 +57,17 @@ class ModelsRepository @Inject constructor(
     }
 
     /**
-     * The model to send with prompts: 0.28.0+ no longer falls back to the server's
+     * The model to send with prompts. The server does not fall back to its
      * `default_model` for sessions with an empty `agent_config.model` (the turn fails
      * with `model.not_configured`), so the app passes the server default explicitly.
-     * Reads the [config] cache; fetch failures degrade to the pre-0.28 behavior: the
-     * prompt goes out without a model.
+     * Reads the [config] cache; on a fetch failure the prompt goes out without a model.
      */
     suspend fun defaultModel(settings: ServerSettings): String? =
         config(settings).getOrNull()?.defaultModel
 
     /**
-     * Sets the server-wide default model (`POST /api/v1/config`, snake_case body —
-     * verified live 2026-09-01). On success the cached config is patched so subsequent
+     * Sets the server-wide default model (`POST /api/v1/config`, snake_case body).
+     * On success the cached config is patched so subsequent
      * reads serve the new value without a refetch.
      */
     suspend fun setDefaultModel(settings: ServerSettings, model: String): Result<Unit> {
@@ -79,7 +78,7 @@ class ModelsRepository @Inject constructor(
         return result
     }
 
-    /** Sets the server-wide default permission mode (ticket 142 — the wire value:
+    /** Sets the server-wide default permission mode (the wire value:
      * manual/yolo/auto); same contract as [setDefaultModel]. */
     suspend fun setDefaultPermissionMode(settings: ServerSettings, mode: String): Result<Unit> {
         val result = api.post(settings, "/api/v1/config", api.jsonBody { put("default_permission_mode", mode) }) { body ->
@@ -110,16 +109,16 @@ class ModelsRepository @Inject constructor(
     }
 
     /**
-     * The `model_switch_confirm` cloud policy (2.3.0, ticket 167): fetched fresh on
-     * every chat model-data load — the server re-reads the cloud value per request
-     * and the app deliberately invents no TTL. A null config (unregistered name,
+     * The `model_switch_confirm` cloud policy: fetched fresh on
+     * every chat model-data load (the server re-reads the cloud value per request,
+     * so the app keeps no TTL). A null config (unregistered name,
      * absent cloud value) means no gate.
      */
     suspend fun modelSwitchConfirm(settings: ServerSettings): Result<SwitchConfirm?> =
         fetchClientConfig(settings, "model_switch_confirm") { it.toSwitchConfirm() }
 
     /**
-     * The `effort_switch_confirm` cloud policy (2.3.3, ticket 170): effort
+     * The `effort_switch_confirm` cloud policy: effort
      * descriptions plus the optional change-confirmation rules. Same fresh-fetch,
      * null-means-no-policy contract as [modelSwitchConfirm].
      */
@@ -146,9 +145,9 @@ class ModelsRepository @Inject constructor(
     /**
      * Drops the caches (models list + config projection) of [settings]' server, so the
      * next read refetches. Called on the global `event.config.changed` /
-     * `event.model_catalog.changed` frames (0.39.1, docs/server-api.md — ticket 110):
-     * the catalog and config drift under any client's writes, and the frames' payloads
-     * are not applied — invalidation only.
+     * `event.model_catalog.changed` frames (docs/server-api.md): the catalog and config
+     * drift under any client's writes, and the frames' payloads are not applied —
+     * invalidation only.
      */
     fun invalidate(settings: ServerSettings) {
         val baseUrl = api.baseUrl(settings)

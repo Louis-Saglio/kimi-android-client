@@ -19,18 +19,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * The message search screen's state holder (ticket 146; scoped variant ticket 147):
+ * The message search screen's state holder:
  * `POST /api/v1/search` over user messages, assistant replies and session titles —
  * across all sessions, or only [routeArgs]' session when it carries one
  * (`container.session_id`, docs/server-api.md, Search). One query at a time:
  * submitting cancels any in-flight page load and drops the old page token, so a
- * stale page can never land on a new
- * search and a token never crosses queries (the server would reject it — 40001 —
- * anyway). Paging appends while the server reports has_more, the opaque v2 keyset
+ * stale page can never land on a new search and a token never crosses queries (the
+ * server would reject it — 40001 — anyway). Paging appends while the server reports has_more, the opaque v2 keyset
  * token passed back verbatim; the keyset cursor pins the index generation, so pages
  * cannot overlap and no client-side dedup exists.
  *
- * Ticket 183: a server whose global search index is off (the 2.5.0 default)
+ * A server whose global search index is off
  * answers every call with [DataError.SearchDisabled]; that flips the screen
  * into its terminal [UiState.searchDisabled] state — no retry, the query field
  * disabled, and [onSearch]/[onRetry]/[onEndReached] no-ops, since any further
@@ -46,7 +45,7 @@ class SearchViewModel @Inject constructor(
 
     private val routeArgs: Search = savedStateHandle.toRoute()
 
-    /** The session the search is scoped to (ticket 147); null = the global search. */
+    /** The session the search is scoped to; null = the global search. */
     private val scopeSessionId: String? = routeArgs.sessionId
 
     /** [submittedQuery] null = no search submitted yet (the screen shows its prompt).
@@ -54,7 +53,7 @@ class SearchViewModel @Inject constructor(
      * failed — [error] is then the full-screen state; [loadMoreError] only the
      * footer's). [indexStale] carries the latest page's
      * `index_state.stale`/`degraded` flag — the slim banner; results stay usable.
-     * [searchDisabled] (ticket 183) is terminal and wins over every other field: the
+     * [searchDisabled] is terminal and wins over every other field: the
      * server has its search index off, so the body explains that and nothing more
      * is requested. */
     data class UiState(
@@ -67,7 +66,7 @@ class SearchViewModel @Inject constructor(
         val isLoadingMore: Boolean = false,
         val loadMoreError: String? = null,
         val indexStale: Boolean = false,
-        /** The scoped session's name (ticket 147); null on the global search. */
+        /** The scoped session's name; null on the global search. */
         val scopeTitle: String? = null,
         val searchDisabled: Boolean = false,
     )
@@ -103,7 +102,7 @@ class SearchViewModel @Inject constructor(
 
     /**
      * Loads the next page when the list scrolls near its end. Same guards as the
-     * session lists (ticket 010): no-op without a submitted query, while any load is
+     * session lists: no-op without a submitted query, while any load is
      * in flight, or once the server reported no more pages; the job (not the state
      * flag) is the re-entrancy guard.
      */

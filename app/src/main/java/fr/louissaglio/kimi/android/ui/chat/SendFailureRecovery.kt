@@ -10,14 +10,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Cross-process occupancy errors (2.3.0, docs/server-api.md — tickets 168/169). */
+/** Cross-process occupancy errors (see docs/server-api.md). */
 private const val SESSION_OCCUPIED_CODE = 40931
 private const val SESSION_STALE_CODE = 40932
 
 /**
- * What a refused send does next (tickets 168/169; the [QuestionWizard] collaborator
- * pattern). The composer draft and attachments are never touched here, and no path
- * resubmits the prompt — the user's explicit Retry is always the resubmission.
+ * What a refused send does next. The composer draft and attachments are never touched
+ * here, and no path resubmits the prompt: the user's explicit Retry is always the
+ * resubmission.
  *
  * - 40931 `SESSION_OCCUPIED`: explain the conflict, naming the holder's
  *   `clientDisplayName` when the envelope carries it (fallback: the server's own
@@ -37,9 +37,9 @@ internal class SendFailureRecovery(
     private val sendEffect: suspend (ChatViewModel.Effect) -> Unit,
 ) {
 
-    /** Consecutive 40931 answers on the composer's send path (ticket 169): only the
-     * SECOND one offers the takeover, so the count resets on a successful send, on any
-     * other failure, and after a takeover. */
+    /** Consecutive 40931 answers on the composer's send path: only the SECOND one
+     * offers the takeover, so the count resets on a successful send, on any other
+     * failure, and after a takeover. */
     private var occupiedFailureStreak = 0
 
     private var takeoverInFlight = false
@@ -72,7 +72,7 @@ internal class SendFailureRecovery(
     }
 
     /**
-     * Ticket 169's explicit takeover: one `sessions/{id}:takeover` POST, never a prompt
+     * The explicit takeover: one `sessions/{id}:takeover` POST, never a prompt
      * POST. Success only clears the lock; the user decides when to retry. Failure is
      * surfaced and the draft stays put.
      */
@@ -102,7 +102,7 @@ internal class SendFailureRecovery(
     }
 
     /** "This session is in use by Kimi Code CLI." — the holder's display name from
-     * the 40931 `details.holder`, else the server's own sentence (ticket 169). */
+     * the 40931 `details.holder`, else the server's own sentence. */
     private fun occupiedMessage(error: DataError.Api): String {
         val holder = error.details
             ?.get("holder")
@@ -118,7 +118,7 @@ internal class SendFailureRecovery(
         }
     }
 
-    /** The 40932 recovery (ticket 168): one `:reload`, then one [resync]. The prompt is
+    /** The 40932 recovery: one `:reload`, then one [resync]. The prompt is
      * NOT resubmitted; a failure at either step reports itself and the draft stays in
      * the composer. */
     private suspend fun recoverStaleSession() {

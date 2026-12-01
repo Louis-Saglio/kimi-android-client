@@ -33,16 +33,16 @@ import fr.louissaglio.kimi.android.data.chat.ToolPayload
 import fr.louissaglio.kimi.android.ui.common.EmptyState
 
 /**
- * The Read/Write file viewer (ticket 120): one screen for both payloads, fed by the
- * [ToolContentStore] entry staged at tap time — a static snapshot that never
+ * The Read/Write file viewer: one screen for both payloads, fed by the
+ * [ToolContentStore] entry staged at tap time. It is a static snapshot that never
  * live-updates, so there is no ViewModel (the destination consumes the entry once
  * into a `remember`). A Write shows the call's `content` verbatim; a Read shows the
- * call's OUTPUT verbatim — the wire extract already carries `line-number⇥content`
- * prefixes — with a trailing `<system>…</system>` status block lifted into a caption
+ * call's OUTPUT verbatim (the wire extract already carries `line-number⇥content`
+ * prefixes), with a trailing `<system>…</system>` status block lifted into a caption
  * chip when it parses cleanly ([ReadOutputs]). A Read tapped while the call still
  * runs (blank output) shows the running placeholder instead of content. A store miss
- * (process death with this screen on top) renders the missing-content state; back is
- * the way out — the EditDiffScreen recovery, verbatim.
+ * (process death with this screen on top) renders the missing-content state, with
+ * back as the way out.
  */
 @Composable
 fun FileContentRoute(
@@ -62,20 +62,18 @@ fun FileContentRoute(
                 val lifted = ReadOutputs.of(entry.output)
                 FileContentScreen(payload.path, lifted.content, lifted.caption, onNavigateBack)
             }
-        // A non-file payload staged under the id is equally a miss (the
-        // EditDiffViewModel rule).
+        // A non-file payload staged under the id is equally a miss.
         else -> FileContentScaffold(toolCallId, path = null, onNavigateBack = onNavigateBack) {
             MissingContentState(onNavigateBack)
         }
     }
 }
 
-/** The shared body (ticket 120's note — parameterized by the caller): the [path]'s
- * basename and full path in the top bar, the [content] verbatim monospace in a
- * selectable block scrollable on both axes — a line never wraps: past the viewport
- * it scrolls horizontally instead — and the optional [caption] (a Read output's
- * lifted status block) as a chip above it. The scroll positions are the screen's
- * only UI state (saveable via rememberScrollState). */
+/** The shared body: the [path]'s basename and full path in the top bar, the [content]
+ * verbatim monospace in a selectable block scrollable on both axes (a line never
+ * wraps: past the viewport it scrolls horizontally instead), and the optional
+ * [caption] (a Read output's lifted status block) as a chip above it. The scroll
+ * positions are the screen's only UI state (saveable via rememberScrollState). */
 @Composable
 fun FileContentScreen(
     path: String,
@@ -84,7 +82,7 @@ fun FileContentScreen(
     onNavigateBack: () -> Unit,
 ) {
     FileContentScaffold(path.substringAfterLast('/'), path, onNavigateBack) {
-        // Body width capped and centered on large screens (the JobDetailScreen recipe).
+        // Body width capped and centered on large screens.
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(16.dp),
@@ -105,10 +103,9 @@ fun FileContentScreen(
     }
 }
 
-/** The verbatim monospace content block of the file viewers (ticket 120's idiom,
- * shared with ticket 150's before/after viewer): [content] verbatim in a selectable
- * block scrollable on both axes — a line never wraps: past the viewport it scrolls
- * horizontally instead. */
+/** The verbatim monospace content block shared by the file viewers: [content] in a
+ * selectable block scrollable on both axes (a line never wraps: past the viewport it
+ * scrolls horizontally instead). */
 @Composable
 internal fun SelectableCodeBlock(content: String, modifier: Modifier = Modifier) {
     Surface(
@@ -180,9 +177,9 @@ private fun FileContentScaffold(
     }
 }
 
-/** The store-miss state (process death with this screen on top): the Edit diff
- * screen's error-state shape, with Back as the only action — there is nothing to
- * retry, re-tapping the chat row re-stages the entry. */
+/** The store-miss state (process death with this screen on top): Back is the only
+ * action, since there is nothing to retry; re-tapping the chat row re-stages the
+ * entry. */
 @Composable
 private fun MissingContentState(onNavigateBack: () -> Unit) {
     Column(

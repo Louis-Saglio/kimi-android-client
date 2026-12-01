@@ -29,7 +29,7 @@ internal class ApprovalQueue(
     private val seedGuard = SeedGuard()
 
     /** Decides the head of the queue (arrival order). The card clears on the server's
-     * `ended` interaction frame — for our own decisions too (ticket 171) — so a failed
+     * `ended` interaction frame — for our own decisions too — so a failed
      * POST leaves the card up and only reports the error. */
     fun decide(approved: Boolean) {
         val approval = state().pendingApprovals.firstOrNull() ?: return
@@ -58,7 +58,7 @@ internal class ApprovalQueue(
         }
     }
 
-    /** An accepted subscribe (ticket 171): the queue becomes the reset snapshots'
+    /** An accepted subscribe: the queue becomes the reset snapshots'
      * pending approvals before the server's re-sent pending frames land. */
     fun onReset(event: SessionEvent.ApprovalsReset) {
         seedGuard.bump()

@@ -51,13 +51,13 @@ import fr.louissaglio.kimi.android.ui.sessions.LoadMoreFooter
 import fr.louissaglio.kimi.android.ui.theme.warningColor
 
 /**
- * The message search screen (ticket 146; ticket 147's session-scoped variant): a
+ * The message search screen, global or scoped to one session: a
  * query field in the top bar (submit on the IME search action), the hit list — role
  * icon, session title, snippet, hit time — paging on scroll, and the stale-index
  * banner when the server reports a lagging index. Scoped to one session, the title
  * slot's placeholder and the prompt name it. Tapping a hit opens its session's chat —
  * or, scoped, just returns to the chat below (jump-to-message is out of scope). A
- * server with its search index off gets the dedicated disabled state (ticket 183).
+ * server with its search index off gets the dedicated disabled state.
  */
 @Composable
 fun SearchScreen(
@@ -100,12 +100,12 @@ internal fun SearchContent(
                             .padding(end = 8.dp),
                         placeholder = {
                             Text(
-                                // Scoped (ticket 147): the title slot names the session.
+                                // Scoped: the title slot names the session.
                                 if (uiState.scopeTitle != null) "Search in \"${uiState.scopeTitle}\""
                                 else "Search messages",
                             )
                         },
-                        // Ticket 183: nothing to type into once the server said search is off.
+                        // Nothing to type into once the server said search is off.
                         enabled = !uiState.searchDisabled,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -129,7 +129,7 @@ internal fun SearchContent(
                 StaleIndexBanner()
             }
             when {
-                // Ticket 183: the server's global index is off (the 2.5.0 default). Said
+                // The server's global index is off. Said
                 // in phone terms, with no Retry — it could only fail the same way until
                 // the operator turns the index on.
                 uiState.searchDisabled ->

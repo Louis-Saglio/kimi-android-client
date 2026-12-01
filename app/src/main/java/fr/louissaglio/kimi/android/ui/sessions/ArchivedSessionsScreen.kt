@@ -38,10 +38,10 @@ import fr.louissaglio.kimi.android.ui.common.formatTimestamp
 import fr.louissaglio.kimi.android.ui.common.icons.RestoreIcon
 
 /**
- * The archived sessions screen (ticket 132): a read-only list with a per-row Restore
- * action. Row tap and long-press deliberately do nothing — opening an archived
- * session's chat is deferred until the chat screen handles archived sessions.
- * [onSessionRestored] is the nav-result flag setter for the main list's return heal.
+ * The archived sessions screen: a read-only list with a per-row Restore action. Row tap
+ * and long-press deliberately do nothing: the chat screen does not open archived
+ * sessions. [onSessionRestored] is the nav-result flag setter for the main list's
+ * return heal.
  */
 @Composable
 fun ArchivedSessionsScreen(
@@ -111,7 +111,8 @@ private fun ArchivedSessionsContent(
         ) {
             when {
                 uiState.sessions == null && uiState.error != null ->
-                    // verticalScroll makes the otherwise static state reach pull-to-refresh's nested scroll.
+                    // verticalScroll makes the otherwise static state reach pull-to-refresh's
+                    // nested scroll.
                     ErrorState(
                         uiState.error,
                         onRetry,

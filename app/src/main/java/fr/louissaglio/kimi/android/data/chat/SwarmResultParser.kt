@@ -1,13 +1,12 @@
 package fr.louissaglio.kimi.android.data.chat
 
 /**
- * The `AgentSwarm` call's result text (ticket 136): an `<agent_swarm_result>` XML
- * document rendered by the upstream tool (`renderSwarmResults`,
- * packages/agent-core-v2 at tag 0.43.1 — never captured live, the shapes here are
- * pinned from the source and its tests). It is the ONLY persisted per-member record
- * of a settled swarm: the members' ended `task` frames are live-only and
- * `task.list` never re-lists an ended task, so a swarm reopened from history heals
- * its member states from this text.
+ * The `AgentSwarm` call's result text: an `<agent_swarm_result>` XML document
+ * rendered by the upstream tool (`renderSwarmResults` in packages/agent-core-v2; the
+ * shapes here come from its source, not from a live capture). It is the ONLY
+ * persisted per-member record of a settled swarm: the members' ended `task` frames
+ * are live-only and `task.list` never re-lists an ended task, so a swarm reopened
+ * from history heals its member states from this text.
  *
  * ```
  * <agent_swarm_result>

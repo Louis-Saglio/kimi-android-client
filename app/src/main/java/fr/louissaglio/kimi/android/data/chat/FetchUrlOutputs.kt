@@ -2,8 +2,7 @@ package fr.louissaglio.kimi.android.data.chat
 
 /**
  * The FetchURL call's output opens with a tool-generated preamble (agent-core
- * fetch-url tool, verified against the bundled 0.39.1 source — see
- * docs/server-api.md, Tools → lookup tool output text):
+ * fetch-url tool; see docs/server-api.md, Tools → lookup tool output text):
  *
  * ```
  * The returned content is the main text extracted from the page. If you use it in
@@ -25,7 +24,7 @@ object FetchUrlOutputs {
      * (null when the output carried no clean head preamble — error outputs included). */
     data class Lifted(val content: String, val note: String?)
 
-    // Head-anchored, the exact 0.39.1 wording; the note sentence itself is captured
+    // Head-anchored on the exact wording; the note sentence itself is captured
     // loosely (`[^\n]+?`) so a reworded-but-shaped-alike preamble still lifts.
     private val NOTE_HEADER = Regex(
         """\A(The returned content is [^\n]+?\.) If you use it in your answer, cite this page as a markdown link, e\.g\. \[title]\(url\)\.\n\n"""

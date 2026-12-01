@@ -83,13 +83,13 @@ object AppModule {
     @Singleton
     fun provideApiClient(client: OkHttpClient, json: Json): ApiClient = ApiClient(client, json)
 
-    /** filesDir, not cacheDir — the cached list is user-visible state (ticket 111). */
+    /** filesDir, not cacheDir — the cached list is user-visible state. */
     @Provides
     @Singleton
     fun provideSessionListCache(@ApplicationContext context: Context, json: Json): SessionListCache =
         SessionListCache(File(context.filesDir, "session-list-cache"), json)
 
-    /** Same ready-made-dir split as the session list cache above (ticket 145). */
+    /** Same ready-made-dir split as the session list cache above. */
     @Provides
     @Singleton
     fun provideUnreadSessionsStore(@ApplicationContext context: Context, json: Json): UnreadSessionsStore =

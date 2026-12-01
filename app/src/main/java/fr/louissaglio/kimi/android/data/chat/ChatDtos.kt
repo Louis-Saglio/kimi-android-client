@@ -13,20 +13,20 @@ import kotlinx.serialization.json.JsonPrimitive
 @Serializable
 data class MessageListData(
     val items: List<MessageDto> = emptyList(),
-    // Surfaced as MessagePage.hasMore — the cursor of ticket 043's backwards paging.
+    // Surfaced as MessagePage.hasMore: the cursor of the backwards paging.
     @SerialName("has_more") val hasMore: Boolean = false,
 )
 
 @Serializable
 data class MessageDto(
     // The steer echo splices the steered user message without an id (docs/server-api.md);
-    // the compaction summary omits the key too since 0.31.0 (Compact) — both read as "".
+    // the compaction summary omits the key too (Compact) — both read as "".
     val id: String? = null,
     val role: String = "",
     val content: List<ContentPartDto> = emptyList(),
     // ISO-8601 UTC instant ("2026-07-23T03:27:03.317Z"); absent on splice echoes.
     @SerialName("created_at") val createdAt: String? = null,
-    // Origin kind (ticket 056): history carries it at metadata.origin.kind, the
+    // Origin kind: history carries it at metadata.origin.kind, the
     // context.spliced echo at the message's top-level origin.kind — same kind space.
     val metadata: MessageMetadataDto? = null,
     val origin: MessageOriginDto? = null,
@@ -34,8 +34,8 @@ data class MessageDto(
     /** The message's origin kind wherever the wire shape puts it; null when absent. */
     val originKind: String? get() = metadata?.origin?.kind ?: origin?.kind
 
-    /** The prompt's file attachments wherever the wire shape puts them (ticket 160 —
-     * 0.39.1, docs/server-api.md, Prompts); null when the message carried none. */
+    /** The prompt's file attachments wherever the wire shape puts them
+     * (docs/server-api.md, Prompts); null when the message carried none. */
     val originAttachments: List<OriginAttachmentDto>? get() = metadata?.origin?.attachments ?: origin?.attachments
 }
 
@@ -47,12 +47,12 @@ data class MessageMetadataDto(
 @Serializable
 data class MessageOriginDto(
     val kind: String = "",
-    // 0.39.1: every prompt file attachment is recorded here, camelCase
+    // Every prompt file attachment is recorded here, camelCase
     // (docs/server-api.md, Prompts) — the structured source of the chat's chips.
     val attachments: List<OriginAttachmentDto>? = null,
 )
 
-/** One entry of `origin.attachments` (ticket 160). [path] is server-local: the
+/** One entry of `origin.attachments`. [path] is server-local: the
  * materialized `<sessionDir>/attachments/<fileId>-<name>` copy for uploads, the original
  * path for server-local ones — never displayed, only mined for the file id. */
 @Serializable
@@ -75,16 +75,15 @@ data class ContentPartDto(
     // one-line row preview is derived from it (ToolPreview).
     val input: JsonObject? = null,
     // tool_result parts: the full output text (may be a JSON value for structured
-    // tools like AskUserQuestion); rendered by the expanded tool row (ticket 023).
+    // tools like AskUserQuestion); rendered by the expanded tool row.
     val output: JsonElement? = null,
     @SerialName("is_error") val isError: Boolean? = null,
-    // image parts (ticket 034): the inline source. Since 0.37.2 both history and the
-    // prompt ACK echo carry a session_media file_id (ticket 104); the pre-0.37.2 shapes
-    // were a history data-url, ACK raw base64, a file reference a file_id
-    // (docs/server-api.md).
+    // image parts: the inline source. Both history and the prompt ACK echo carry a
+    // session_media file_id; base64, data-url and file-reference sources are also
+    // decoded (docs/server-api.md).
     val source: MediaSourceDto? = null,
-    // 0.42.0: image/video parts carry the original file's `name` on both the ACK echo
-    // and history (docs/server-api.md, Prompts) — the bubble's filename label (160).
+    // image/video parts carry the original file's `name` on both the ACK echo
+    // and history (docs/server-api.md, Prompts) — the bubble's filename label.
     val name: String? = null,
 )
 
@@ -100,15 +99,14 @@ data class MediaSourceDto(
 
 /** `data` of `GET /api/v1/config` (and the POST's echo): the app consumes the
  * server-wide default model, the default thinking effort, the default permission
- * mode (ticket 142) and the providers map (credentials redacted to `has_api_key`)
- * — ticket 109. */
+ * mode and the providers map (credentials redacted to `has_api_key`). */
 @Serializable
 data class ConfigData(
     @SerialName("default_model") val defaultModel: String? = null,
     @SerialName("default_permission_mode") val defaultPermissionMode: String? = null,
     val thinking: ThinkingConfigDto? = null,
     val providers: Map<String, ProviderDto> = emptyMap(),
-    // Ticket 167: alias → model metadata; only the upstream `model` id is consumed
+    // Alias → model metadata; only the upstream `model` id is consumed
     // (client-config rules match that, not the alias).
     val models: Map<String, ConfigModelDto> = emptyMap(),
 )
@@ -144,15 +142,14 @@ data class ModelDto(
     val model: String = "",
     @SerialName("display_name") val displayName: String = "",
     @SerialName("max_context_size") val maxContextSize: Long = 0,
-    // Only on models with thinking-effort levels (K3 on 0.29.0); absent elsewhere.
+    // Only on models with thinking-effort levels; absent elsewhere.
     @SerialName("support_efforts") val supportEfforts: List<String>? = null,
     @SerialName("default_effort") val defaultEffort: String? = null,
-    // Ticket 166 (2.3.0): optional retirement/replacement guidance. No live catalog
-    // item publishes it yet (verified 2026-10-28).
+    // Optional retirement/replacement guidance.
     val upgrade: ModelUpgradeDto? = null,
 )
 
-/** The model catalog item's optional `upgrade` object (2.3.0, ticket 166):
+/** The model catalog item's optional `upgrade` object:
  * `{model, migration_markdown, retirement_at?}`. */
 @Serializable
 data class ModelUpgradeDto(
@@ -195,13 +192,13 @@ data class WsFrame(
 )
 
 /**
- * The flat `agent` state frame (docs/server-api.md, WebSocket → Session frames —
- * server 2.5.0, ticket 177): the agent's live state, sent before the subscribe ack and
+ * The flat `agent` state frame (docs/server-api.md, WebSocket → Session frames):
+ * the agent's live state, sent before the subscribe ack and
  * again on every change, replacing the client copy wholesale. [status] is
  * `idle`/`running` (running while a turn or background work keeps the agent busy);
  * [model]/[thinking] are omitted on a model-less session; [permissionMode] is the
  * effective `manual`/`yolo`/`auto`. Of the mode booleans only [swarmMode] is consumed
- * (ticket 174 — the composer's swarm chip); `plan_mode`/`tower_mode` are ignored.
+ * (the composer's swarm chip); `plan_mode`/`tower_mode` are ignored.
  */
 @Serializable
 data class AgentStateFrame(
@@ -215,7 +212,7 @@ data class AgentStateFrame(
 
 /**
  * `payload` of the global `event.session.work_changed` frame as the chat reads it
- * (docs/server-api.md, Global events — ticket 181): only [busy]. Absent = unreadable,
+ * (docs/server-api.md, Global events): only [busy]. Absent = unreadable,
  * never "idle" — a drifted frame must not end a running compaction.
  */
 @Serializable
@@ -224,8 +221,8 @@ data class ChatWorkChangedPayload(
 )
 
 /**
- * The flat `usage` state frame (docs/server-api.md, WebSocket → Session frames —
- * ticket 177): the agent's context fill, coalesced server-side to a few frames per
+ * The flat `usage` state frame (docs/server-api.md, WebSocket → Session frames):
+ * the agent's context fill, coalesced server-side to a few frames per
  * second. [maxContextTokens] is optional — absent or `0` is the engine's "unknown"
  * limit, never a real one.
  */
@@ -237,10 +234,10 @@ data class UsageFrame(
 )
 
 /**
- * The flat `todo` state frame (docs/server-api.md, Todos — server 2.5.0, ticket 178):
- * the agent's FULL todo list, sent when the agent joins the subscription (before the
- * subscribe ack) and on every change, undo and cold restore included. It replaces the
- * client's list wholesale; `[]` clears it. Mapped by [toTodos].
+ * The flat `todo` state frame (docs/server-api.md, Todos): the agent's FULL todo list,
+ * sent when the agent joins the subscription (before the subscribe ack) and on every
+ * change, undo and cold restore included. It replaces the client's list wholesale;
+ * `[]` clears it. Mapped by [toTodos].
  */
 @Serializable
 data class TodoFrame(
@@ -256,8 +253,8 @@ data class TodoItemDto(
 )
 
 /**
- * One task's full state (docs/server-api.md, Sub-agents → Task frames and controls —
- * server 2.5.0, ticket 179): the body of a flat `task` frame (its fields sit beside
+ * One task's full state (docs/server-api.md, Sub-agents → Task frames and controls):
+ * the body of a flat `task` frame (its fields sit beside
  * `type`), a `task.list` entry, and a task control reply's `task`. Mapped by
  * [toTaskState]. The timestamps are ISO-8601 strings on the wire; [JsonPrimitive]
  * keeps an epoch-millis number decodable too.
@@ -299,7 +296,7 @@ data class TaskListFrame(
     val tasks: List<TaskStateDto> = emptyList(),
 )
 
-/** The flat `task.output` frame (ticket 180): sent only to a connection that sent
+/** The flat `task.output` frame: sent only to a connection that sent
  * `task.watch` — [text] starts at UTF-8 byte [offset] of the task's output. */
 @Serializable
 data class TaskOutputFrame(
@@ -309,8 +306,8 @@ data class TaskOutputFrame(
     val text: String = "",
 )
 
-/** The reply to a flat task control (`task.stop`/`task.background`, ticket 179;
- * `task.watch`/`task.unwatch`, ticket 180):
+/** The reply to a flat task control (`task.stop`/`task.background`/`task.watch`/
+ * `task.unwatch`):
  * `{type:"response",request_id,code,msg?,task?}` — matched to its request by
  * [requestId]; [task] is the task's state after the control (also sent on some
  * errors, e.g. `40933`). */
@@ -324,12 +321,12 @@ data class TaskControlResponse(
 
 /**
  * The flat `interaction` frame (docs/server-api.md, Interactions → The `interaction`
- * frame — tickets 171/172): one approval or question of any agent of the session, sent on
+ * frame): one approval or question of any agent of the session, sent on
  * every state change and re-sent for every still-pending one after each accepted
  * `subscribe_v2`. No `payload` and no `seq`: the fields sit beside `type`. [status] is
  * `pending`/`ended`; [outcome] is set on `ended` only. [request] stays raw — its shape
  * depends on [kind] ([ApprovalInteractionRequestDto] for `approval`,
- * [QuestionRequestDto] for `question` — ticket 172).
+ * [QuestionRequestDto] for `question`).
  */
 @Serializable
 data class InteractionFrame(
@@ -355,7 +352,7 @@ data class ApprovalInteractionRequestDto(
 /**
  * `payload` of the `subscribe_v2` `ack` (docs/server-api.md, Control frames): an
  * unknown session answers `code:0` with its id in [notFound] — the socket surfaces it
- * as a load failure instead of silence (ticket 175).
+ * as a load failure instead of silence.
  */
 @Serializable
 data class AckPayload(
@@ -365,8 +362,7 @@ data class AckPayload(
 
 /**
  * `payload` of the `server_hello` frame (docs/server-api.md, WebSocket); only
- * `heartbeat_ms` is consumed — the stall watchdog's idle threshold is 3× it
- * (ticket 152).
+ * `heartbeat_ms` is consumed — the stall watchdog's idle threshold is 3× it.
  */
 @Serializable
 data class ServerHelloPayload(
@@ -374,12 +370,11 @@ data class ServerHelloPayload(
 )
 
 /** `tool_input_display` of an approval request: `command` (kind "command") is the
- * card's summary; kind `plan_review` (`ExitPlanMode`, 2.4.0 — docs/server-api.md,
- * Plan review approvals) carries the plan Markdown in [plan] and the plan file in
- * [path] (decoded, not consumed — ticket 173). A tool frame's `display` has the same
- * shape, and carries the `agent_call` kind (an `Agent` spawn, 0.31.0 —
- * docs/server-api.md, Sub-agents): [agentName]/[prompt] feed the spawn row (ticket
- * 157), [background] marks a background spawn. */
+ * card's summary; kind `plan_review` (`ExitPlanMode`, docs/server-api.md, Plan review
+ * approvals) carries the plan Markdown in [plan] and the plan file in [path] (decoded,
+ * not consumed). A tool frame's `display` has the same shape, and carries the
+ * `agent_call` kind (an `Agent` spawn, docs/server-api.md, Sub-agents):
+ * [agentName]/[prompt] feed the spawn row, [background] marks a background spawn. */
 @Serializable
 data class ToolInputDisplayDto(
     val kind: String = "",
@@ -393,7 +388,7 @@ data class ToolInputDisplayDto(
 
 /**
  * The `request` of a question interaction (docs/server-api.md, Interactions): the
- * flat `interaction` frame carries `{questions[]}` only (ticket 172); the transcript
+ * flat `interaction` frame carries `{questions[]}` only; the transcript
  * entity's `request` (`GET .../transcript` and `transcript.reset.snapshot.
  * interactions`) adds `question_id`, `tool_call_id`, `turn_id` and `created_at`. The
  * mapper always keys the card on the interaction id — the one the response route
@@ -414,7 +409,7 @@ data class QuestionItemDto(
     val header: String = "",
     val options: List<QuestionOptionDto> = emptyList(),
     @SerialName("allow_other") val allowOther: Boolean = false,
-    // Present in both forms on every question surface (ticket 090); absent = false.
+    // Present in both forms on every question surface; absent = false.
     @SerialName("multi_select") val multiSelect: Boolean = false,
 )
 
@@ -426,18 +421,18 @@ data class QuestionOptionDto(
     val description: String? = null,
 )
 
-// --- GET /api/v1/sessions/{id}/transcript (docs/server-api.md, Transcript) -----------
-// Turn-granular per-agent history (046), pinned from live 0.29.2 captures. The
-// cold-rebuild path omits the warm-only fields (startedAt/endedAt, usage/timing,
-// inputText/display/progress), so everything outside the core key set is optional.
+// GET /api/v1/sessions/{id}/transcript (docs/server-api.md, Transcript):
+// turn-granular per-agent history. The cold-rebuild path omits the warm-only fields
+// (startedAt/endedAt, usage/timing, inputText/display/progress), so everything outside
+// the core key set is optional.
 
 @Serializable
 data class TranscriptData(
     @SerialName("agent_id") val agentId: String = "",
     val items: List<TranscriptItemDto> = emptyList(),
     @SerialName("has_more") val hasMore: Boolean = false,
-    // The session's unpaginated global state, shipped with every page (2.5.0 — the
-    // cold-start read model replacing the removed snapshot, ticket 176). [seq] is the
+    // The session's unpaginated global state, shipped with every page (the cold-start
+    // read model). [seq] is the
     // agent's op-batch watermark for `transcript_since` (live sessions only — absent
     // on a cold session). [interactions] is the full entity list, ended ones
     // included; [pendingInteractions] the ids still waiting.
@@ -448,7 +443,7 @@ data class TranscriptData(
     val seq: Long? = null,
 )
 
-/** One `agents` roster entry of the transcript (2.5.0): every agent of the session,
+/** One `agents` roster entry of the transcript: every agent of the session,
  * children included. [type] is `main` or `sub`. */
 @Serializable
 data class TranscriptAgentDto(
@@ -458,8 +453,8 @@ data class TranscriptAgentDto(
 )
 
 /** The `request` of a pending APPROVAL interaction on the REST transcript — camelCase,
- * unlike the WS `interaction` frame's snake_case request (re-verified live on 2.5.1,
- * docs/server-api.md, Pending state on REST). [display] is the same discriminated
+ * unlike the WS `interaction` frame's snake_case request (docs/server-api.md, Pending
+ * state on REST). [display] is the same discriminated
  * object tool frames carry; [agentId] is the asking agent. */
 @Serializable
 data class TranscriptApprovalRequestDto(
@@ -469,8 +464,7 @@ data class TranscriptApprovalRequestDto(
     val agentId: String? = null,
 )
 
-// --- GET /api/v1/sessions/{id}/prompts (docs/server-api.md, Prompts → Queue
-// snapshot — new in 2.5.0) ------------------------------------------------------
+// GET /api/v1/sessions/{id}/prompts (docs/server-api.md, Prompts → Queue snapshot)
 
 /** `data` of the main agent's prompt queue: the running prompt and the queued ones,
  * in queue order. */
@@ -491,8 +485,7 @@ data class QueuePromptDto(
     @SerialName("created_at") val createdAt: String? = null,
 )
 
-// --- GET /api/v1/sessions/{id}/transcript/ops (docs/server-api.md, Transcript
-// catch-up — 2.5.0) -----------------------------------------------------------
+// GET /api/v1/sessions/{id}/transcript/ops (docs/server-api.md, Transcript catch-up)
 
 /** `data` of the transcript catch-up. Only the journal coverage is consumed: the
  * batches themselves are replayed over the WebSocket by `transcript_since`. */
@@ -525,7 +518,7 @@ data class TranscriptItemDto(
 @Serializable
 data class TranscriptOriginDto(
     val kind: String = "",
-    // Only on kind "task" (verified on 0.34.0 — docs/server-api.md, Transcript):
+    // Only on kind "task" (docs/server-api.md, Transcript):
     // the flattened task id; `status`/`notificationId` live inside [payload].
     val taskId: String? = null,
     val payload: JsonObject? = null,

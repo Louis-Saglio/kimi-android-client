@@ -32,15 +32,15 @@ val MaterialTheme.successColor: Color
     @Composable
     get() = LocalSuccessColor.current
 
-// Same extension for the transient-warning amber (ticket 135): the swarm card's
-// suspended segment and chip.
+// Same extension for the transient-warning amber: the swarm card's suspended segment
+// and chip.
 val LocalWarningColor = staticCompositionLocalOf { KimiWarningLight }
 
 val MaterialTheme.warningColor: Color
     @Composable
     get() = LocalWarningColor.current
 
-/** The diff row palettes (ticket 119): one container/content pair per direction,
+/** The diff row palettes: one container/content pair per direction,
  * same CompositionLocal extension pattern as [LocalSuccessColor]. */
 class DiffColors(
     val addedContainer: Color,

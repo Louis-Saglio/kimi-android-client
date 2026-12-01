@@ -38,9 +38,8 @@ import fr.louissaglio.kimi.android.ui.common.LoadingState
 import fr.louissaglio.kimi.android.ui.theme.diffColors
 import fr.louissaglio.kimi.android.ui.theme.successColor
 
-/** Stateful entry point of the turn file-changes screen (ticket 149): collects the
- * ViewModel and hands the state to the stateless [TurnChangesScreen] — the
- * FileContent route/screen split. */
+/** Stateful entry point of the turn file-changes screen: collects the ViewModel and
+ * hands the state to the stateless [TurnChangesScreen]. */
 @Composable
 fun TurnChangesRoute(
     onNavigateBack: () -> Unit,
@@ -52,13 +51,13 @@ fun TurnChangesRoute(
 }
 
 /**
- * One turn's changed files (ticket 149): basename + parent path rows with a status
+ * One turn's changed files: basename + parent path rows with a status
  * badge (added/modified/deleted) and the `+a −b` line counts of the Edit diff
- * screen's stat idiom (ticket 119). A `binary`/`oversize` row shows a note instead
+ * screen's stat idiom. A `binary`/`oversize` row shows a note instead
  * of the counts and is not clickable — there is no comparable content for it. A
  * turn with nothing recorded (`recorded: false` included) shows the empty state.
- * Tapping a normal row reports through [onOpenFile] — the before/after viewer's
- * hook (ticket 150), wired in KimiNavHost to the file's TurnFileContent screen.
+ * Tapping a normal row reports through [onOpenFile], wired in KimiNavHost to the
+ * file's TurnFileContent before/after viewer.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,7 +124,7 @@ private fun FileChangeRow(change: FileChange, onOpenFile: (FileChange) -> Unit) 
     Column(
         Modifier
             .fillMaxWidth()
-            // Binary/oversize rows have no comparable content: no tap (ticket 149).
+            // Binary/oversize rows have no comparable content: no tap.
             .then(if (note == null) Modifier.clickable { onOpenFile(change) } else Modifier)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
@@ -148,7 +147,7 @@ private fun FileChangeRow(change: FileChange, onOpenFile: (FileChange) -> Unit) 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                // The ticket-119 diff-stat idiom: success/error text, monospace.
+                // The Edit diff's stat idiom: success/error text, monospace.
                 Text(
                     text = "+${change.additions}",
                     style = MaterialTheme.typography.labelMedium,

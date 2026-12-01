@@ -3,12 +3,11 @@ package fr.louissaglio.kimi.android.data.chat
 import com.github.difflib.DiffUtils
 
 /**
- * The unified line-diff model of an Edit call (ticket 119): [of] diffs the call's
- * old/new strings line-level (java-diff-utils' Myers — no hand-rolled algorithm, no
- * file fetch or surrounding-context reconstruction) and flattens the patch into
- * display rows for the diff screen: removed/added lines plus the unchanged context,
- * with runs of at least [COLLAPSE_THRESHOLD] context lines folded into one
- * [Row.Collapsed] expander.
+ * The unified line-diff model of an Edit call: [of] diffs the call's
+ * old/new strings line-level (java-diff-utils' Myers; no file fetch or
+ * surrounding-context reconstruction) and flattens the patch into display rows for the
+ * diff screen: removed/added lines plus the unchanged context, with runs of at least
+ * [COLLAPSE_THRESHOLD] context lines folded into one [Row.Collapsed] expander.
  *
  * [Model.addedCount]/[Model.removedCount] are the row chip's "+a −b" and the diff
  * screen's title stats: line counts of the patch's deltas BY TYPE (an INSERT's

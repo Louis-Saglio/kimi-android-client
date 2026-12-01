@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Archive-box glyph (Material Symbols "archive", Apache-2.0 path data) for the
- * long-press session dialog's Archive action (ticket 131). `Icon` tints it via
+ * long-press session dialog's Archive action. `Icon` tints it via
  * `LocalContentColor`, so the fill is black.
  */
 val ArchiveIcon: ImageVector by lazy {

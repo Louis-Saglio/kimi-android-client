@@ -18,7 +18,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * The live activity status line directly above the composer (ticket 148): the agent's
+ * The live activity status line directly above the composer: the agent's
  * current phase — "Thinking…", "Running Bash…", "Waiting for approval" — with a small
  * spinner as the leading icon and the phase's elapsed time (`mm:ss`, the shared
  * [formatElapsed]) behind it, state-driven by the caller's 1 s [now] (the JobStatusLine

@@ -14,22 +14,20 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * The global message search route (`POST /api/v1/search`, docs/server-api.md, Search —
- * ticket 146): full-text search over user messages, assistant replies and session
- * titles across all sessions; ticket 147's [sessionId] scopes it to one session
- * (`container.session_id` — the only container filter, `container.agent_id` being
- * ignored server-side and never sent; the answer's `source` is then "live"). The
- * request sends only `query`, `page_size` and the continuation token: `mode`/`op`/`sort`
- * ride their server defaults (terms/AND/score) and the role/time filters are out of
- * scope. Paging is the 0.33.0 v2 keyset cursor:
- * [pageToken] is opaque and goes back verbatim; a rejected token answers HTTP 200
- * with envelope code 40001, which surfaces as the typed
- * [DataError.Api] through the [ApiClient] scaffold —
- * the documented signal to restart the search from page one (the caller's job).
- * Hits of deleted sessions are filtered server-side since 0.43.1, so no client-side
- * filtering is needed. A server with its global index off answers every call with
- * one specific 50001 ([isGlobalSearchDisabled]), mapped here to
- * [DataError.SearchDisabled] (ticket 183).
+ * The global message search route (`POST /api/v1/search`, docs/server-api.md, Search):
+ * full-text search over user messages, assistant replies and session titles across
+ * all sessions; [sessionId] scopes it to one session (`container.session_id` — the
+ * only container filter, `container.agent_id` being ignored server-side and never
+ * sent; the answer's `source` is then "live"). The request sends only `query`,
+ * `page_size` and the continuation token: `mode`/`op`/`sort` ride their server
+ * defaults (terms/AND/score) and the role/time filters are out of scope. Paging is a
+ * keyset cursor: [pageToken] is opaque and goes back verbatim; a rejected token
+ * answers HTTP 200 with envelope code 40001, which surfaces as the typed
+ * [DataError.Api] through the [ApiClient] scaffold — the documented signal to restart
+ * the search from page one (the caller's job). The server filters out hits of deleted
+ * sessions, so no client-side filtering is needed. A server with its global index off
+ * answers every call with one specific 50001 ([isGlobalSearchDisabled]), mapped here
+ * to [DataError.SearchDisabled].
  */
 @Singleton
 class SearchApi @Inject constructor(
@@ -38,7 +36,7 @@ class SearchApi @Inject constructor(
     /**
      * Runs one page of the search. [pageToken] = null fetches the first page;
      * the response carries the next token only while [SearchPage.hasMore].
-     * [sessionId] scopes the search to that one session (ticket 147).
+     * [sessionId] scopes the search to that one session.
      */
     suspend fun search(
         settings: ServerSettings,
@@ -158,8 +156,8 @@ data class IndexStateDto(
 )
 
 /**
- * docs/server-api.md, Search (2.5.0): with the global search index off — the
- * server default — every `POST /api/v1/search` answers envelope 50001 with this
+ * docs/server-api.md, Search: with the global search index off — the server
+ * default — every `POST /api/v1/search` answers envelope 50001 with this
  * message prefix, before any validation. Deliberately narrow (code AND exact
  * prefix): every other 50001 stays a plain [DataError.Api].
  */

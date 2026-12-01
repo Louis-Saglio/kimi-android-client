@@ -1,16 +1,16 @@
 package fr.louissaglio.kimi.android.data.chat
 
 /**
- * The server-wide config projection the Settings "Models" section edits (ticket 109,
- * `GET`/`POST /api/v1/config`, docs/server-api.md): the default model, the default
- * thinking effort, the default permission mode (ticket 142 — the raw wire value, the
+ * The server-wide config projection the Settings "Models" section edits
+ * (`GET`/`POST /api/v1/config`, docs/server-api.md): the default model, the default
+ * thinking effort, the default permission mode (the raw wire value; the
  * UI maps it through PermissionMode.fromWire), and the providers (read-only —
  * managing them is out of scope for the phone client). Nulls mean the server has no
  * such value.
  *
  * [modelAliases] maps every picker alias (the config's `models` keys, equal to the
  * `/models` catalog ids) to its UPSTREAM model id (`kimi-code/k3` → `k3`) — the ids
- * client-config rules match (ticket 167). Missing entries leave a switch ungated.
+ * client-config rules match. Missing entries leave a switch ungated.
  */
 data class ServerConfig(
     val defaultModel: String?,

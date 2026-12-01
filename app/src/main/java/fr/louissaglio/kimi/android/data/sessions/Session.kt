@@ -13,13 +13,13 @@ data class Session(
     /** True while the session is blocked on an approval or a question (see [isAwaitingInteraction]). */
     val isAwaitingInteraction: Boolean,
     /** True when the session's last turn did not complete ("cancelled" — abort, crash,
-     * server restart mid-turn); the row's interrupted badge (ticket 159). Fed by the REST
+     * server restart mid-turn); the row's interrupted badge. Fed by the REST
      * `last_turn_reason` and the WS turn-end frame; a later completed turn clears it. */
     val isLastTurnInterrupted: Boolean = false,
 )
 
 /**
- * The one "needs me" badge rule (ticket 087): the REST mapping and the WebSocket
+ * The one "needs me" badge rule: the REST mapping and the WebSocket
  * patch must agree, so both go through this — approvals AND questions read as
  * awaiting interaction.
  */
@@ -43,8 +43,8 @@ data class SessionPage(
 )
 
 /**
- * One archived session row (ticket 132): unlike the live-list [Session] this keeps the
- * server's archive stamp — the archived screen's rows display it. The live state flags
+ * One archived session row: unlike the live-list [Session] this keeps the server's
+ * archive stamp — the archived screen's rows display it. The live state flags
  * are dropped: an archived session is never running or awaiting interaction.
  */
 data class ArchivedSession(
@@ -65,19 +65,19 @@ data class ArchivedSession(
 val ArchivedSession.displayName: String
     get() = displayNameFor(id, title, cwd)
 
-/** Workspace folder basename for the row's supporting line (ticket 132): the main
- * list's cwd-shortening rule, without the 114 cross-row disambiguation. */
+/** Workspace folder basename for the row's supporting line: the main list's
+ * cwd-shortening rule, without cross-row disambiguation. */
 val ArchivedSession.workspaceFolder: String?
     get() = cwd?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
 
-/** One page of the archived session list (ticket 132); [hasMore] mirrors `has_more`. */
+/** One page of the archived session list; [hasMore] mirrors `has_more`. */
 data class ArchivedSessionPage(
     val items: List<ArchivedSession>,
     val hasMore: Boolean,
 )
 
 /**
- * One workspace group of the grouped session list (ticket 115). [sessions] holds only
+ * One workspace group of the grouped session list. [sessions] holds only
  * the group's first page (5 per workspace); [total] is the workspace's full matching
  * count server-side, shown in the group header.
  */

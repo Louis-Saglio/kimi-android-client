@@ -4,15 +4,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Process-lifetime, byte-budgeted LRU of fetched chat image bytes (ticket 185). A
- * thumbnail's `produceState` restarts every time its row re-enters composition — a
- * scroll back, a tool row's expand, the full-screen viewer — and tool results
- * (ticket 184) can carry several screenshots each, so without it every re-entry is a
- * fresh download on mobile data. A file id never names different bytes, so entries
- * need no invalidation; only [resolveImageBytes]' successful fetches are stored (a
- * failure retries on the next entry), and inline base64 images are never cached —
- * there is no network to save. An entry larger than the whole budget is not kept.
- * Synchronized because callers on any dispatcher may share the singleton.
+ * Process-lifetime, byte-budgeted LRU of fetched chat image bytes. A thumbnail's
+ * `produceState` restarts every time its row re-enters composition (a scroll back, a
+ * tool row's expand, the full-screen viewer) and tool results can carry several
+ * screenshots each, so without the cache every re-entry is a fresh download on mobile
+ * data. A file id never names different bytes, so entries need no invalidation; only
+ * [resolveImageBytes]' successful fetches are stored (a failure retries on the next
+ * entry), and inline base64 images are never cached: there is no network to save. An
+ * entry larger than the whole budget is not kept. Synchronized because callers on any
+ * dispatcher may share the singleton.
  */
 @Singleton
 class ImageBytesCache @Inject constructor() {

@@ -1,8 +1,8 @@
 package fr.louissaglio.kimi.android.data.chat
 
-// A task's output stream (docs/server-api.md, Sub-agents → Task frames and controls —
-// server 2.5.0, ticket 180): `task.watch` streams `task.output` chunks positioned by
-// their UTF-8 BYTE offset in the task's output — never by Kotlin's UTF-16 `length`.
+// A task's output stream (docs/server-api.md, Sub-agents → Task frames and controls):
+// `task.watch` streams `task.output` chunks positioned by their UTF-8 BYTE offset in
+// the task's output — never by Kotlin's UTF-16 `length`.
 
 /** One `task.output` frame: [text] starts at UTF-8 byte [offset] of [agentId]'s task
  * [taskId]'s output. The first chunk of a watch is the tail after `since_offset`
@@ -15,8 +15,8 @@ data class TaskOutputChunk(
 )
 
 /**
- * The bounded output tail a watcher renders (ticket 180), assembled from
- * [TaskOutputChunk]s by byte offset. Immutable: [append] returns the new tail.
+ * The bounded output tail a watcher renders, assembled from [TaskOutputChunk]s by
+ * byte offset. Immutable: [append] returns the new tail.
  *
  * - A chunk ending at or before [endOffset] is a duplicate (a re-watch overlapping
  *   what is already held) and is ignored; one straddling [endOffset] keeps only its

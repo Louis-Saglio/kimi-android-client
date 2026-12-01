@@ -40,8 +40,8 @@ import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
 import fr.louissaglio.kimi.android.data.chat.PendingQuestion
 
 /** The plan body's cap: about a dozen lines of Markdown on a portrait phone. The
- * effective cap is [PLAN_HEIGHT_FRACTION] of the window height the keyboard leaves
- * (ticket 185), so the card's header and Allow/Deny row stay on screen above the
+ * effective cap is [PLAN_HEIGHT_FRACTION] of the window height the keyboard leaves,
+ * so the card's header and Allow/Deny row stay on screen above the
  * composer in landscape and with the IME up too; [PLAN_MIN_HEIGHT] keeps a few
  * lines readable on the tightest window. */
 private val PLAN_MAX_HEIGHT = 240.dp
@@ -60,8 +60,8 @@ private fun planMaxHeight(): Dp {
 }
 
 /** The head of the approval queue, docked above the composer. A `plan_review` request
- * (ticket 173) adds the plan Markdown in a scrollable, height-capped body; every other
- * request shows the tool name and its compact summary only. */
+ * adds the plan Markdown in a scrollable, height-capped body; every other request shows
+ * the tool name and its compact summary only. */
 @Composable
 internal fun ApprovalCard(
     approval: ChatViewModel.PendingApproval,
@@ -103,7 +103,7 @@ private fun ApprovalCardBody(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
-            // Ticket 139 (web parity): a sub-agent's request names the asking member —
+            // Web parity: a sub-agent's request names the asking member —
             // the record's name/description from the store, or the plain fallback while
             // the record has not landed (the request can race ahead of the spawn task frame).
             if (approval.agentId != MAIN_AGENT_ID) {
@@ -124,7 +124,7 @@ private fun ApprovalCardBody(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // Ticket 173: an `ExitPlanMode` review shows the plan it asks to approve. The
+            // An `ExitPlanMode` review shows the plan it asks to approve. The
             // body scrolls inside a height-capped inset, so a long plan never pushes
             // Allow/Deny out of the bottom dock.
             approval.plan?.let { plan ->
@@ -154,18 +154,18 @@ private fun ApprovalCardBody(
     }
 }
 
-/** One item per step (ticket 035): stacking every item pushed the card past the screen
- * for multi-item questions, clipping the top options. The wizard paginates the items —
- * Back/Next walk them, Submit replaces Next on the last one — and the scrollable,
- * height-capped item area is the safety net for a single item with a long option list.
+/** One item per step, so a multi-item question never grows past the screen. The
+ * wizard paginates the items — Back/Next walk them, Submit replaces Next on the last
+ * one — and the scrollable, height-capped item area is the safety net for a single
+ * item with a long option list.
  *
- * Read-only mode (ticket 089): a resolved question viewed from its timeline row —
+ * Read-only mode: a resolved question viewed from its timeline row —
  * radios/checkboxes disabled with the given answers checked, the free-text answer in a
  * disabled field, no Dismiss/Submit (Back/Next paginate without gating), the header's
  * button becomes a close (X) and its label states the outcome. [note] carries the
  * dismissal note for dismissed questions.
  *
- * Multi-select items (ticket 090) render Checkbox rows toggling the item's selection
+ * Multi-select items render Checkbox rows toggling the item's selection
  * set; single-select items keep RadioButton rows. Same row layout, labels and
  * descriptions either way. */
 @Composable
@@ -225,7 +225,7 @@ internal fun QuestionCard(
                         )
                     }
                 } else {
-                    // Ticket 088: minimize hides the card (drafts kept); the pending
+                    // Minimize hides the card (drafts kept); the pending
                     // AskUserQuestion tool row in the timeline reopens it. Unlike Dismiss
                     // this is purely local.
                     IconButton(onClick = onMinimize) {
@@ -237,7 +237,7 @@ internal fun QuestionCard(
                     }
                 }
             }
-            // Ticket 156 (the approval badge's idiom, 139 — byte-identical): a
+            // Same badge as the approval card: a
             // sub-agent's question names the asking member — the record's
             // name/description from the store, or the plain fallback while the record
             // has not landed (the request can race ahead of the spawn task frame).
@@ -320,7 +320,7 @@ internal fun QuestionCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
                 if (readOnly) {
-                    // Read-only (089): pagination only — nothing to submit or dismiss.
+                    // Read-only: pagination only — nothing to submit or dismiss.
                     if (step > 0) {
                         OutlinedButton(onClick = onBack) { Text("‹ Back") }
                     }

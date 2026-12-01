@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Upload bytes of one staged attachment (ticket 033). A plain holder, NOT a data
+ * Upload bytes of one staged attachment. A plain holder, NOT a data
  * class, on purpose: [PendingAttachment] sits in UiState, and a raw ByteArray field
  * would drag referential array equality into the state's data-class equals (and
  * megabyte content compares into every StateFlow emission). Identity on this holder
@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 class AttachmentBytes(val value: ByteArray)
 
 /**
- * One attachment staged in the composer (ticket 033). [bytes] are read eagerly at
+ * One attachment staged in the composer. [bytes] are read eagerly at
  * pick time (size-capped, see [AttachmentStore.MAX_PICK_BYTES]) so the chip can
  * render a thumbnail and the send path uploads them unchanged. [status] reflects
  * the upload driven by [ChatAttachments.uploadAll]: Ready → Uploading → (Failed
@@ -47,12 +47,12 @@ data class PendingAttachment(
 }
 
 /**
- * The attachments collaborator (ticket 072 — extracted from ChatViewModel): the
+ * The attachments collaborator of ChatViewModel: the
  * pick → upload → remove → open orchestration against [AttachmentStore] and
  * [ChatRepository]. A logic holder, NOT a second state source: ChatViewModel's
  * UiState stays the single state holder — intents arrive as calls, state updates
  * report back through [updateState] and one-shot effects through [sendEffect]
- * (the DeltaCoalescer callback pattern, ticket 065).
+ * (the DeltaCoalescer callback pattern).
  *
  * [scope] is a provider, like the coalescer's: the owning ViewModel passes
  * `{ viewModelScope }`, so launched work dies with the ViewModel.
@@ -69,7 +69,7 @@ internal class ChatAttachments(
     private val imageBytesCache: ImageBytesCache,
 ) {
 
-    /** Stages picked files as composer chips (ticket 033): the store resolves each
+    /** Stages picked files as composer chips: the store resolves each
      * content Uri (size-capped, see [AttachmentStore.MAX_PICK_BYTES]); files that fail
      * the read surface one [ChatViewModel.Effect.AttachmentPickFailed] each and are
      * not staged. */
@@ -115,17 +115,16 @@ internal class ChatAttachments(
         }
     }
 
-    /** Bytes of a history image (ticket 034): decoded from the inline base64, or fetched
-     * for a file-referenced source — a `session_media` source (ticket 104) goes through
-     * `GET /api/v1/sessions/{id}/media/{file_id}`, a legacy file reference through
+    /** Bytes of a history image: decoded from the inline base64, or fetched
+     * for a file-referenced source — a `session_media` source goes through
+     * `GET /api/v1/sessions/{id}/media/{file_id}`, a plain file reference through
      * `GET /api/v1/files/{id}`. Pull-based display data for the thumbnail/full-screen
      * viewer, hence a call rather than state or an effect. */
     suspend fun imageBytes(image: ChatMessage.Part.Image): ByteArray? =
         resolveImageBytes(chatRepository, settingsRepository, sessionId, image, decodeDispatcher, imageBytesCache)
 
     /** Downloads a history attachment's bytes, persists them via the store, and emits
-     * [ChatViewModel.Effect.OpenFile] for the screen to hand to another app
-     * (ticket 034). */
+     * [ChatViewModel.Effect.OpenFile] for the screen to hand to another app. */
     fun onOpen(attachment: ChatMessage.Part.Attachment) {
         val fileId = attachment.fileId ?: return
         scope().launch {
@@ -187,13 +186,12 @@ internal class ChatAttachments(
     }
 }
 
-/** The one image-bytes resolution behind every chat image (ticket 034's history
- * images, ticket 184's tool-result media — the chat's [ChatAttachments.imageBytes] and
- * the sub-agent page's): the inline base64 decoded, else a `session_media` source
- * (ticket 104) fetched through `GET /api/v1/sessions/{id}/media/{file_id}`, a plain
- * file reference through `GET /api/v1/files/{id}`. Fetched bytes go through [cache]
- * (ticket 185), so a re-entering thumbnail costs no second download. Null when nothing
- * resolves. */
+/** The one image-bytes resolution behind every chat image (history images and
+ * tool-result media, for the chat's [ChatAttachments.imageBytes] and the sub-agent
+ * page's): the inline base64 decoded, else a `session_media` source fetched through
+ * `GET /api/v1/sessions/{id}/media/{file_id}`, a plain file reference through
+ * `GET /api/v1/files/{id}`. Fetched bytes go through [cache], so a re-entering
+ * thumbnail costs no second download. Null when nothing resolves. */
 internal suspend fun resolveImageBytes(
     chatRepository: ChatRepository,
     settingsRepository: SettingsRepository,

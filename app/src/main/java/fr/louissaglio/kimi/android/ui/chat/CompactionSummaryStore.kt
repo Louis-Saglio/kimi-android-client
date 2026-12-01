@@ -4,13 +4,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Process-lifetime hand-off of a done compaction divider's summary to its screen
- * (ticket 130, the [ToolContentStore] pattern): the markdown is far too large for nav
- * arguments, so the divider's tap [put]s it under the divider id and the screen
- * [consume]s it on arrival. A miss (process death with the screen on top — the store
- * dies with the process) is the screen's missing-content state; back and re-tapping
- * the divider re-stages the entry. Entries are consumed exactly once, right after
- * their put, so the map never grows; Main-confined like the other ui-layer stores.
+ * Process-lifetime hand-off of a done compaction divider's summary to its screen: the
+ * markdown is far too large for nav arguments, so the divider's tap [put]s it under the
+ * divider id and the screen [consume]s it on arrival. A miss (process death with the
+ * screen on top: the store dies with the process) is the screen's missing-content
+ * state; back and re-tapping the divider re-stages the entry. Entries are consumed
+ * exactly once, right after their put, so the map never grows; Main-confined like the
+ * other ui-layer stores.
  */
 @Singleton
 class CompactionSummaryStore @Inject constructor() {

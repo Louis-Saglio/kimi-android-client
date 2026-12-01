@@ -4,7 +4,7 @@ package fr.louissaglio.kimi.android.data.chat
  * The Read call's output is the file extract verbatim — the wire format already
  * carries `line-number⇥content` prefixes — optionally closed by a trailing
  * `<system>…</system>` status block ("truncated", byte size, …). [of] separates the
- * two for the file content screen (ticket 120): a cleanly end-anchored block becomes
+ * two for the file content screen: a cleanly end-anchored block becomes
  * the caption chip, the extract the body. Anything that does not parse cleanly —
  * block mid-text, unclosed tag, empty block — leaves the output untouched with no
  * caption; shape drift must never break the screen.

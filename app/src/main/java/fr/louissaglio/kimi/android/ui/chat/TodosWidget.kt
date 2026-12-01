@@ -31,12 +31,11 @@ import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.data.chat.Todo
 
 /**
- * The collapsed todo widget (ticket 042), pinned by [TodoJobsDock] above the chat
- * composer and at the sub-agent page's bottom bar: count
- * only — the user's explicit choice over showing the in-progress task title. Reads as
- * attached to the composer via surfaceContainerHigh, like the approval/question cards.
- * Wraps its content instead of filling the width: it shares the dock's row with the
- * jobs pill (ticket 092).
+ * The collapsed todo widget, pinned by [TodoJobsDock] above the chat composer and at
+ * the sub-agent page's bottom bar: count only, deliberately not the in-progress task
+ * title. Reads as attached to the composer via surfaceContainerHigh, like the
+ * approval/question cards. Wraps its content instead of filling the width: it shares
+ * the dock's row with the jobs pill.
  */
 @Composable
 internal fun TodosSummaryRow(
@@ -70,7 +69,7 @@ internal fun TodosSummaryRow(
     }
 }
 
-/** Read-only detail sheet for the todo widget (ticket 042): same transient-detail
+/** Read-only detail sheet for the todo widget: same transient-detail
  * pattern as the question wizard and the model picker. No toggling or reordering —
  * the list is agent-owned. */
 @OptIn(ExperimentalMaterial3Api::class)

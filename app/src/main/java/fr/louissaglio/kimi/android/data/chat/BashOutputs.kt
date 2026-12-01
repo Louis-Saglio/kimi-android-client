@@ -2,12 +2,11 @@ package fr.louissaglio.kimi.android.data.chat
 
 /**
  * The harness closes a failed foreground Bash call's output with a prose trailer —
- * `Command failed with exit code: N` (harness wording, NOT wire protocol — ticket
- * 121). [of] lifts it, the [ReadOutputs] pattern: the trailer line stripped from the
- * rendered text, the code extracted for the expanded row's `exit N` chip. Anything
- * that does not parse cleanly — trailer mid-text, a non-numeric or overflowing code —
- * leaves the output untouched with no chip: a server wording change must degrade to
- * verbatim, never crash.
+ * `Command failed with exit code: N` (harness wording, NOT wire protocol). [of] lifts
+ * it: the trailer line is stripped from the rendered text, the code extracted for the
+ * expanded row's `exit N` chip. Anything that does not parse cleanly — trailer
+ * mid-text, a non-numeric or overflowing code — leaves the output untouched with no
+ * chip: a server wording change must degrade to verbatim, never crash.
  */
 object BashOutputs {
 

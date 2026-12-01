@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Document glyph (Material Symbols "description", Apache-2.0 path data) marking
- * `Read`/`Write` tool rows (ticket 120) — the file tools, opening the file content
+ * `Read`/`Write` tool rows — the file tools, opening the file content
  * screen. `Icon` tints it via `LocalContentColor`, so the fill is black.
  */
 val DocumentIcon: ImageVector by lazy {

@@ -28,14 +28,14 @@ import fr.louissaglio.kimi.android.data.chat.ChatMessage
 import fr.louissaglio.kimi.android.data.chat.ToolPayload
 
 /** Near-bottom slop: a fling that stops a few pixels above the end still counts
- * as "at the bottom" for auto-scroll purposes (ticket 030). */
+ * as "at the bottom" for auto-scroll purposes. */
 private val AutoScrollThreshold = 32.dp
 
 /** Pins the viewport to the very end of the list: [scrollToItem] tops the row
  * at the viewport start, so a last row taller than the viewport (long streaming
  * bubble) still hides its tail — the overshoot scrollBy lands the tail exactly
  * at the viewport end. Shared by the at-bottom re-pin and the explicit
- * send-intent jump (ticket 051) so the overshoot math lives in one place. */
+ * send-intent jump so the overshoot math lives in one place. */
 internal suspend fun LazyListState.scrollToBottom(itemCount: Int) {
     if (itemCount <= 0) return
     scrollToItem(itemCount - 1)
@@ -59,46 +59,45 @@ internal fun MessageList(
     onImageClick: (ChatMessage.Part.Image) -> Unit = {},
     onOpenAttachment: (ChatMessage.Part.Attachment) -> Unit = {},
     loadImageBytes: suspend (ChatMessage.Part.Image) -> ByteArray? = { null },
-    /** Invoked with the subagentId when a linked `Agent` tool row is tapped (ticket 045). */
+    /** Invoked with the subagentId when a linked `Agent` tool row is tapped. */
     onOpenSubagent: (String) -> Unit = {},
     /** Invoked with the taskId when a linked background `Bash` tool row is tapped
-     * (ticket 096) — the row's `task_id: bash-…` stub navigates to the job screen. */
+     * — the row's `task_id: bash-…` stub navigates to the job screen. */
     onOpenJob: (String) -> Unit = {},
-    /** Ticket 119: an `Edit` row with a parsed payload opens the unified diff screen
+    /** An `Edit` row with a parsed payload opens the unified diff screen
      * instead of expanding — the tap carries the payload for the ToolContentStore
      * hand-off. */
     onOpenEditDiff: (toolCallId: String, payload: ToolPayload.Edit) -> Unit = { _, _ -> },
-    /** Ticket 120: a `Read`/`Write` row with a parsed payload opens the file content
+    /** A `Read`/`Write` row with a parsed payload opens the file content
      * screen instead of expanding — the tap carries the payload and the call's output
      * snapshot for the ToolContentStore hand-off. */
     onOpenFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
-    /** Tickets 088/089: any `AskUserQuestion` row tap (the row id is the tool call id;
-     * since 0.38.0 the pending question carries it as a distinct field next to its
-     * question id — ticket 106). The pending row toggles the live card; a resolved
+    /** Any `AskUserQuestion` row tap (the row id is the tool call id; the pending
+     * question carries it as a distinct field next to its question id). The pending
+     * row toggles the live card; a resolved
      * row opens or closes its read-only view. Question rows never expand — the card
      * is the details. */
     onQuestionRowTapped: (toolCallId: String, input: String, output: String) -> Unit = { _, _, _ -> },
     /** toolCallId → linked member states of the session's `AgentSwarm` calls
-     * (ticket 134; the states themselves since 135 — the card's aggregate reads
-     * them); a call with a non-empty list renders as the swarm card. */
+     * (the card's aggregate reads the states); a call with a non-empty list renders
+     * as the swarm card. */
     swarmMembers: Map<String, List<SubagentStreamStore.SubagentState>> = emptyMap(),
-    /** Invoked with the toolCallId when a swarm card is tapped (ticket 134). */
+    /** Invoked with the toolCallId when a swarm card is tapped. */
     onOpenSwarm: (String) -> Unit = {},
-    /** Ticket 158: a spawn row's "Next step" Continue — invoked with the composer
+    /** A spawn row's "Next step" Continue — invoked with the composer
      * prefill (the hint's suggested `Agent(resume=…)` call text). */
     onContinueSubagent: (String) -> Unit = {},
-    /** Ticket 130: a done "Context compacted" divider tap opens the summary screen.
+    /** A done "Context compacted" divider tap opens the summary screen.
      * Compaction dividers exist only in the main session timeline, so the sub-agent
      * page keeps the default. */
     onOpenCompactionSummary: (ChatItem.CompactionDivider) -> Unit = {},
-    /** Top-anchored history pagination (ticket 046 on the sub-agent page; the 043
-     * mechanics): a small overlay spinner shows while an older page loads and
+    /** Top-anchored history pagination: a small overlay spinner shows while an older page loads and
      * [onHistoryTopReached] fires when the scroll position nears the top. Prepending
      * keeps the scroll position — LazyColumn re-anchors on the first visible item's
      * stable key. */
     isLoadingMoreHistory: Boolean = false,
     onHistoryTopReached: () -> Unit = {},
-    /** Explicit "go to the newest" intent (ticket 051): ChatScreen's send wrapper
+    /** Explicit "go to the newest" intent: ChatScreen's send wrapper
      * bumps this tick; the jump to the tail fires regardless of the current
      * at-bottom — a scrolled-up reader who sends wants the newest. Once the tail
      * is visible `isAtBottom` flips true, so the echo and the streaming reply
@@ -113,7 +112,7 @@ internal fun MessageList(
     // viewport to the newest row: with stable keys it re-anchors the scroll
     // position to the key of the first visible item, so any tail insertion (tool
     // row, new bubble) or growth of the streaming bubble silently detaches the
-    // follow (ticket 030). Track at-bottom continuously and re-pin on every
+    // follow. Track at-bottom continuously and re-pin on every
     // emission; a scrolled-up reader is never yanked.
     val thresholdPx = with(LocalDensity.current) { AutoScrollThreshold.toPx() }
     var isAtBottom by remember { mutableStateOf(true) }
@@ -122,7 +121,7 @@ internal fun MessageList(
         // under adjustResize, approval card growing the bottom bar) moves the
         // viewport end up while the key anchor holds the scroll offset, so the
         // tail slides out of view and the positional at-bottom flips false —
-        // silently detaching the follow (ticket 050).
+        // silently detaching the follow.
         var previousViewportEnd: Int? = null
         snapshotFlow {
             val info = listState.layoutInfo
@@ -166,13 +165,12 @@ internal fun MessageList(
     LaunchedEffect(nearTop) {
         if (nearTop) onHistoryTopReached()
     }
-    // The loading spinner is an OVERLAY, never a list row (on-device report,
-    // 2026-07-29): a removable header row becomes the first visible row when a top
-    // fling overshoots into it, and LazyColumn anchors the scroll position on the
-    // first visible row's key — removing the header in the same update that prepends
-    // the page destroyed the anchor and reset the scroll to the top of the new page.
-    // With no removable rows, the native key anchoring pins the message being read
-    // across every prepend.
+    // The loading spinner is an OVERLAY, never a list row: a removable header row
+    // becomes the first visible row when a top fling overshoots into it, and
+    // LazyColumn anchors the scroll position on the first visible row's key — removing
+    // the header in the same update that prepends the page would destroy the anchor
+    // and reset the scroll to the top of the new page. With no removable rows, the
+    // native key anchoring pins the message being read across every prepend.
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -201,8 +199,8 @@ internal fun MessageList(
                     is ChatItem.CompactionDivider ->
                         CompactionDividerRow(item, onOpenSummary = { onOpenCompactionSummary(item) })
                     is ChatItem.TurnEnd -> TurnEndFooter(item.label)
-                    // Bare rows are not produced by ChatTimeline anymore (ticket 037) but
-                    // stay renderable for previews.
+                    // ChatTimeline does not produce bare rows; they stay renderable for
+                    // previews.
                     is ChatItem.ToolActivity ->
                         ToolRow(
                             item, onOpenSubagent, onOpenJob, onQuestionRowTapped, onOpenEditDiff, onOpenFileContent,

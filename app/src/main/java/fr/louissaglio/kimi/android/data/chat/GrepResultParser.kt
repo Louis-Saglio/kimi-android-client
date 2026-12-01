@@ -1,11 +1,10 @@
 package fr.louissaglio.kimi.android.data.chat
 
 /**
- * The Grep call's successful output parsed per `output_mode` (ticket 123). The
+ * The Grep call's successful output parsed per `output_mode`. The
  * wire shapes are the tool's own display prose — the agent-core-v2 grep tool
  * rewrites rg's NUL-separated records into plain text lines and appends its
- * notices (verified against the bundled 0.39.1 source, local rg cross-check;
- * see docs/server-api.md, Tools → lookup tool output text):
+ * notices (see docs/server-api.md, Tools → lookup tool output text):
  *
  * - `content` (`-n` defaults on): `path:NN:text` match lines, `path-NN-text`
  *   context lines, `--` separators between non-contiguous ranges.
@@ -21,7 +20,7 @@ package fr.louissaglio.kimi.android.data.chat
  * mode's grammar — a drifted notice wording, a `-n: false` content output
  * (no line numbers at all), a blank line — degrades the WHOLE output to null
  * and the row renders it verbatim: never a half-parsed mix (the
- * [GlobOutputs]/[BashOutputs] tolerant-fallback pattern, tightened per ticket).
+ * [GlobOutputs]/[BashOutputs] tolerant-fallback pattern).
  */
 object GrepResultParser {
 
@@ -106,7 +105,7 @@ object GrepResultParser {
     private const val SEPARATOR = "--"
     private val COUNT_LINE = Regex("""(.*):(\d+)""")
 
-    // The 0.39.1 notice wordings, anchored so the same prose inside a result
+    // The notice wordings, anchored so the same prose inside a result
     // body is never touched: the count summary only at the head, the rest only
     // at the tail (the GlobOutputs `Found N matches` discipline — a path
     // literally named like a notice survives).

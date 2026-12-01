@@ -3,8 +3,8 @@ package fr.louissaglio.kimi.android.data.chat
 /**
  * The Glob call's successful output is one path per line (relative to the search
  * root when it sits under the workspace, absolute otherwise). Two server-generated
- * status lines ride along (agent-core glob tool, verified against the bundled 0.39.1
- * source — see docs/server-api.md, Tools → lookup tool output text):
+ * status lines ride along (agent-core glob tool; see docs/server-api.md,
+ * Tools → lookup tool output text):
  *
  * - when the match cap (100) bites, the output OPENS with a three-line marker —
  *   `[Truncated at 100 matches ` / ` use a more specific pattern]` (one marker
@@ -27,7 +27,7 @@ object GlobOutputs {
      * stripped marker's cap (null when the output carried no clean head marker). */
     data class Lifted(val lines: List<String>, val truncatedCount: Int?)
 
-    // Head-anchored, the exact 0.39.1 wording — including the marker's own line
+    // Head-anchored on the exact wording, including the marker's own line
     // break (a trailing space before it, a leading one after).
     private val TRUNCATION_HEADER = Regex(
         """\A\[Truncated at (\d+) matches \n use a more specific pattern\]\nOnly the first \d+ matches are returned\.(?:\n|$)"""

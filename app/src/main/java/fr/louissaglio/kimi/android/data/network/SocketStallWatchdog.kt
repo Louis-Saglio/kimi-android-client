@@ -7,15 +7,14 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.withTimeout
 
 /**
- * Stalled-socket watchdog (ticket 152), shared by both WebSockets (the chat's
- * SessionSocket, the session list's). The 0.38.0 drift log recorded a live anomaly:
- * a subscribed socket can silently stall — no close frame, no events, not even the
- * server's heartbeat pings — while REST shows the run completing, and with the read
- * timeout disabled such a socket stays "connected" forever. The server pings every
- * `heartbeat_ms` and closes after ~2 cycles of silence, so inbound silence of 3×
- * `heartbeat_ms` is unambiguously a stall: the socket is treated as dropped and the
- * owning reconnect loop takes over (backoff, cursor resume, REST resync — all
- * existing machinery).
+ * Stalled-socket watchdog, shared by both WebSockets (the chat's SessionSocket, the
+ * session list's). A subscribed socket can silently stall — no close frame, no
+ * events, not even the server's heartbeat pings — while REST shows the run
+ * completing, and with the read timeout disabled such a socket stays "connected"
+ * forever. The server pings every `heartbeat_ms` and closes after ~2 cycles of
+ * silence, so inbound silence of 3× `heartbeat_ms` is unambiguously a stall: the
+ * socket is treated as dropped and the owning reconnect loop takes over (backoff,
+ * cursor resume, REST resync).
  *
  * One instance per connection: a reconnect constructs a fresh one, so the timer and
  * the heartbeat value (each connection gets its own server_hello) reset across

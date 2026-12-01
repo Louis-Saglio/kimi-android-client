@@ -40,9 +40,9 @@ import fr.louissaglio.kimi.android.ui.common.icons.ImageIcon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** An image of a history user message (ticket 034): a bounded-decode thumbnail —
+/** An image of a history user message: a bounded-decode thumbnail —
  * the bytes come from the inline base64 or, for file-referenced sources, from a
- * /files or session-media fetch (ticket 104). A failed resolve falls back to the
+ * /files or session-media fetch. A failed resolve falls back to the
  * generic sheet glyph; a tap opens the full-screen viewer. */
 @Composable
 internal fun HistoryImageThumbnail(
@@ -98,7 +98,7 @@ internal fun HistoryImageThumbnail(
     }
 }
 
-/** A non-image attachment inside a history bubble (tickets 034/160): a media-type glyph
+/** A non-image attachment inside a history bubble: a media-type glyph
  * (image files get the image glyph, anything else the generic sheet), name and size.
  * Tappable only when the fileId was recovered from the materialized path — the tap
  * downloads the bytes and opens them in another app. */
@@ -150,7 +150,7 @@ internal fun AttachmentChipRow(attachment: ChatMessage.Part.Attachment, onClick:
     }
 }
 
-/** Tap-to-dismiss full-screen image viewer (ticket 034): the bytes resolve like the
+/** Tap-to-dismiss full-screen image viewer: the bytes resolve like the
  * thumbnail's, decoded bounded so a megapixel photo never lands in memory at full size. */
 @Composable
 internal fun FullScreenImageViewer(
@@ -170,7 +170,7 @@ internal fun FullScreenImageViewer(
             contentAlignment = Alignment.Center,
         ) {
             // Same resolve-then-mark dance as the thumbnail: without [resolved] a
-            // failed load would spin forever (ticket 071).
+            // failed load would spin forever.
             var resolved by remember(image) { mutableStateOf(false) }
             val bitmap by produceState<ImageBitmap?>(initialValue = null, image) {
                 val bytes = loadImageBytes(image)

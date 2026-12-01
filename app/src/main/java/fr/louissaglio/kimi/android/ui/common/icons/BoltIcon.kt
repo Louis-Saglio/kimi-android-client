@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Bolt glyph (Material Icons "bolt", Apache-2.0 path data) for the permission picker
- * sheet's "Never Ask" row (ticket 141). `Icon` tints it via `LocalContentColor`, so
+ * sheet's "Never Ask" row. `Icon` tints it via `LocalContentColor`, so
  * the fill is black.
  */
 val BoltIcon: ImageVector by lazy {

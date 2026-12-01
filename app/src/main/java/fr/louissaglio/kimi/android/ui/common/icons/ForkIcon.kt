@@ -8,9 +8,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Splitting-arrows glyph (Material Symbols "call_split", Apache-2.0 path data) for
- * the long-press session dialog's Fork action (ticket 131 gave the row its icon —
- * ticket 128 shipped it bare). `Icon` tints it via `LocalContentColor`, so the fill
- * is black.
+ * the long-press session dialog's Fork action. `Icon` tints it via
+ * `LocalContentColor`, so the fill is black.
  */
 val ForkIcon: ImageVector by lazy {
     ImageVector.Builder(

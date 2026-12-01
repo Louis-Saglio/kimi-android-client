@@ -28,13 +28,12 @@ import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.ui.common.formatTokenCount
 
 /**
- * The compaction summary screen (ticket 130): a static snapshot fed by the
- * [CompactionSummaryStore] entry staged at divider-tap time — no ViewModel, the
- * file-content screen's precedent. The summary is model-generated markdown, rendered
- * by the chat's [MarkdownBody]; the top bar carries the token delta when the divider
- * knew it (live only — the numbers are not persisted server-side). A store miss
- * (process death with this screen on top) renders the missing-content state, with Back
- * as the way out.
+ * The compaction summary screen: a static snapshot fed by the [CompactionSummaryStore]
+ * entry staged at divider-tap time, with no ViewModel. The summary is model-generated
+ * markdown, rendered by the chat's [MarkdownBody]; the top bar carries the token delta
+ * when the divider knew it (live only: the server does not persist the numbers). A
+ * store miss (process death with this screen on top) renders the missing-content
+ * state, with Back as the way out.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,9 +97,8 @@ fun CompactionSummaryScreen(
     }
 }
 
-/** The store-miss state (process death with this screen on top): the file-content
- * screen's error-state shape, Back the only action — re-tapping the divider re-stages
- * the entry. */
+/** The store-miss state (process death with this screen on top): Back is the only
+ * action; re-tapping the divider re-stages the entry. */
 @Composable
 private fun MissingSummaryState(onNavigateBack: () -> Unit) {
     Column(

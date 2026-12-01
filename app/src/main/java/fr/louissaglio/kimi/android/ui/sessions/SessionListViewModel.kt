@@ -42,7 +42,10 @@ class SessionListViewModel @Inject constructor(
     private val modelsRepository: ModelsRepository,
 ) : ViewModel() {
 
-    /** [sessions] is null until the disk cache or the first successful load populates it; [error] is shown only when there is no list to display. */
+    /**
+     * [sessions] is null until the disk cache or the first successful load populates it;
+     * [error] is shown only when there is no list to display.
+     */
     data class UiState(
         val isLoading: Boolean = false,
         val isRefreshing: Boolean = false,
@@ -52,12 +55,12 @@ class SessionListViewModel @Inject constructor(
         val isLoadingMore: Boolean = false,
         /** Set when a next-page load failed; shown inline at the bottom of the list. */
         val loadMoreError: String? = null,
-        /** The flat/grouped toggle (ticket 115), persisted in SettingsRepository; flat default. */
+        /** Persisted in SettingsRepository. */
         val groupedView: Boolean = false,
         /** Workspace groups in grouped mode; null until the first successful grouped load. */
         val groups: List<SessionGroup>? = null,
-        /** Per-group show-more footer state (ticket 116), keyed by workspace id — an entry
-         * exists only while that group's next-page load is in flight or its last attempt failed. */
+        /** Per-group show-more footer state, keyed by workspace id: an entry exists only
+         * while that group's next-page load is in flight or its last attempt failed. */
         val groupExpansions: Map<String, GroupExpansion> = emptyMap(),
         /** Workspace ids whose groups are folded (rows hidden) in grouped mode. Survives
          * refreshes; not persisted — a restart comes back with everything unfolded. */
@@ -69,13 +72,13 @@ class SessionListViewModel @Inject constructor(
         val isCreating: Boolean = false,
         /** Null while unknown/failed/empty — the dialog then falls back to a plain text field. */
         val workspaces: List<Workspace>? = null,
-        /** Sessions with a finished turn not yet opened (ticket 145) — the row's blue dot. */
+        /** Sessions with a finished turn not yet opened: the row's blue dot. */
         val unreadIds: Set<String> = emptySet(),
     ) {
         /**
-         * cwd → disambiguated workspace label for the row supporting line (ticket 114).
+         * cwd → disambiguated workspace label for the row supporting line.
          * Lives on the state, not on [Session]: a label depends on the other rows'
-         * cwds. Derived per state instance — every list mutation copies the state, so
+         * cwds. Derived per state instance: every list mutation copies the state, so
          * a page bringing in a colliding cwd relabels on its own (labels just gain a
          * parent segment).
          */
@@ -83,17 +86,20 @@ class SessionListViewModel @Inject constructor(
             workspaceLabelsFor(sessions.orEmpty().map(Session::cwd))
         }
 
-        /** cwd → disambiguated label for the group headers (ticket 115) — the 114 rule over the groups' cwds. */
+        /** cwd → disambiguated label for the group headers: the same rule as
+         * [workspaceLabels], over the groups' cwds. */
         val groupLabels: Map<String, String> by lazy {
             workspaceLabelsFor(groups.orEmpty().map(SessionGroup::cwd))
         }
 
-        /** True once the active mode has its list on screen — the 112 "rows on screen" check is mode-aware. */
+        /** True once the active mode has its list on screen: the "rows on screen" check
+         * is mode-aware. */
         val hasContent: Boolean
             get() = if (groupedView) groups != null else sessions != null
     }
 
-    /** One group's show-more footer state (ticket 116): the in-flight next-page load, or the last attempt's error. */
+    /** One group's show-more footer state: the in-flight next-page load, or the last
+     * attempt's error. */
     data class GroupExpansion(
         val isLoading: Boolean = false,
         val error: String? = null,
@@ -104,25 +110,28 @@ class SessionListViewModel @Inject constructor(
         data class CreateFailed(val message: String) : Effect
         data class SessionCreated(val session: Session) : Effect
 
-        /** The fork POST failed (ticket 128 — stale id 40401, busy source 40901): the server's own message; the list is untouched. */
+        /** The fork POST failed (stale id 40401, busy source 40901): the server's own
+         * message; the list is untouched. */
         data class ForkFailed(val message: String) : Effect
 
-        /** Fork succeeded (ticket 128): the row is already inserted; the collector shows a confirmation snackbar. */
+        /** Fork succeeded: the row is already inserted; the collector shows a
+         * confirmation snackbar. */
         data class SessionForked(val session: Session) : Effect
 
-        /** Archive succeeded (ticket 131): the row is already removed; the collector
-         * shows the snackbar with an Undo action — the session id rides along so the
-         * undo restores THIS session even after a later archive overwrote the slot. */
+        /** Archive succeeded: the row is already removed; the collector shows the
+         * snackbar with an Undo action. The session id rides along so the undo restores
+         * THIS session even after a later archive overwrote the slot. */
         data class SessionArchived(val sessionId: String) : Effect
 
         /** The archive POST failed: the row stays, the server's message shows. */
         data class ArchiveFailed(val message: String) : Effect
 
-        /** The undo's restore POST failed: the session stays archived, the server's message shows. */
+        /** The undo's restore POST failed: the session stays archived, the server's message
+         * shows. */
         data class RestoreFailed(val message: String) : Effect
 
-        /** The delete POST failed (ticket 151): the row stays, the server's message shows.
-         * Never 40401 — an already-deleted session drops its row like a success. */
+        /** The delete POST failed: the row stays, the server's message shows.
+         * Never 40401: an already-deleted session drops its row like a success. */
         data class DeleteFailed(val message: String) : Effect
     }
 
@@ -137,9 +146,9 @@ class SessionListViewModel @Inject constructor(
     private var socketJob: Job? = null
     private val groupLoadJobs = mutableMapOf<String, Job>()
 
-    /** The one undo slot (ticket 131): the last archived row and its positions. A
-     * later archive overwrites it — the snackbar carries the session id, so a stale
-     * undo no-ops instead of restoring the wrong session. */
+    /** The one undo slot: the last archived row and its positions. A later archive
+     * overwrites it; the snackbar carries the session id, so a stale undo no-ops
+     * instead of restoring the wrong session. */
     private var pendingArchive: RemovedRow? = null
 
     /** What [removeRow] dropped: the row and its positions for the undo reinsert
@@ -153,9 +162,9 @@ class SessionListViewModel @Inject constructor(
     )
 
     init {
-        // Cold start renders the last-known list from disk before any network traffic
-        // (ticket 111): a warm cache never shows the sessions == null spinner, and with
-        // the list populated ON_START fetches nothing (ticket 112).
+        // Cold start renders the last-known list from disk before any network traffic:
+        // a warm cache never shows the sessions == null spinner, and with the list
+        // populated ON_START fetches nothing.
         viewModelScope.launch {
             val cached = sessionListCache.load(settingsRepository.current().serverUrl) ?: return@launch
             uiState.update { state ->
@@ -187,25 +196,25 @@ class SessionListViewModel @Inject constructor(
     fun onScreenStarted() {
         bumpPendingActivity()
         viewModelScope.launch {
-            // The persisted flat/grouped toggle (ticket 115) is re-read on every screen
-            // start, before the content check, so the first load hits the active mode's
-            // endpoint. Re-reading also heals a mode change made in another session.
+            // The persisted flat/grouped toggle is re-read on every screen start, before
+            // the content check, so the first load hits the active mode's endpoint.
+            // Re-reading also heals a mode change made in another session.
             val grouped = settingsRepository.isSessionListGrouped()
             if (grouped != uiState.value.groupedView) uiState.update { it.copy(groupedView = grouped) }
-            // The list never refreshes itself (ticket 112): with rows on screen the 087
-            // socket patches and the bump above keep it current, and staleness from other
-            // clients is accepted until the next manual refresh. No content in the active
-            // mode (no cache, or a flat cache that cannot serve the grouped view) means
-            // this is the visible initial load, not a refresh.
+            // The list never refreshes itself: with rows on screen the socket patches and
+            // the bump above keep it current, and staleness from other clients is accepted
+            // until the next manual refresh. No content in the active mode (no cache, or a
+            // flat cache that cannot serve the grouped view) means this is the visible
+            // initial load, not a refresh.
             if (!uiState.value.hasContent) reload()
         }
         startSocket()
     }
 
     /**
-     * The top-bar flat ↔ grouped toggle (ticket 115): the choice persists to DataStore
-     * and switching to a mode with nothing to show fires its initial load. Already
-     * loaded modes survive the switch, so toggling back is free.
+     * The top-bar flat ↔ grouped toggle: the choice persists to DataStore and
+     * switching to a mode with nothing to show fires its initial load. Already loaded
+     * modes survive the switch, so toggling back is free.
      */
     fun onViewModeToggle() {
         val grouped = !uiState.value.groupedView
@@ -215,25 +224,24 @@ class SessionListViewModel @Inject constructor(
     }
 
     /** ON_STOP (chat opened, app backgrounded): the live connection closes with the
-     * screen — it only ever runs while the list is visible (ticket 087). */
+     * screen: it only ever runs while the list is visible. */
     fun onScreenStopped() {
         socketJob?.cancel()
         socketJob = null
     }
 
-    /** Opening a session clears its unread dot (ticket 145) — the web's selectSession rule. */
+    /** Opening a session clears its unread dot, as the web client does. */
     fun clearUnread(sessionId: String) {
         viewModelScope.launch { unreadStore.clear(settingsRepository.current().serverUrl, sessionId) }
     }
 
     /**
-     * Collects the sessions-list socket for the life of the screen (ticket 087): rows
-     * patch in place on work_changed / meta.updated, the archived row drops out on the
-     * global event.session.archived (0.38.0 — ticket 105), a session created from any
-     * client is upserted on event.session.created (ticket 129), the global
-     * config/model-catalog changed events drop the ModelsRepository caches (0.39.1 —
-     * ticket 110), a reconnect heals via one silent refresh. The loaded ids ride a
-     * derived flow, so rows from page loads while connected pass the socket's
+     * Collects the sessions-list socket for the life of the screen: rows patch in
+     * place on work_changed / meta.updated, the archived row drops out on the global
+     * event.session.archived, a session created from any client is upserted on
+     * event.session.created, the global config/model-catalog changed events drop the
+     * ModelsRepository caches, a reconnect heals via one silent refresh. The loaded ids
+     * ride a derived flow, so rows from page loads while connected pass the socket's
      * foreign-session filter on their own.
      * Restart-safe: ON_START/ON_STOP pair up, but a repeat start never opens a second
      * collection.
@@ -259,7 +267,7 @@ class SessionListViewModel @Inject constructor(
     private suspend fun onSocketEvent(event: SessionListEvent) {
         when (event) {
             // The connection dropped and came back: events in the gap are lost, so
-            // re-sync the whole list once — the only automatic refresh left (ticket 112).
+            // re-sync the whole list once: the only automatic refresh.
             SessionListEvent.Reconnected -> silentRefresh()
             is SessionListEvent.WorkChanged -> {
                 val wasRunning = findRow(event.sessionId)?.isRunning == true
@@ -269,29 +277,29 @@ class SessionListViewModel @Inject constructor(
                         isAwaitingInteraction = isAwaitingInteraction(event.pendingInteraction),
                         // The turn-end reason rides the idle frame only (null on busy
                         // frames): "cancelled" lights the interrupted badge, "completed"
-                        // clears it (ticket 159); otherwise the REST-loaded value stays.
+                        // clears it; otherwise the REST-loaded value stays.
                         isLastTurnInterrupted = event.lastTurnReason?.let { reason -> reason == "cancelled" }
                             ?: it.isLastTurnInterrupted,
                     )
                 }
-                // A running row going idle on "completed" finished unseen (ticket 145).
-                // The socket only runs while the list is visible, so no chat can be
-                // open on it — the web's not-the-active-session rule is structural here.
+                // A running row going idle on "completed" finished unseen. The socket
+                // only runs while the list is visible, so no chat can be open on it: the
+                // web's not-the-active-session rule is structural here.
                 if (wasRunning && !event.busy && event.lastTurnReason == "completed") {
                     unreadStore.mark(settingsRepository.current().serverUrl, event.sessionId)
                 }
             }
             is SessionListEvent.MetaUpdated -> patchRow(event.sessionId) { it.copy(title = event.title) }
-            // Archived or deleted from any client (0.38.0 / 0.42.0 — tickets 105/126):
-            // the row leaves the list — the same dual-mode removal as the app's own
-            // archive (ticket 131), whose undo bookkeeping this path ignores. An
-            // unknown id is ignored, like in patchRow; the next refresh reconciles.
+            // Archived or deleted from any client: the row leaves the list, the same
+            // dual-mode removal as the app's own archive, whose undo bookkeeping this
+            // path ignores. An unknown id is ignored, like in patchRow; the next refresh
+            // reconciles.
             is SessionListEvent.SessionArchived -> removeRow(event.sessionId)
             is SessionListEvent.SessionDeleted -> removeRow(event.sessionId)
-            // Created from any client (verified on 0.42.0 — ticket 129): upsert by id
-            // at the row's updated_at position, in the flat list and in the group
-            // matching its cwd — the create/fork placement rule, so the app's own
-            // create echo is a no-op (insertSorted replaces by id, never duplicates).
+            // Created from any client: upsert by id at the row's updated_at position,
+            // in the flat list and in the group matching its cwd (the create/fork
+            // placement rule), so the app's own create echo is a no-op (insertSorted
+            // replaces by id, never duplicates).
             // A workspace with no group on screen is left out, same as create; the
             // next grouped load reconciles.
             is SessionListEvent.SessionCreated -> uiState.update { state ->
@@ -313,9 +321,9 @@ class SessionListViewModel @Inject constructor(
                     },
                 )
             }
-            // A config write or model-catalog refresh from any client (0.39.1 —
-            // ticket 110): drop the models/config caches, so the next read (chat
-            // model sheet, Settings models section) refetches.
+            // A config write or model-catalog refresh from any client: drop the
+            // models/config caches, so the next read (chat model sheet, Settings models
+            // section) refetches.
             SessionListEvent.ConfigChanged,
             SessionListEvent.ModelCatalogChanged,
             -> modelsRepository.invalidate(settingsRepository.current())
@@ -323,10 +331,10 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * Applies [transform] to the row of [sessionId] in place (ticket 087): the row
-     * never moves — ordering stays owned by full list (re)loads. Mode-agnostic (115):
-     * every loaded list is patched, so the row updates inside its group too. An
-     * unknown id is ignored; the next (re)load reconciles.
+     * Applies [transform] to the row of [sessionId] in place: the row never moves,
+     * ordering stays owned by full list (re)loads. Mode-agnostic: every loaded list is
+     * patched, so the row updates inside its group too. An unknown id is ignored; the
+     * next (re)load reconciles.
      */
     private inline fun patchRow(sessionId: String, transform: (Session) -> Session) {
         uiState.update { state ->
@@ -352,7 +360,8 @@ class SessionListViewModel @Inject constructor(
         }
     }
 
-    /** The row of [sessionId] in either loaded list, null when unknown — the read half of [patchRow]'s mode-agnostic lookup. */
+    /** The row of [sessionId] in either loaded list, null when unknown: the read half of
+     * [patchRow]'s mode-agnostic lookup. */
     private fun findRow(sessionId: String): Session? {
         val state = uiState.value
         return state.sessions?.firstOrNull { it.id == sessionId }
@@ -360,10 +369,10 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * Drops [sessionId]'s row from the flat list AND its workspace group (ticket 115
-     * made both loaded at once), returning what was removed — the archive undo
-     * (ticket 131) reinserts it at these positions; the socket's archive/delete
-     * paths ignore the return. An unknown id is a no-op, like in [patchRow].
+     * Drops [sessionId]'s row from the flat list AND its workspace group (both can be
+     * loaded at once), returning what was removed: the archive undo reinserts it at
+     * these positions; the socket's archive/delete paths ignore the return. An unknown
+     * id is a no-op, like in [patchRow].
      */
     private fun removeRow(sessionId: String): RemovedRow? {
         val state = uiState.value
@@ -395,14 +404,14 @@ class SessionListViewModel @Inject constructor(
     fun onPullToRefresh() = reload()
 
     /**
-     * Applies the recorded chat activity synchronously on return from chat (ticket
-     * 086): messaged sessions move to the top, most recent activity first, with
-     * [Session.updatedAt] set to the recorded instant — matching the server-side
-     * `updated_at` bump a sent message causes, so the next manual refresh lands with
-     * the same ordering (no automatic refresh follows anymore, ticket 112). Entries
-     * outside the loaded page are dropped: the next load places them via server
-     * ordering. Nothing recorded → the list is untouched. In grouped mode (115) the
-     * same bump moves the session to the top of ITS group only — groups never reorder.
+     * Applies the recorded chat activity synchronously on return from chat: messaged
+     * sessions move to the top, most recent activity first, with [Session.updatedAt]
+     * set to the recorded instant, matching the server-side `updated_at` bump a sent
+     * message causes, so the next manual refresh lands with the same ordering (no
+     * automatic refresh follows). Entries outside the loaded page are dropped: the next
+     * load places them via server ordering. Nothing recorded → the list is untouched.
+     * In grouped mode the same bump moves the session to the top of ITS group only;
+     * groups never reorder.
      */
     private fun bumpPendingActivity() {
         val pending = activityStore.consumeAll()
@@ -442,11 +451,11 @@ class SessionListViewModel @Inject constructor(
      * in flight or once the server reported no more pages. The job check (not the
      * state flag) is the re-entrancy guard: the UI calls this on every recomposition
      * near the end, and state updates are not visible synchronously across dispatches.
-     * [loadJob] is checked too: the reconnect's silent refresh (087) sets no flag.
+     * [loadJob] is checked too: the reconnect's silent refresh sets no flag.
      */
     fun onEndReached() {
         val state = uiState.value
-        // The grouped view is one unpaged request (ticket 115) — there is no next page.
+        // The grouped view is one unpaged request: there is no next page.
         if (state.groupedView) return
         if (state.isLoading || state.isRefreshing || !state.hasMore) return
         if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
@@ -471,12 +480,12 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * Loads the next page of one group (ticket 116): the grouped fetch serves only each
-     * workspace's first 5 sessions, so the show-more footer pages the rest through the
-     * v1 list filtered by workspace (web parity), 5 at a time like the first page. The
-     * per-group job (not a state flag) is the re-entrancy guard — same reasoning as
-     * [onEndReached]: the footer stays tappable while the request is in flight, and
-     * state updates are not visible synchronously across dispatches.
+     * Loads the next page of one group: the grouped fetch serves only each workspace's
+     * first 5 sessions, so the show-more footer pages the rest through the v1 list
+     * filtered by workspace, 5 at a time like the first page. The per-group job (not a
+     * state flag) is the re-entrancy guard, same reasoning as [onEndReached]: the footer
+     * stays tappable while the request is in flight, and state updates are not visible
+     * synchronously across dispatches.
      */
     fun onGroupShowMore(workspaceId: String) {
         if (groupLoadJobs[workspaceId]?.isActive == true) return
@@ -534,8 +543,8 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * Hides the last [GROUP_PAGE_SIZE] sessions of one group (web parity with the
-     * show-less button): loaded < total again, so the show-more footer comes back.
+     * Hides the last [GROUP_PAGE_SIZE] sessions of one group (the show-less button):
+     * loaded < total again, so the show-more footer comes back.
      * An expansion in flight is cancelled first so its page cannot re-append rows
      * the user just hid.
      */
@@ -621,7 +630,7 @@ class SessionListViewModel @Inject constructor(
                 title = uiState.value.newSessionTitle.trim().ifBlank { null },
             ).onSuccess { session ->
                 // Cancel in-flight loads first so a stale page landing after the
-                // insert cannot drop the new row (ticket 086).
+                // insert cannot drop the new row.
                 loadJob?.cancel()
                 loadMoreJob?.cancel()
                 uiState.update {
@@ -639,9 +648,9 @@ class SessionListViewModel @Inject constructor(
                         } else {
                             listOf(session) + it.sessions.orEmpty().filter { s -> s.id != session.id }
                         },
-                        // 115: the row lands at the top of the group matching the new
+                        // The row lands at the top of the group matching the new
                         // session's cwd. Group totals are server counts and a workspace
-                        // with no group yet is left out — both reconcile on the next
+                        // with no group yet is left out: both reconcile on the next
                         // grouped load.
                         groups = it.groups?.map { group ->
                             if (group.cwd == session.cwd) {
@@ -662,22 +671,21 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * Forks [session] from the long-press row dialog (ticket 128). On success the
-     * fork — which inherits the source's workspace, cwd and `updated_at` (ticket
-     * 127) — lands at its sorted position in both the flat list and the matching
-     * workspace group, and a confirmation snackbar is emitted; the user stays in
-     * the list (unlike the chat-screen fork, which navigates into the fork). On
-     * failure the server's message is shown and the list is untouched. No-ops on a
-     * running session: the server rejects a busy fork with 40901, and the dialog
-     * action is disabled anyway.
+     * Forks [session] from the long-press row dialog. On success the fork, which
+     * inherits the source's workspace, cwd and `updated_at`, lands at its sorted
+     * position in both the flat list and the matching workspace group, and a
+     * confirmation snackbar is emitted; the user stays in the list (unlike the
+     * chat-screen fork, which navigates into the fork). On failure the server's message
+     * is shown and the list is untouched. No-ops on a running session: the server
+     * rejects a busy fork with 40901, and the dialog action is disabled anyway.
      */
     fun onForkSession(session: Session) {
         if (session.isRunning) return
         viewModelScope.launch {
             sessionsRepository.forkSession(settingsRepository.current(), session.id)
                 .onSuccess { fork ->
-                    // Same guard as create (ticket 086): a stale page landing after
-                    // the insert cannot drop the new row.
+                    // Same guard as create: a stale page landing after the insert
+                    // cannot drop the new row.
                     loadJob?.cancel()
                     loadMoreJob?.cancel()
                     uiState.update { state ->
@@ -715,14 +723,13 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * Deletes [sessionId] after the row dialog's confirmation (ticket 151). Deletion
-     * is final — the server has no restore — so unlike archive there is no undo: on
-     * success the row drops out of the flat list AND its workspace group (the same
-     * [removeRow] removal the archive paths and, once ticket 126 lands,
-     * event.session.deleted run), and no snackbar follows — the gone row is the
-     * feedback. A 40401 answer means another client already deleted it: the row
-     * drops the same way, with no error toast — the end state is the requested one.
-     * Any other failure keeps the row and shows the server's message.
+     * Deletes [sessionId] after the row dialog's confirmation. Deletion is final (the
+     * server has no restore), so unlike archive there is no undo: on success the row
+     * drops out of the flat list AND its workspace group (the same [removeRow] removal
+     * the archive paths and event.session.deleted run), and no snackbar follows: the
+     * gone row is the feedback. A 40401 answer means another client already deleted it:
+     * the row drops the same way, with no error toast, since the end state is the
+     * requested one. Any other failure keeps the row and shows the server's message.
      */
     fun onDeleteSession(sessionId: String) {
         viewModelScope.launch {
@@ -739,11 +746,11 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * Sorted insert shared by the fork (ticket 128) and the event.session.created
-     * upsert (ticket 129): the lists are updated_at-descending and the fork inherits
-     * the source's `updated_at`, so landing it behind the rows at least as recent puts
-     * it right next to its source — not at the top like create. An id already present
-     * is replaced, not duplicated — the app's own create echo is thereby a no-op.
+     * Sorted insert shared by the fork and the event.session.created upsert: the lists
+     * are updated_at-descending and the fork inherits the source's `updated_at`, so
+     * landing it behind the rows at least as recent puts it right next to its source,
+     * not at the top like create. An id already present is replaced, not duplicated, so
+     * the app's own create echo is a no-op.
      */
     private fun List<Session>.insertSorted(session: Session): List<Session> {
         val rest = filter { it.id != session.id }
@@ -752,13 +759,12 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * Archives [sessionId] from the long-press row dialog (ticket 131). On success the
-     * row drops out of the flat list and its workspace group (the same dual-mode
-     * removal the SessionArchived socket event runs) and the undo snackbar is emitted
-     * with the removed row stashed in [pendingArchive]. On failure the list is
-     * untouched and the server's message shows. No busy guard: the server accepts
-     * archive in every state (verified live 2026-09-14 on 0.42.0) — unlike fork's
-     * 40901 rule, the action stays enabled on running sessions.
+     * Archives [sessionId] from the long-press row dialog. On success the row drops
+     * out of the flat list and its workspace group (the same dual-mode removal the
+     * SessionArchived socket event runs) and the undo snackbar is emitted with the
+     * removed row stashed in [pendingArchive]. On failure the list is untouched and the
+     * server's message shows. No busy guard: the server accepts archive in every state,
+     * so unlike fork the action stays enabled on running sessions.
      */
     fun onArchiveSession(sessionId: String) {
         viewModelScope.launch {
@@ -775,11 +781,11 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * The undo snackbar's action (ticket 131): restores the session server-side, then
-     * reinserts the remembered row at its remembered positions. `updated_at` is stable
-     * across archive/restore, so the positions are still the sorted ones. Restore
-     * pushes no WS event, so nothing else brings the row back. A stale snackbar (a
-     * later archive took the slot) no-ops rather than restoring the wrong session.
+     * The undo snackbar's action: restores the session server-side, then reinserts the
+     * remembered row at its remembered positions. `updated_at` is stable across
+     * archive/restore, so the positions are still the sorted ones. Restore pushes no WS
+     * event, so nothing else brings the row back. A stale snackbar (a later archive
+     * took the slot) no-ops rather than restoring the wrong session.
      */
     fun onUndoArchive(sessionId: String) {
         val removed = pendingArchive
@@ -832,21 +838,20 @@ class SessionListViewModel @Inject constructor(
     }
 
     /**
-     * Return-from-archived heal (ticket 132): the archived screen restored at least one
-     * session (signalled by the nav-result flag). Restore pushes no WS event, and the
-     * ON_STOP/ON_START socket cycle does not cover it — a fresh collection's first
-     * connect emits no Reconnected (only a drop within one collection does) — so the
+     * Return-from-archived heal: the archived screen restored at least one session
+     * (signalled by the nav-result flag). Restore pushes no WS event, and the
+     * ON_STOP/ON_START socket cycle does not cover it (a fresh collection's first
+     * connect emits no Reconnected; only a drop within one collection does), so the
      * flag turns into the same silent re-sync a real reconnect runs.
      */
     fun onRestoreFromArchived() = silentRefresh()
 
     /**
-     * Silent re-sync, called from the socket-reconnect heal (the ON_START call went
-     * away with ticket 112) and the archived-restore nav flag (ticket 132): never sets
-     * [UiState.isLoading]/[UiState.isRefreshing];
-     * on success replaces the active mode's list (115); on failure the old list stays
-     * and no [Effect.RefreshFailed] is emitted — no snackbar from a reconnect while
-     * offline. Pull-to-refresh keeps the visible behavior via [reload].
+     * Silent re-sync, called from the socket-reconnect heal and the archived-restore
+     * nav flag: never sets [UiState.isLoading]/[UiState.isRefreshing]; on success
+     * replaces the active mode's list; on failure the old list stays and no
+     * [Effect.RefreshFailed] is emitted, so a reconnect while offline raises no
+     * snackbar. Pull-to-refresh keeps the visible behavior via [reload].
      */
     private fun silentRefresh() {
         loadJob?.cancel()
@@ -893,8 +898,8 @@ class SessionListViewModel @Inject constructor(
                     groupExpansions = emptyMap(),
                 )
             }
-            // The fetch follows the active mode (115): the grouped view re-fetches the
-            // groups, the flat list its first page.
+            // The fetch follows the active mode: the grouped view re-fetches the groups,
+            // the flat list its first page.
             if (uiState.value.groupedView) {
                 sessionsRepository.listSessionGroups(settingsRepository.current())
                     .onSuccess { groups ->
@@ -935,12 +940,12 @@ class SessionListViewModel @Inject constructor(
         private const val CACHE_WRITE_DEBOUNCE_MS = 500L
 
         /** The server's unknown-session envelope code (docs/server-api.md): on delete
-         * it reads as already-gone success, not an error (ticket 151). */
+         * it reads as already-gone success, not an error. */
         private const val SESSION_NOT_FOUND_CODE = 40401
 
         /** Sessions per group page: the grouped fetch's group.page_size and each
-         * show-more expansion (ticket 116). Internal so the screen can place the
-         * show-less threshold on the same number. */
+         * show-more expansion. Internal so the screen can place the show-less threshold
+         * on the same number. */
         internal const val GROUP_PAGE_SIZE = 5
     }
 }

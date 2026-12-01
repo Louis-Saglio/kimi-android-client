@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Last-known session list on disk (ticket 111): one JSON file per server, so a
+ * Last-known session list on disk: one JSON file per server, so a
  * cold start renders the previous list immediately instead of the
  * `sessions == null` spinner. The file name is the SHA-256 hex of the server
  * base URL — switching servers in settings never shows the previous server's

@@ -13,9 +13,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-// The task domain (docs/server-api.md, Sub-agents → Task frames and controls —
-// server 2.5.0, ticket 179): the `task.list`/`task` frames' own vocabulary. There is
-// no REST task API any more; every task change arrives as a full-state `task` frame.
+// The task domain (docs/server-api.md, Sub-agents → Task frames and controls): the
+// `task.list`/`task` frames' own vocabulary. There is no REST task API; every task
+// change arrives as a full-state `task` frame.
 
 /**
  * One task's full state, as a `task` frame (or a `task.list` entry, or a task control's
@@ -73,18 +73,18 @@ enum class TaskOutcome(val wire: String) {
 }
 
 /** The two task controls the app sends (docs/server-api.md → WebSocket → Control
- * frames): flat `task.stop` (replaces REST `:cancel`) and `task.background` (replaces
- * REST `:detach`). Both reply `{type:"response",request_id,code,msg?,task?}`. The
- * output stream's `task.watch`/`task.unwatch` (ticket 180) carry their own parameters
- * — [SessionSocket.watchTask]/[SessionSocket.unwatchTask]. */
+ * frames): `task.stop` and `task.background`. Both reply
+ * `{type:"response",request_id,code,msg?,task?}`. The output stream's
+ * `task.watch`/`task.unwatch` carry their own parameters:
+ * [SessionSocket.watchTask]/[SessionSocket.unwatchTask]. */
 enum class TaskControl(val wire: String) {
     Stop("task.stop"),
     Background("task.background"),
 }
 
 /**
- * The wire task state → [TaskState] (ticket 179). Null — the frame is dropped — when
- * the task id is blank or the status is neither `running` nor `ended`; an unknown kind
+ * The wire task state → [TaskState]. Null — the frame is dropped — when the task id is
+ * blank or the status is neither `running` nor `ended`; an unknown kind
  * degrades to [TaskState.Kind.Other] (never a job), an unknown outcome to null. Blank
  * optional strings read as absent.
  */
@@ -134,13 +134,13 @@ private fun JsonPrimitive?.toInstantOrNull(): Instant? {
 private val TASK_ID = Regex("""task_id:\s*(\S+)""")
 
 /**
- * The row→job link of a background Bash call (ticket 096): the call's tool result is
- * an immediate plain-text stub whose FIRST line is `task_id: bash-…`
+ * The row→job link of a background Bash call: the call's tool result is an immediate
+ * plain-text stub whose FIRST line is `task_id: bash-…`
  * (docs/server-api.md, Sub-agents) — the real output lives in the task store, so the
  * row navigates to the job screen instead of expanding. History carries the same
  * text, so live and re-entered sessions link alike. The `bash-` prefix requirement is
  * the guard that keeps background **Agent** results (`task_id: agent-…`) for
- * [agentTaskIdOf] (ticket 157).
+ * [agentTaskIdOf].
  */
 fun bashTaskIdOf(toolName: String, output: String): String? {
     if (toolName != "Bash") return null
@@ -150,8 +150,8 @@ fun bashTaskIdOf(toolName: String, output: String): String? {
 }
 
 /**
- * The row→job link of a background `Agent` spawn (ticket 157): its result is the
- * immediate plain-text stub whose FIRST line is `task_id: agent-…` (docs/server-api.md,
+ * The row→job link of a background `Agent` spawn: its result is the immediate
+ * plain-text stub whose FIRST line is `task_id: agent-…` (docs/server-api.md,
  * Sub-agents — the background result contract's head; a foreground result starts at
  * `agent_id:` and never carries the line), so the spawn row's tap opens the job
  * screen for the task. History repeats the same text, so a re-entered session links
@@ -169,7 +169,7 @@ fun agentTaskIdOf(toolName: String, output: String): String? {
 const val DEFAULT_BACKGROUND_BASH_TIMEOUT_SECONDS = 600
 
 /**
- * The timeout knobs of a Bash tool call's input (ticket 097): [seconds] is the
+ * The timeout knobs of a Bash tool call's input: [seconds] is the
  * explicit `timeout` (null when unset), [disabled] mirrors `disable_timeout: true`.
  * No task frame exposes either — the call input (live args / history `tool_use`
  * alike) is the only wire location.
@@ -198,8 +198,8 @@ private fun bashArgsOf(toolName: String, argsJson: String): JsonObject? {
 }
 
 /** The timeout knobs of an already-parsed Bash input object — the ONE derivation
- * behind both the string-input [bashTimeoutOf] (the row's budget fields, ticket 097)
- * and the typed payload (`ToolPayload.Bash`, ticket 121). Non-primitive knobs parse
+ * behind both the string-input [bashTimeoutOf] (the row's budget fields) and the typed
+ * payload (`ToolPayload.Bash`). Non-primitive knobs parse
  * as absent rather than throwing. */
 fun bashTimeoutOf(args: JsonObject): BashTimeout = BashTimeout(
     seconds = (args["timeout"] as? JsonPrimitive)?.intOrNull,

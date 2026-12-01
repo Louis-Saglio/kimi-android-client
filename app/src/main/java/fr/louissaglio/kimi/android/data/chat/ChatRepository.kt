@@ -9,13 +9,10 @@ import kotlinx.coroutines.flow.Flow
 /**
  * Thin public facade of the chat data layer: delegates the REST verbs to [ChatApi],
  * the WebSocket stream to [SessionSocket], the per-session model/effort/permission
- * prefs to
- * [SessionPrefsStore], the models/config fetches to [ModelsRepository] and the
- * user-message activity recording to [SessionActivityStore] (ticket 086), keeping
- * only the send-path glue (model/effort/permission resolution) here. The collaborators come
- * from the Hilt graph (ticket 067). This is the error boundary: failures come back
- * as [Result.failure] of
- * [fr.louissaglio.kimi.android.data.DataError].
+ * prefs to [SessionPrefsStore], the models/config fetches to [ModelsRepository] and the
+ * user-message activity recording to [SessionActivityStore], keeping only the send-path
+ * glue (model/effort/permission resolution) here. This is the error boundary: failures
+ * come back as [Result.failure] of [fr.louissaglio.kimi.android.data.DataError].
  */
 @Singleton
 class ChatRepository @Inject constructor(
@@ -31,14 +28,13 @@ class ChatRepository @Inject constructor(
     /**
      * Fetches one page of history from `GET /api/v1/sessions/{id}/messages`, mapped to
      * domain messages oldest-first (the wire order is newest-first). [beforeId] is the
-     * `before_id` cursor for paging backwards (ticket 043); null fetches the newest page.
+     * `before_id` cursor for paging backwards; null fetches the newest page.
      */
     suspend fun getMessages(settings: ServerSettings, sessionId: String, beforeId: String? = null): Result<MessagePage> =
         chatApi.messages(settings, sessionId, beforeId)
 
-    /** One page of an agent's turn-granular transcript — the sub-agent page's history
-     * backing (ticket 046) and the main chat's cold-start read model (ticket 176).
-     * [beforeTurn] = null fetches the newest page. */
+    /** One page of an agent's turn-granular transcript: the sub-agent page's history and
+     * the main chat's cold-start read model. [beforeTurn] = null fetches the newest page. */
     suspend fun getTranscript(
         settings: ServerSettings,
         sessionId: String,
@@ -47,18 +43,18 @@ class ChatRepository @Inject constructor(
         pageSize: Int,
     ): Result<TranscriptPage> = chatApi.transcript(settings, sessionId, agentId, beforeTurn, pageSize)
 
-    /** Downloads one uploaded file (`GET /api/v1/files/{id}`) — attachment chips and
-     * image viewers fetch their bytes on demand (ticket 034). */
+    /** Downloads one uploaded file (`GET /api/v1/files/{id}`); attachment chips and
+     * image viewers fetch their bytes on demand. */
     suspend fun downloadFile(settings: ServerSettings, fileId: String): Result<FileDownload> =
         chatApi.downloadFile(settings, fileId)
 
     /** Downloads one session-owned media (`GET /api/v1/sessions/{id}/media/{file_id}`)
-     * — the canonical route for a `session_media` image source (ticket 104). */
+     * — the canonical route for a `session_media` image source. */
     suspend fun downloadSessionMedia(settings: ServerSettings, sessionId: String, fileId: String): Result<FileDownload> =
         chatApi.downloadSessionMedia(settings, sessionId, fileId)
 
     /** Uploads one file (`POST /api/v1/files`, multipart) and returns its server
-     * metadata (ticket 033). One file per request; the caller uploads sequentially. */
+     * metadata. One file per request; the caller uploads sequentially. */
     suspend fun uploadFile(
         settings: ServerSettings,
         name: String,
@@ -70,10 +66,10 @@ class ChatRepository @Inject constructor(
      * Sends a user prompt (`POST /api/v1/sessions/{id}/prompts`). The response only
      * acknowledges the prompt: the user message and the agent's reply arrive over the
      * WebSocket (docs/server-api.md). Success carries the ACK's prompt id — equal to
-     * the user message id, so it keys the chat's optimistic local echo (ticket 154).
-     * [attachments] (already uploaded, ticket 033) go into the content array before the
-     * text item; [text] may be blank when attachments are present. [swarmMode] is the
-     * composer's swarm chip (ticket 174), sent as `swarm_mode` whatever its value.
+     * the user message id, so it keys the chat's optimistic local echo.
+     * [attachments] (already uploaded) go into the content array before the text item;
+     * [text] may be blank when attachments are present. [swarmMode] is the composer's
+     * swarm chip, sent as `swarm_mode` whatever its value.
      * Success records [sessionId] in the [SessionActivityStore] so the session list
      * bumps its row.
      */
@@ -132,16 +128,16 @@ class ChatRepository @Inject constructor(
     }
 
     /**
-     * The model stamped on every prompt (ticket 031): the session's own choice when one
-     * was picked, else the server default from [ModelsRepository.defaultModel] (the 017
-     * behavior), else no model field at all. This resolution feeds [ChatApi.postPrompt],
+     * The model stamped on every prompt: the session's own choice when one was picked,
+     * else the server default from [ModelsRepository.defaultModel], else no model field
+     * at all. This resolution feeds [ChatApi.postPrompt],
      * the single choke point both [sendPrompt] and [steer] go through.
      */
     private suspend fun promptModel(settings: ServerSettings, sessionId: String): String? =
         prefs.model(sessionId) ?: models.defaultModel(settings)
 
     /**
-     * The thinking effort stamped on a prompt (ticket 032): the session's stored choice,
+     * The thinking effort stamped on a prompt: the session's stored choice,
      * but only when the models cache confirms the effective [model] supports it — a stale
      * choice (e.g. picked on K3, then the session switched to K2.7) is dropped instead of
      * sent. No stored value, an uncached models list, or a model without effort levels all
@@ -154,7 +150,7 @@ class ChatRepository @Inject constructor(
     }
 
     /**
-     * The permission mode stamped on every prompt (ticket 141): the session's stored
+     * The permission mode stamped on every prompt: the session's stored
      * pick, else no `permission_mode` field at all — unlike [promptModel] there is no
      * server-side fallback to resolve here (absent = follow the server). The per-prompt
      * stamp binds the session for its remaining turns, so a stored pick self-heals on
@@ -176,7 +172,7 @@ class ChatRepository @Inject constructor(
     /** Persists the session's effort choice; subsequent prompts carry it (see [promptThinking]). */
     suspend fun setSessionEffort(sessionId: String, effort: String) = prefs.setEffort(sessionId, effort)
 
-    /** The session's stored permission-mode pick (ticket 141), null when the session
+    /** The session's stored permission-mode pick, null when the session
      * follows the server. */
     suspend fun getSessionPermission(sessionId: String): String? = prefs.permission(sessionId)
 
@@ -192,15 +188,15 @@ class ChatRepository @Inject constructor(
      * null instead of blocking the caller. */
     suspend fun getDefaultModel(settings: ServerSettings): String? = models.defaultModel(settings)
 
-    /** The server config projection (ticket 167 reads its `models` alias map to
-     * resolve the upstream ids the client-config rules match). */
+    /** The server config projection; its `models` alias map resolves the upstream ids
+     * the client-config rules match. */
     suspend fun getServerConfig(settings: ServerSettings): Result<ServerConfig> = models.config(settings)
 
-    /** The `model_switch_confirm` cloud policy (ticket 167); null = no gate. */
+    /** The `model_switch_confirm` cloud policy; null = no gate. */
     suspend fun getModelSwitchConfirm(settings: ServerSettings): Result<SwitchConfirm?> =
         models.modelSwitchConfirm(settings)
 
-    /** The `effort_switch_confirm` cloud policy (ticket 170); null = no policy. */
+    /** The `effort_switch_confirm` cloud policy; null = no policy. */
     suspend fun getEffortSwitchConfig(settings: ServerSettings): Result<EffortSwitchConfig?> =
         models.effortSwitchConfig(settings)
 
@@ -211,7 +207,7 @@ class ChatRepository @Inject constructor(
 
     /** Posts the user's decision for one approval interaction ([approvalId] = the
      * interaction id); the pending UI clears when the `ended` `interaction` frame
-     * arrives over the WebSocket (ticket 171). */
+     * arrives over the WebSocket. */
     suspend fun postApprovalDecision(
         settings: ServerSettings,
         sessionId: String,
@@ -221,7 +217,7 @@ class ChatRepository @Inject constructor(
 
     /** Posts the user's answers for one question interaction ([questionId] = the
      * interaction id); the pending UI clears when the `ended` `interaction` frame
-     * arrives over the WebSocket (ticket 172). */
+     * arrives over the WebSocket. */
     suspend fun answerQuestion(
         settings: ServerSettings,
         sessionId: String,
@@ -230,8 +226,7 @@ class ChatRepository @Inject constructor(
     ): Result<Unit> = chatApi.answerQuestion(settings, sessionId, questionId, answers)
 
     /** Dismisses one pending question interaction; the pending UI clears when the
-     * `ended` (`outcome:"dismissed"`) `interaction` frame arrives over the WebSocket
-     * (ticket 172). */
+     * `ended` (`outcome:"dismissed"`) `interaction` frame arrives over the WebSocket. */
     suspend fun dismissQuestion(
         settings: ServerSettings,
         sessionId: String,
@@ -239,18 +234,18 @@ class ChatRepository @Inject constructor(
     ): Result<Unit> = chatApi.dismissQuestion(settings, sessionId, questionId)
 
     /** Starts a compaction (`POST /api/v1/sessions/{id}:compact`, docs/server-api.md,
-     * Compact — ticket 056). Fire-and-forget: the progress arrives over the WebSocket
-     * (the `compaction` transcript markers — ticket 181), so success carries no payload. */
+     * Compact). Fire-and-forget: the progress arrives over the WebSocket (the
+     * `compaction` transcript markers), so success carries no payload. */
     suspend fun compact(settings: ServerSettings, sessionId: String): Result<Unit> =
         chatApi.compact(settings, sessionId)
 
-    /** The main agent's prompt queue (`GET .../prompts` — ticket 176): the running
+    /** The main agent's prompt queue (`GET .../prompts`): the running
      * prompt and the queued ones, in queue order. */
     suspend fun getPromptQueue(settings: ServerSettings, sessionId: String): Result<PromptQueue> =
         transcriptSync.promptQueue(settings, sessionId)
 
     /** Whether [agentId]'s op journal still covers every batch after [sinceSeq]
-     * (`GET .../transcript/ops` — ticket 176): the resume's REST verification. */
+     * (`GET .../transcript/ops`): the resume's REST verification. */
     suspend fun getTranscriptCatchUp(
         settings: ServerSettings,
         sessionId: String,
@@ -258,7 +253,7 @@ class ChatRepository @Inject constructor(
         sinceSeq: Long,
     ): Result<TranscriptCatchUp> = transcriptSync.catchUp(settings, sessionId, agentId, sinceSeq)
 
-    /** Seeds the session socket from a REST transcript page (ticket 176): the agent's
+    /** Seeds the session socket from a REST transcript page: the agent's
      * fold restarts from the page and its `seq` becomes the resume watermark the next
      * `subscribe_v2` sends as `transcript_since`. */
     fun seedTranscript(sessionId: String, page: TranscriptPage) = socket.seedTranscript(sessionId, page)
@@ -269,7 +264,7 @@ class ChatRepository @Inject constructor(
      * few left sessions only ([SessionSocket.release]). */
     fun releaseSession(sessionId: String) = socket.release(sessionId)
 
-    /** Sends one flat task control (`task.stop`/`task.background` — ticket 179) for
+    /** Sends one flat task control (`task.stop`/`task.background`) for
      * [agentId]'s task over the session's live socket and awaits its reply. Success
      * carries the replied task state, which the socket has already emitted as a
      * [SessionEvent.TaskUpdated] to the collector; a non-zero code (`40933` not
@@ -283,13 +278,13 @@ class ChatRepository @Inject constructor(
     ): Result<TaskState?> = socket.sendTaskControl(sessionId, control, agentId, taskId)
 
     /** The latest known state of [agentId]'s task [taskId] in the session, from the
-     * task frames the socket has seen in this process (ticket 179 — the job screen's
-     * status source); null until one arrives. */
+     * task frames the socket has seen in this process (the job screen's status source);
+     * null until one arrives. */
     fun observeTask(sessionId: String, agentId: String, taskId: String): Flow<TaskState?> =
         socket.observeTask(sessionId, agentId, taskId)
 
     /** Starts streaming [agentId]'s task output over the session's live socket
-     * (`task.watch` — ticket 180) and awaits the reply; the chunks then arrive on
+     * (`task.watch`) and awaits the reply; the chunks then arrive on
      * [observeTaskOutput] (collect it first). [sinceOffset] is the UTF-8 byte offset
      * already held (null on the first watch), [tailBytes] the size of the first chunk.
      * Errors as [sendTaskControl] (`40406` unknown task, `50003` output unreadable). */
@@ -310,19 +305,18 @@ class ChatRepository @Inject constructor(
         socket.observeTaskOutput(sessionId, agentId, taskId)
 
     /** The id of the session socket's open connection, null while none is open: a new
-     * id is a connection without the previous one's task watches (ticket 180). */
+     * id is a connection without the previous one's task watches. */
     fun observeSocketConnection(sessionId: String): Flow<Long?> = socket.observeConnection(sessionId)
 
-    /** One turn's changed files (`GET .../file-history/changes?turn_id=N` — ticket
-     * 149, live since server 0.41.0): [turnId] is the main agent's 0-based turn
-     * index (the transcript ordinal). A turn with nothing recorded comes back as
-     * an empty list with `recorded` false. An unknown session surfaces as the
+    /** One turn's changed files (`GET .../file-history/changes?turn_id=N`): [turnId] is
+     * the main agent's 0-based turn index (the transcript ordinal). A turn with nothing
+     * recorded comes back as an empty list with `recorded` false. An unknown session surfaces as the
      * typed DataError.Api(40401). */
     suspend fun getFileChanges(settings: ServerSettings, sessionId: String, turnId: Int): Result<TurnFileChanges> =
         fileHistory.getChanges(settings, sessionId, turnId)
 
     /** One file's snapshot at one phase of a turn (`GET .../file-history/content?
-     * turn_id=N&path=<p>&phase=start|end` — ticket 150). A null success means the
+     * turn_id=N&path=<p>&phase=start|end`). A null success means the
      * file did not exist at that phase; the before/after viewer renders its
      * placeholder for it. */
     suspend fun getFileContent(
@@ -339,7 +333,7 @@ class ChatRepository @Inject constructor(
      * (not by the UI); cancelling the collection closes it. On a drop the stream
      * retries with exponential backoff and re-subscribes (`subscribe_v2` — the
      * subscription does not survive a disconnect) carrying the resume watermarks, so
-     * the server replays the missed batches (ticket 176); the collector is told via
+     * the server replays the missed batches; the collector is told via
      * [SocketEvent.Reconnected] so it can verify the journal covered them. A session
      * the server does not know fails the stream ([SocketEvent.Failed]).
      */
