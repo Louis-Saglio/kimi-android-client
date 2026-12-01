@@ -30,11 +30,17 @@ Never commit anything machine- or user-specific:
   credentials or home paths: use placeholders such as `agent.example.com` and
   `100.64.0.1`.
 
-## Comments carry no history
+## Comments: only what the code cannot say, and no history
 
 A comment says what the code cannot: a fact about the server the code depends
 on, an invariant, a pitfall, a deliberate choice that looks like a bug, what a
 null or empty value means. Write it in the present tense and say it once.
+
+If a reader can infer it from the code beside it (the names, the types, the
+body), do not write it: no walk through a function's parameters, no layout
+narration, no list of the cases a `when` handles, no copy of what
+`docs/server-api.md` documents. Most declarations need no comment, and the
+ones that do need a sentence.
 
 Never put the story of a change in a comment: no ticket numbers, no "since
 server 2.5.0", no account of the earlier design or of the bug that led to the
