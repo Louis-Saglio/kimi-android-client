@@ -178,6 +178,8 @@ const server: ChildProcess = spawn(
       KIMI_CODE_BASE_URL: servicesUrl,
       KIMI_CODE_NO_AUTO_UPDATE: '1',
       KIMI_CODE_TRUST_WORKSPACE: '1',
+      // Off by default since 2.5.0; on here so the search screens have something to find.
+      KIMI_CODE_GLOBAL_SEARCH: '1',
     },
   },
 );

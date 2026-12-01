@@ -3,6 +3,7 @@ package fr.louissaglio.kimi.android.e2e
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -121,6 +122,67 @@ class AgentWorkTest : E2eTest() {
         waitForText("Helper reporting")
         compose.onNodeWithContentDescription("Back").performClick()
         waitForText("The helper is done")
+    }
+
+    @Test
+    fun aForegroundSubAgentCanBeSentToTheBackground() {
+        val sub = "$marker-sub"
+        val hold = "$marker-hold"
+        Bench.script(
+            marker,
+            call("Agent", "description" to "Slow helper $marker", "prompt" to "$sub take your time"),
+            say("Carrying on while it works"),
+            say("The helper reported back"), // the turn the background agent's end opens
+        )
+        Bench.script(sub, hold(hold, after = 1, step = say("Still ", "working")))
+        openNewSession(permissionMode = NEVER_ASK)
+        send("$marker delegate slowly")
+        Bench.awaitHold(hold)
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Open sub-agent")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasContentDescription("Open sub-agent")).onFirst().performClick()
+        waitForText("$sub take your time")
+
+        compose.onNodeWithContentDescription("Sub-agent options").performClick()
+        // Enabled once the sub-agent's task id has arrived.
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasText("To background") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasText("To background") and hasClickAction()).onFirst().performClick()
+        waitForText("Moved to background")
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        waitForText("Carrying on while it works")
+        Bench.releaseHold(hold)
+    }
+
+    @Test
+    fun aFinishedSubAgentOffersToContinueIt() {
+        val sub = "$marker-sub"
+        Bench.script(
+            marker,
+            call("Agent", "description" to "Helper $marker", "prompt" to "$sub look around", "run_in_background" to true),
+            say("Started the helper"),
+            say("The helper is done"),
+        )
+        Bench.script(sub, say("Found it"))
+        openNewSession(permissionMode = NEVER_ASK)
+
+        send("$marker delegate in the background")
+        waitForText("The helper is done")
+
+        // The sub-agent's page carries the resume hint's Continue (ticket 158).
+        compose.onAllNodes(hasContentDescription("Open sub-agent")).onFirst().performClick()
+        waitForText("Found it")
+        waitForText("Continue")
+        compose.onAllNodes(hasText("Continue") and hasClickAction()).onFirst().performClick()
+
+        // The composer holds the suggested resume call, ready to send or edit.
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Message input") and hasText("Agent(resume=", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun todos(vararg items: Pair<String, String>): JSONObject =

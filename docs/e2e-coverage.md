@@ -34,7 +34,7 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 | Archive a session, find it in Archived, restore it | 131, 132 | ✅ `SessionListTest` |
 | Delete a session | 151 | ✅ `SessionListTest` |
 | Fork a session from the list | 128 | ✅ `SessionListTest` |
-| Search messages across sessions | 146 | ⬜ |
+| Search messages across sessions | 146 | ✅ `SearchTest` |
 
 ## Chat
 
@@ -51,8 +51,8 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 | A stopped turn shows its interrupt reason | 155 | ✅ `TurnTest` |
 | A retried model call surfaces, then the turn completes | 058 | ✅ `ChatTest` |
 | The activity line follows the turn | 148 | ✅ `ChatTest` |
-| Search inside the session | 147 | ⬜ |
-| Fork the session from the chat | 127, 133 | ⬜ |
+| Search inside the session | 147 | ✅ `SearchTest` |
+| Fork the session from the chat | 127, 133 | ✅ `ChatTest` |
 | A turn from another client streams in live | 005, 060 | ✅ `ChatTest` |
 
 ## Approvals and permission modes
@@ -107,8 +107,8 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 | A background command shows in the jobs pill and sheet | 092, 094, 162, 179 | ✅ `AgentWorkTest` |
 | A job's screen streams its output until it ends; a job stops from the sheet | 096, 097, 180 | ✅ `AgentWorkTest` |
 | A sub-agent spawn row opens its live page | 044, 045, 157, 182 | ✅ `AgentWorkTest` |
-| A finished sub-agent can be resumed | 158 | ⬜ |
-| A foreground agent can be sent to the background | 138 | ⬜ |
+| A finished sub-agent's page offers Continue with its resume call | 158 | ✅ `AgentWorkTest` |
+| A foreground agent can be sent to the background | 138 | ✅ `AgentWorkTest` |
 | A swarm shows its members and progress; a member can be stopped | 134–137, 140, 174 | ⬜ |
 
 ## Deferred
@@ -119,6 +119,7 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 | Images from `session_media` | 104, 184 | Needs a tool that returns media. |
 | Re-sync after backgrounding, stalled socket, session-lock takeover | 048, 152, 168, 169 | Need the bench to cut or restart the server. |
 | Cloud-gated model guidance | 166, 167, 170 | Needs a Kimi account's model metadata. |
+| "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
 
 ## Gaps found while covering
 

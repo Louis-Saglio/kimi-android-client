@@ -171,6 +171,21 @@ class ChatTest : E2eTest() {
         waitForText("Live from elsewhere")
     }
 
+    @Test
+    fun aForkFromTheChatOpensWithTheHistory() {
+        Bench.script(marker, say("Before the fork"))
+        openNewSession("Source $marker", "$marker first question")
+        waitForText("Before the fork")
+
+        compose.onNodeWithContentDescription("Session options").performClick()
+        compose.onNodeWithText("Fork session").performClick()
+
+        // The chat moves into the fork (ticket 127), history and all.
+        waitForText("Fork: Source $marker")
+        waitForText("Before the fork")
+        waitForDescription("Message input")
+    }
+
     private fun clipboard(): String {
         var text = ""
         val activity = App.activity

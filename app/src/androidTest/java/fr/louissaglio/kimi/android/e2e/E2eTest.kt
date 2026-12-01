@@ -1,10 +1,14 @@
 package fr.louissaglio.kimi.android.e2e
 
 import android.content.Context
+import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -84,9 +88,27 @@ abstract class E2eTest {
         return id
     }
 
+    /** Types [text] and sends it once Send is enabled (the session may still be loading);
+     * returns when the composer has taken it (the field cleared). */
     protected fun send(text: String) {
         compose.onNodeWithContentDescription("Message input").performTextReplacement(text)
-        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The keyboard opening with the typing moves the composer: a tap injected
+        // mid-move can miss, so tap again as a user would until the field clears.
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (true) {
+            compose.onNodeWithContentDescription("Send").performClick()
+            val taken = runCatching {
+                compose.waitUntil(3_000) {
+                    compose.onAllNodes(hasContentDescription("Message input") and hasText(text)).fetchSemanticsNodes().isEmpty()
+                }
+            }.isSuccess
+            if (taken) return
+            check(System.currentTimeMillis() < deadline) { "the composer never took \"$text\"" }
+            Log.w("E2E", "Send tap missed for \"$text\"; tapping again")
+        }
     }
 
     protected fun waitForText(text: String, substring: Boolean = true, timeoutMs: Long = TIMEOUT_MS) {
