@@ -32,15 +32,14 @@ Never commit anything machine- or user-specific:
   credentials or home paths: use placeholders such as `agent.example.com` and
   `100.64.0.1`.
 
-## E2E tests: run on the emulator runner
+## E2E tests: run through the emulator runner
 
-The development VPS cannot host a usable Android emulator, and the hosted
-device farm has limited quota. Run the instrumented suite in
-`app/src/androidTest` on a separate machine that hosts an emulator, through its
-`kimi-android-uitest` runner — never try to boot an emulator on the VPS.
-`scripts/run-e2e.sh` reaches the runner over SSH; it reads `KIMI_E2E_HOST` (ssh
-destination) and `KIMI_E2E_RUNNER` (runner path on that host) from the
-environment or from `scripts/e2e.local.env`.
+Run the instrumented suite in `app/src/androidTest` through the
+`kimi-android-uitest` runner, which boots a headless emulator, serializes runs
+and collects reports — never hand-roll an emulator session for the suite.
+`scripts/run-e2e.sh` reads `KIMI_E2E_HOST` (ssh destination of the runner host,
+or `local` when the runner is on this machine) and `KIMI_E2E_RUNNER` (runner
+path) from the environment or from `scripts/e2e.local.env`.
 
 ```bash
 scripts/run-e2e.sh                      # current working tree, uncommitted changes included

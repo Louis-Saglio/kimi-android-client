@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Run the instrumented Android suite (app/src/androidTest) on the e2e runner host.
-#
-# The development VPS cannot host a usable emulator, so emulator tests never run
-# there. See AGENTS.md, "E2E tests: run on the emulator runner".
+# Run the instrumented Android suite (app/src/androidTest) through the
+# kimi-android-uitest emulator runner, on this machine or on a runner host.
+# See AGENTS.md, "E2E tests: run through the emulator runner".
 #
 #   scripts/run-e2e.sh                      # current working tree, uncommitted changes included
 #   scripts/run-e2e.sh --class <FQCN>       # one class (comma-separated for several)
 #   scripts/run-e2e.sh --ref <branch|sha>   # clean checkout of a ref, fetched from GitHub
 #
-# KIMI_E2E_HOST (ssh destination) and KIMI_E2E_RUNNER (runner path on that host)
-# come from the environment or from scripts/e2e.local.env, which is gitignored
-# because they are machine-specific.
+# KIMI_E2E_HOST (ssh destination, or `local` to run the runner on this machine)
+# and KIMI_E2E_RUNNER (runner path on that host) come from the environment or
+# from scripts/e2e.local.env, which is gitignored because they are
+# machine-specific.
 #
 # Any remaining argument is forwarded to kimi-android-uitest on the runner host.
 # Last stdout line: RESULT=pass|fail|infra-error REPORT_DIR=<path>
@@ -23,7 +23,7 @@ if [[ -f $repo/scripts/e2e.local.env ]]; then
   # shellcheck source=/dev/null
   source "$repo/scripts/e2e.local.env"
 fi
-host=${KIMI_E2E_HOST:?set KIMI_E2E_HOST (ssh destination of the e2e runner), e.g. in scripts/e2e.local.env}
+host=${KIMI_E2E_HOST:?set KIMI_E2E_HOST (ssh destination of the e2e runner, or local), e.g. in scripts/e2e.local.env}
 runner=${KIMI_E2E_RUNNER:?set KIMI_E2E_RUNNER (path of kimi-android-uitest on the runner host)}
 
 ref=
@@ -41,12 +41,22 @@ while (($#)); do
   esac
 done
 
+# Run the runner command given as arguments, here or on the runner host.
+on_runner() {
+  if [[ $host == local ]]; then
+    "$@"
+  else
+    local remote
+    printf -v remote '%q ' "$@"
+    ssh -o BatchMode=yes "$host" "$remote"
+  fi
+}
+
 if [[ -n $ref ]]; then
-  printf -v remote '%q ' "$runner" --ref "$ref" "${args[@]}"
-  exec ssh -o BatchMode=yes "$host" "$remote"
+  on_runner "$runner" --ref "$ref" "${args[@]}"
+  exit
 fi
 
-printf -v remote '%q ' "$runner" --src-tar - "${args[@]}"
 tar -C "$repo" \
   --exclude=./.git \
   --exclude=./.gradle \
@@ -56,4 +66,4 @@ tar -C "$repo" \
   --exclude=./app/build \
   --exclude=./local.properties \
   -czf - . \
-  | ssh -o BatchMode=yes "$host" "$remote"
+  | on_runner "$runner" --src-tar - "${args[@]}"

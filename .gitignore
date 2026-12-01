@@ -15,3 +15,6 @@ pids
 app/google-services.json
 AGENTS.local.md
 scripts/*.local.*
+
+# Build outputs copied around for releases
+*.apk
