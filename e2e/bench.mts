@@ -21,6 +21,7 @@
 //                               (script the prompts first)
 //   POST /session/<id>/prompt   {text} -> {} sends a prompt without waiting, as
 //                               another client (the web UI) would
+//   POST /session/<id>/<action> archive | restore | delete | cancel, as another client would
 //   POST /dir                   {name} -> {path} creates a directory (a workspace)
 //   GET  /hold/<name>/reached   waits until the model stops at that hold point
 //   POST /hold/<name>/release   lets the held reply continue
@@ -222,6 +223,7 @@ const control = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://bench');
     const hold = url.pathname.match(/^\/hold\/([^/]+)\/(reached|release)$/);
     const prompt = url.pathname.match(/^\/session\/([^/]+)\/prompt$/);
+    const action = url.pathname.match(/^\/session\/([^/]+)\/(archive|restore|delete|cancel)$/);
     if (req.method === 'GET' && url.pathname === '/bench') {
       send(res, 200, { serverUrl: `http://${deviceHost}:${serverPort}`, token, workspace, serverVersion });
     } else if (req.method === 'POST' && url.pathname === '/script') {
@@ -237,6 +239,9 @@ const control = createServer(async (req, res) => {
     } else if (prompt && req.method === 'POST') {
       const { text } = await bodyOf(req);
       await sendPrompt(decodeURIComponent(prompt[1]), String(text));
+      send(res, 200, {});
+    } else if (action && req.method === 'POST') {
+      await api('POST', `/api/v1/sessions/${decodeURIComponent(action[1])}:${action[2]}`, {});
       send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/dir') {
       const { name } = await bodyOf(req);

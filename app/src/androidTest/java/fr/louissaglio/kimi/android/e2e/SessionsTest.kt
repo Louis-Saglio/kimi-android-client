@@ -2,6 +2,7 @@ package fr.louissaglio.kimi.android.e2e
 
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onFirst
@@ -44,7 +45,7 @@ class SessionsTest : E2eTest() {
         // created this session): pull to refresh, as a user would.
         App.openSessionList()
         compose.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeDown() }
-        waitForText(title)
+        waitForInList(hasText(title))
         firstNodeWithText(title).performClick()
 
         waitForText("$marker earlier question")

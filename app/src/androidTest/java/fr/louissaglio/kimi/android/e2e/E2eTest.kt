@@ -2,7 +2,9 @@ package fr.louissaglio.kimi.android.e2e
 
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.printToLog
 import java.util.UUID
@@ -101,6 +104,19 @@ abstract class E2eTest {
     protected fun waitUntilGone(text: String, timeoutMs: Long = TIMEOUT_MS) {
         compose.waitUntil(timeoutMs) {
             compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    /**
+     * Waits until a node matching [matcher] is shown, scrolling the screen's list to
+     * it as a user would. Session list rows inserted above the first visible one
+     * land out of view (see docs/e2e-coverage.md, gaps), so a list row is never
+     * expected on screen without scrolling.
+     */
+    protected fun waitForInList(matcher: SemanticsMatcher, timeoutMs: Long = TIMEOUT_MS) {
+        compose.waitUntil(timeoutMs) {
+            runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(matcher) }
+            compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

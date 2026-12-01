@@ -48,6 +48,11 @@ object Bench {
         call("POST", "/session/$sessionId/prompt", JSONObject().put("text", text))
     }
 
+    /** Archives, restores, deletes or cancels the turn of [sessionId], as another client would. */
+    fun sessionAction(sessionId: String, action: String) {
+        call("POST", "/session/$sessionId/$action", JSONObject())
+    }
+
     /** Creates a directory on the server host (a new workspace) and returns its path. */
     fun createDirectory(name: String): String =
         JSONObject(call("POST", "/dir", JSONObject().put("name", name))).getString("path")

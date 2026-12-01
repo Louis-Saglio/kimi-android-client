@@ -23,17 +23,17 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 |---|---|---|
 | A session created from the list opens its chat | 008, 028 | ✅ `SessionsTest` |
 | An existing session opens with its history | 004, 005 | ✅ `SessionsTest` |
-| Rows show title, workspace and relative date | 004, 113, 114 | ⬜ |
-| Long-pressing a row reveals its full name | 117 | ⬜ |
-| The list pages in older sessions | 010 | ⬜ |
-| Grouped by workspace, with per-group "show more" | 115, 116 | ⬜ |
-| A turn running in another client shows a spinner, then an unread dot | 087, 145 | ⬜ |
-| A session waiting for an approval shows the badge | 016 | ⬜ |
-| A stopped last turn shows the interrupted badge | 159 | ⬜ |
-| A session created, archived or deleted elsewhere updates the list | 105, 126, 129 | ⬜ |
-| Archive a session, find it in Archived, restore it | 131, 132 | ⬜ |
-| Delete a session | 151 | ⬜ |
-| Fork a session from the list | 128 | ⬜ |
+| Rows show title, workspace and relative date | 004, 113, 114 | ✅ `SessionListTest` |
+| Long-pressing a row reveals its full name | 117 | ✅ `SessionListTest` |
+| The list pages in older sessions | 010 | ✅ `SessionListTest` |
+| Grouped by workspace, with per-group "show more" | 115, 116 | ✅ `SessionListTest` |
+| A turn running in another client shows a spinner, then an unread dot | 087, 145 | ✅ `SessionListTest` |
+| A session waiting for an approval shows the badge | 016 | ✅ `SessionListTest` |
+| A stopped last turn shows the interrupted badge | 159 | ✅ `SessionListTest` |
+| A session created, archived or deleted elsewhere updates the list | 105, 126, 129 | ✅ `SessionListTest` |
+| Archive a session, find it in Archived, restore it | 131, 132 | ✅ `SessionListTest` |
+| Delete a session | 151 | ✅ `SessionListTest` |
+| Fork a session from the list | 128 | ✅ `SessionListTest` |
 | Search messages across sessions | 146 | ⬜ |
 
 ## Chat
@@ -128,3 +128,11 @@ Each becomes a ticket.
 - Approvals offer only Allow and Deny: no "allow for this session", no feedback
   with a rejection (the web client's `approve-for-session-skips-the-next-ask`,
   `reject-with-feedback-tells-the-model`).
+- A session created elsewhere lands above the visible part of the list: the
+  list keeps its first visible row anchored, so even at the top the new row is
+  scrolled out of view until the user scrolls up.
+- Fixed while covering: a prompt from another client blanked the row's title
+  (the 2.5 `session.meta.updated` patch carries no title; the app read that as
+  "no title"). Commit "fix(sessions): keep the row title…".
+- Relative dates read "In 0 minutes" when the device clock is a few seconds
+  behind the server's; a small future skew should read as now.
