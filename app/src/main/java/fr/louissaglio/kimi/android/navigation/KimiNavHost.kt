@@ -1,12 +1,18 @@
 package fr.louissaglio.kimi.android.navigation
 
+import android.content.Intent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.core.util.Consumer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
 import fr.louissaglio.kimi.android.ui.chat.ChatScreen
 import fr.louissaglio.kimi.android.ui.chat.CompactionSummaryScreen
@@ -117,11 +123,32 @@ data class TurnChanges(val sessionId: String, val turnId: Int)
 @Serializable
 data class TurnFileContent(val sessionId: String, val turnId: Int, val path: String)
 
+/** Links that open the app on a screen: `kimi-code://sessions` (the session list) and
+ * `kimi-code://session/<id>` (that session's chat, with the list below it). Another
+ * app, a notification or a test can open a session directly. */
+const val SESSIONS_LINK = "kimi-code://sessions"
+const val SESSION_LINK_BASE = "kimi-code://session"
+
 @Composable
 fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: CompactionSummaryStore) {
     val navController = rememberNavController()
+    // The activity is singleTop: a link opened while the app runs arrives here. It
+    // replaces the whole back stack in place (the CLEAR_TASK flags), instead of
+    // restarting the activity as a NEW_TASK-only deep link would.
+    val activity = LocalActivity.current as? ComponentActivity
+    DisposableEffect(activity, navController) {
+        val onLink = Consumer<Intent> { intent ->
+            if (intent.data != null) {
+                navController.handleDeepLink(
+                    Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+                )
+            }
+        }
+        activity?.addOnNewIntentListener(onLink)
+        onDispose { activity?.removeOnNewIntentListener(onLink) }
+    }
     NavHost(navController = navController, startDestination = Sessions) {
-        composable<Sessions> { entry ->
+        composable<Sessions>(deepLinks = listOf(navDeepLink { uriPattern = SESSIONS_LINK })) { entry ->
             // The nav-result flag the archived screen sets when a restore succeeds
             // (ticket 132): rides the list entry's SavedStateHandle, so it survives
             // until the list is back on top, where the screen consumes it into the
@@ -178,7 +205,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
         }
         // sessionId/title/cwd reach the ViewModel through its SavedStateHandle;
         // the screen itself needs nothing from the route.
-        composable<Chat> { entry ->
+        composable<Chat>(deepLinks = listOf(navDeepLink<Chat>(basePath = SESSION_LINK_BASE))) { entry ->
             // Ticket 158: a sub-agent page's Continue pops back with the composer
             // prefill riding this entry's SavedStateHandle (the 132 nav-result
             // pattern); the screen consumes it once into the composer's text.

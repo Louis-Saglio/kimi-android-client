@@ -1,16 +1,27 @@
 // End-to-end bench: a real Kimi Code server whose model is Moonshot's scripted
 // fake model (packages/testkit), plus a small control API that the
-// instrumented tests call from the emulator to script the model.
+// instrumented tests call from the emulator to script the model and to set up
+// server state.
 //
 // Run through e2e/bench.sh, which installs the pinned versions first.
 //
 // Each test scripts the replies to ONE prompt, matched by a unique marker in
 // the prompt's text, so tests do not depend on each other's order or leftovers.
+// A model request belongs to the latest prompt of its conversation: tool-result
+// follow-ups stay with it, the next prompt in the same session starts its own
+// script. A sub-agent's requests match on the prompt its Agent call gave it.
 //
 // Control API (JSON, http://127.0.0.1:$KIMI_E2E_CONTROL_PORT, which the
 // emulator reaches at 10.0.2.2):
 //   GET  /bench                 -> { serverUrl, token, workspace, serverVersion }
 //   POST /script                {match, steps: Step[]} -> {}
+//   POST /session               {title?, cwd?, prompts?: string[]} -> {id, cwd}
+//                               creates a session through the server's API and
+//                               runs each prompt to the end of its turn
+//                               (script the prompts first)
+//   POST /session/<id>/prompt   {text} -> {} sends a prompt without waiting, as
+//                               another client (the web UI) would
+//   POST /dir                   {name} -> {path} creates a directory (a workspace)
 //   GET  /hold/<name>/reached   waits until the model stops at that hold point
 //   POST /hold/<name>/release   lets the held reply continue
 //   GET  /requests?match=<text> -> [{ index, lane, state }] model requests of that prompt
@@ -19,6 +30,8 @@
 //   {"say": "text" | ["chunk", ...]}
 //   {"think": "text", "say": "text"}          thinking, then text
 //   {"bash": "command"}                       a Bash tool call
+//   {"call": "ToolName", "args": {...}}       any tool call
+//   {"reply": [Step, ...]}                    several parts in one reply (text + calls)
 //   {"hold": "name", "after": n, "step": Step} stop the reply after n units
 //   {"httpError": 503}
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -47,6 +60,8 @@ type Step = Record<string, unknown>;
 
 function toStep(step: Step): unknown {
   if ('hold' in step) return tk.held(String(step.hold), toStep(step.step as Step), Number(step.after ?? 0));
+  if ('reply' in step) return tk.reply(...(step.reply as Step[]).map(toStep));
+  if ('call' in step) return tk.call(String(step.call), (step.args ?? {}) as Record<string, unknown>);
   if ('bash' in step) return tk.bash(String(step.bash));
   if ('httpError' in step) return tk.httpError(Number(step.httpError));
   if ('think' in step) return tk.think(step.think as string, step.say === undefined ? undefined : tk.say(step.say as string));
@@ -55,6 +70,32 @@ function toStep(step: Step): unknown {
 }
 
 const model = await tk.startFakeModel({ checkPromptCache: false });
+
+/** The latest prompt of the request's conversation (the last non-empty user text). */
+function latestPrompt(request: { texts(role: string): readonly string[] }): string {
+  const prompts = request.texts('user').map((t) => tk.withoutReminders(t)).filter((t: string) => t !== '');
+  return prompts.at(-1) ?? '';
+}
+
+const scripts = new Map<string, any>();
+function script(marker: string, steps: Step[]): void {
+  let lane = scripts.get(marker);
+  if (!lane) {
+    lane = model.route(`prompt ${marker}`, (request: any) => latestPrompt(request).includes(marker));
+    scripts.set(marker, lane);
+  }
+  lane.script(...steps.map(toStep));
+}
+
+// Kimi's managed services (client configs, session titles, feedback): a 404
+// reads as "not configured", which is what a server without a Kimi account sees.
+const services = createServer((req, res) => {
+  req.resume();
+  res.writeHead(404, { 'content-type': 'application/json' });
+  res.end('{"error":"not available on the bench"}');
+});
+await new Promise<void>((resolve) => services.listen(0, '127.0.0.1', () => resolve()));
+const servicesUrl = `http://127.0.0.1:${(services.address() as { port: number }).port}`;
 
 const home = await mkdtemp(join(tmpdir(), 'kimi-e2e-'));
 const dataDir = join(home, '.kimi-code');
@@ -89,8 +130,7 @@ const server: ChildProcess = spawn(
       PATH: process.env.PATH,
       HOME: home,
       KIMI_CODE_HOME: dataDir,
-      // Kimi's managed services (client configs, titles) answer 404 here.
-      KIMI_CODE_BASE_URL: model.origin,
+      KIMI_CODE_BASE_URL: servicesUrl,
       KIMI_CODE_NO_AUTO_UPDATE: '1',
       KIMI_CODE_TRUST_WORKSPACE: '1',
     },
@@ -105,14 +145,15 @@ server.on('exit', (code) => {
 });
 
 const token = await waitForToken();
-const serverVersion = await serverVersionOf(token);
+const meta = await api('GET', '/api/v1/meta');
+const serverVersion = String(meta?.version ?? meta?.server_version ?? 'unknown');
 
 async function waitForToken(): Promise<string> {
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     try {
       const t = (await readFile(join(dataDir, 'server.token'), 'utf8')).trim();
-      const r = await fetch(`http://127.0.0.1:${serverPort}/api/v1/meta`, { headers: { authorization: `Bearer ${t}` } });
+      const r = await fetch(`http://127.0.0.1:${serverPort}/api/v1/meta`, { headers: { authorization: 'Bearer ' + t } });
       if (t && r.ok) return t;
     } catch {
       // not up yet
@@ -122,10 +163,32 @@ async function waitForToken(): Promise<string> {
   throw new Error(`kimi server did not come up\n${serverLog.slice(-2000)}`);
 }
 
-async function serverVersionOf(t: string): Promise<string> {
-  const r = await fetch(`http://127.0.0.1:${serverPort}/api/v1/meta`, { headers: { authorization: `Bearer ${t}` } });
-  const body = (await r.json()) as { data?: { version?: string; server_version?: string } };
-  return body.data?.version ?? body.data?.server_version ?? 'unknown';
+/** The server's REST API; returns the envelope's `data`, throws on an error code. */
+async function api(method: string, path: string, body?: unknown): Promise<any> {
+  const r = await fetch(`http://127.0.0.1:${serverPort}${path}`, {
+    method,
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json; charset=utf-8' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const envelope = (await r.json()) as { code?: number; data?: unknown };
+  if (!r.ok || (envelope.code ?? 0) !== 0) throw new Error(`${method} ${path} -> ${r.status} ${JSON.stringify(envelope)}`);
+  return envelope.data;
+}
+
+async function sendPrompt(id: string, text: string): Promise<void> {
+  await api('POST', `/api/v1/sessions/${id}/prompts`, { content: [{ type: 'text', text }], model: 'testkit' });
+}
+
+/** Sends a prompt and waits until its turn has ended. */
+async function runTurn(id: string, text: string): Promise<void> {
+  await sendPrompt(id, text);
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const answered = model.requests().some((r: any) => latestPrompt(r).includes(text) && r.state === 'finished');
+    if (answered && !(await api('GET', `/api/v1/sessions/${id}`)).busy) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`the turn of "${text}" did not end`);
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -143,12 +206,28 @@ const control = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://bench');
     const hold = url.pathname.match(/^\/hold\/([^/]+)\/(reached|release)$/);
+    const prompt = url.pathname.match(/^\/session\/([^/]+)\/prompt$/);
     if (req.method === 'GET' && url.pathname === '/bench') {
       send(res, 200, { serverUrl: `http://${deviceHost}:${serverPort}`, token, workspace, serverVersion });
     } else if (req.method === 'POST' && url.pathname === '/script') {
       const { match, steps } = await bodyOf(req);
-      model.scriptFor(String(match), ...(steps as Step[]).map(toStep));
+      script(String(match), steps as Step[]);
       send(res, 200, {});
+    } else if (req.method === 'POST' && url.pathname === '/session') {
+      const { title, cwd, prompts } = await bodyOf(req);
+      const root = cwd ?? workspace;
+      const session = await api('POST', '/api/v1/sessions', { metadata: { cwd: root }, ...(title ? { title } : {}) });
+      for (const text of (prompts ?? []) as string[]) await runTurn(session.id, text);
+      send(res, 200, { id: session.id, cwd: root });
+    } else if (prompt && req.method === 'POST') {
+      const { text } = await bodyOf(req);
+      await sendPrompt(decodeURIComponent(prompt[1]), String(text));
+      send(res, 200, {});
+    } else if (req.method === 'POST' && url.pathname === '/dir') {
+      const { name } = await bodyOf(req);
+      const path = join(home, String(name).replace(/[^A-Za-z0-9._-]/g, '_'));
+      await mkdir(path, { recursive: true });
+      send(res, 200, { path });
     } else if (hold && req.method === 'GET' && hold[2] === 'reached') {
       await model.hold(decodeURIComponent(hold[1])).reached({ timeoutMs: 20_000 });
       send(res, 200, {});
@@ -159,7 +238,7 @@ const control = createServer(async (req, res) => {
       const match = url.searchParams.get('match') ?? '';
       const requests = model
         .requests()
-        .filter((r: any) => String(r.firstUserText ?? '').includes(match))
+        .filter((r: any) => latestPrompt(r).includes(match))
         .map((r: any) => ({ index: r.index, lane: r.lane, state: r.state }));
       send(res, 200, requests);
     } else {
@@ -178,6 +257,7 @@ async function shutdown(code: number): Promise<void> {
   if (closing) return;
   closing = true;
   control.close();
+  services.close();
   server.removeAllListeners('exit');
   server.kill('SIGTERM');
   await model.close().catch(() => {});

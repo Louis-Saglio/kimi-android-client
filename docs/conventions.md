@@ -775,13 +775,24 @@
   `app/src/androidTest/.../e2e`: end-to-end scenarios that drive the real app on
   an emulator against a real Kimi Code server (the bench, `e2e/`), whose model is
   Moonshot's scripted fake model. See AGENTS.md for how to run it. Its rules:
-  - A scenario is a user story: it acts through the UI only (taps, typing) and
-    asserts on what the screen shows or on what the model received
-    (`Bench.requestStates`). It never reaches into ViewModels, repositories or
-    the server's API.
+  - A scenario is a user story: the steps it is about go through the UI only
+    (taps, typing), and it asserts on what the screen shows or on what the model
+    received (`Bench.requestStates`). It never reaches into ViewModels or
+    repositories.
+  - Its starting point is set up the short way: server state (sessions, their
+    history, other clients' prompts, workspaces) through the bench
+    (`Bench.createSession`, `Bench.sendPrompt`, `Bench.createDirectory`), and the
+    screen through the app's own links (`App.openSession`, `kimi-code://…`). Only
+    the scenario about a flow (creating a session from the list…) taps through it.
+  - The app behaves as for a user: what another client changed shows only where
+    the app would notice it (socket events, pull to refresh), so a scenario
+    refreshes like a user would rather than expecting a magic update.
   - Each scenario scripts the model for its own prompt, keyed by the test's
-    unique `marker` in the prompt text, and creates its own session. Scenarios
+    unique `marker` in the prompt text (the bench routes a model request by the
+    latest prompt of its conversation), and uses its own session. Scenarios
     never depend on one another's order or leftovers.
+  - A failed scenario dumps the screen's semantics tree to logcat (tag `E2E`,
+    in the run report's `logcat.txt`): read it before guessing.
   - Wait on what the screen shows (`waitForText`, `waitForDescription`) or on
     the bench (`Bench.awaitHold`), never on a fixed sleep. Stopping points in a
     reply are bench holds (`Model.hold`), not timing.

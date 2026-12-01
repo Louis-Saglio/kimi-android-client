@@ -1,5 +1,6 @@
 package fr.louissaglio.kimi.android
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,6 +26,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A kimi-code:// link that starts the activity opens its screen in place
+        // (KimiNavHost): with NEW_TASK alone, Navigation would restart the activity
+        // to rebuild the task.
+        if (savedInstanceState == null && intent?.data != null) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         enableEdgeToEdge()
         setContent {
             KimiTheme {

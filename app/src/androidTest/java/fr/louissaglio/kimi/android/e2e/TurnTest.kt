@@ -18,7 +18,7 @@ class TurnTest : E2eTest() {
     @Test
     fun theReplyStreamsIntoTheChat() {
         Bench.script(marker, say("Hello ", "from the fake model"))
-        startSession()
+        openNewSession()
 
         send("$marker say hello")
 
@@ -28,7 +28,7 @@ class TurnTest : E2eTest() {
     @Test
     fun aToolCallRunsOnceAllowed() {
         Bench.script(marker, bash("echo $marker-ran"), say("The command ran"))
-        startSession()
+        openNewSession()
 
         send("$marker run a command")
 
@@ -41,7 +41,7 @@ class TurnTest : E2eTest() {
     fun stopEndsTheRunningTurn() {
         val hold = "$marker-hold"
         Bench.script(marker, hold(hold, after = 1, step = say("Partial answer", " that never ends")))
-        startSession()
+        openNewSession()
 
         send("$marker start a long answer")
         Bench.awaitHold(hold)

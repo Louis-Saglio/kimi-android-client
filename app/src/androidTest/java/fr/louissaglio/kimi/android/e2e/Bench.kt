@@ -3,6 +3,7 @@ package fr.louissaglio.kimi.android.e2e
 import androidx.test.platform.app.InstrumentationRegistry
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -10,7 +11,7 @@ import org.json.JSONObject
  * Client of the end-to-end bench (`e2e/bench.mts`), which runs a real Kimi Code
  * server on the host whose model is a scripted fake. Tests script the model's
  * replies to their own prompt (matched by a unique marker in its text) before
- * driving the app.
+ * driving the app, and set up starting state (sessions, history) through it.
  *
  * The emulator reaches the host's loopback at 10.0.2.2; the instrumentation
  * argument `benchUrl` overrides the control address.
@@ -31,6 +32,26 @@ object Bench {
         call("POST", "/script", JSONObject().put("match", match).put("steps", JSONArray(steps.toList())))
     }
 
+    /**
+     * Creates a session in [cwd] (default: the bench workspace) and runs each of
+     * [prompts] to the end of its turn. Returns the session id.
+     */
+    fun createSession(title: String? = null, cwd: String? = null, prompts: List<String> = emptyList()): String {
+        val body = JSONObject().put("prompts", JSONArray(prompts))
+        title?.let { body.put("title", it) }
+        cwd?.let { body.put("cwd", it) }
+        return JSONObject(call("POST", "/session", body)).getString("id")
+    }
+
+    /** Sends a prompt to [sessionId] as another client would, without waiting for its turn. */
+    fun sendPrompt(sessionId: String, text: String) {
+        call("POST", "/session/$sessionId/prompt", JSONObject().put("text", text))
+    }
+
+    /** Creates a directory on the server host (a new workspace) and returns its path. */
+    fun createDirectory(name: String): String =
+        JSONObject(call("POST", "/dir", JSONObject().put("name", name))).getString("path")
+
     /** Blocks until the model has stopped at the hold point [name]. */
     fun awaitHold(name: String) {
         call("GET", "/hold/$name/reached")
@@ -42,7 +63,7 @@ object Bench {
 
     /** The states (`finished`, `aborted`, `held`…) of the model requests made for the prompt containing [match]. */
     fun requestStates(match: String): List<String> {
-        val array = JSONArray(call("GET", "/requests?match=$match"))
+        val array = JSONArray(call("GET", "/requests?match=" + URLEncoder.encode(match, "UTF-8")))
         return List(array.length()) { array.getJSONObject(it).getString("state") }
     }
 
@@ -50,7 +71,7 @@ object Bench {
         val connection = URL(controlUrl + path).openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.connectTimeout = 5_000
-        connection.readTimeout = 30_000
+        connection.readTimeout = 60_000
         if (body != null) {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
@@ -68,9 +89,20 @@ object Bench {
 object Model {
     fun say(vararg chunks: String): JSONObject = JSONObject().put("say", JSONArray(chunks.toList()))
 
+    fun think(thought: String, answer: String): JSONObject = JSONObject().put("think", thought).put("say", answer)
+
     fun bash(command: String): JSONObject = JSONObject().put("bash", command)
+
+    /** A call of any tool, e.g. `call("Write", "path" to "/x", "content" to "y")`. */
+    fun call(tool: String, vararg args: Pair<String, Any?>): JSONObject =
+        JSONObject().put("call", tool).put("args", JSONObject(args.toMap()))
+
+    /** Several parts (text, tool calls) in one model reply. */
+    fun reply(vararg parts: JSONObject): JSONObject = JSONObject().put("reply", JSONArray(parts.toList()))
 
     /** [step], stopped after its first [after] units until [Bench.releaseHold] (or a client abort). */
     fun hold(name: String, after: Int, step: JSONObject): JSONObject =
         JSONObject().put("hold", name).put("after", after).put("step", step)
+
+    fun httpError(status: Int): JSONObject = JSONObject().put("httpError", status)
 }

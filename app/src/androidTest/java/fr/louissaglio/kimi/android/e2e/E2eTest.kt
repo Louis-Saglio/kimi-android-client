@@ -3,10 +3,8 @@ package fr.louissaglio.kimi.android.e2e
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -15,25 +13,44 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
-import fr.louissaglio.kimi.android.MainActivity
+import androidx.compose.ui.test.printToLog
 import java.util.UUID
+import org.junit.Before
 import org.junit.Rule
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 
 /**
  * Base of the end-to-end scenarios: the real app against the bench's real Kimi
- * Code server. Helpers act like a user (taps, typing) and wait on what the
- * screen shows; nothing reaches into the app's internals.
+ * Code server. Scenarios act like a user (taps, typing) and wait on what the
+ * screen shows. Server state a scenario only needs as a starting point (a
+ * session, its history) is set up through the bench, then the app is moved
+ * there with its own links.
  */
 abstract class E2eTest {
 
-    @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0)
+    val compose = createEmptyComposeRule()
+
+    /** On failure, logs what the screen showed: logcat tag `E2E`, in the run's report. */
+    @get:Rule(order = 1)
+    val dumpScreenOnFailure = object : TestWatcher() {
+        override fun failed(e: Throwable, description: Description) {
+            runCatching { compose.onAllNodes(isRoot()).onFirst().printToLog("E2E", maxDepth = 60) }
+        }
+    }
 
     /** Unique per test: put it in every prompt so the bench routes this test's script to it. */
     protected val marker = "e2e-" + UUID.randomUUID().toString().take(8)
 
-    /** Points the app at the bench server through the Settings screen (once per test run). */
-    protected fun connectToBench() {
+    @Before
+    fun startOnTheSessionList() {
+        App.openSessionList()
+        connectToBench()
+    }
+
+    /** Points the app at the bench server through the Settings screen (once per run: it persists). */
+    private fun connectToBench() {
         if (connected) return
         openSettings()
         typeServer(Bench.info.serverUrl, Bench.info.token)
@@ -53,14 +70,15 @@ abstract class E2eTest {
         compose.onNodeWithTag("tokenField").performTextReplacement(token)
     }
 
-    /** Creates a session in the bench workspace from the session list and waits for its chat. */
-    protected fun startSession() {
-        connectToBench()
-        compose.onNodeWithContentDescription("New session").performClick()
-        compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog())).onFirst()
-            .performTextReplacement(Bench.info.workspace)
-        compose.onNodeWithText("Create").performClick()
+    /**
+     * Creates a session on the server (running [prompts] to the end of their turns —
+     * script them first) and opens its chat. Returns the session id.
+     */
+    protected fun openNewSession(title: String? = null, vararg prompts: String): String {
+        val id = Bench.createSession(title = title, prompts = prompts.toList())
+        App.openSession(id)
         waitForDescription("Message input")
+        return id
     }
 
     protected fun send(text: String) {
@@ -80,6 +98,12 @@ abstract class E2eTest {
         }
     }
 
+    protected fun waitUntilGone(text: String, timeoutMs: Long = TIMEOUT_MS) {
+        compose.waitUntil(timeoutMs) {
+            compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     protected fun isShown(text: String): Boolean =
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -88,9 +112,10 @@ abstract class E2eTest {
 
     /** The keyboard can cover buttons after typing; a click would land on it. */
     protected fun hideKeyboard() {
+        val activity = App.activity
         compose.runOnIdle {
-            val imm = compose.activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.hideSoftInputFromWindow(compose.activity.window.decorView.windowToken, 0)
+            val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
         }
     }
 
