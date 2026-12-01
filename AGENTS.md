@@ -30,6 +30,17 @@ Never commit anything machine- or user-specific:
   credentials or home paths: use placeholders such as `agent.example.com` and
   `100.64.0.1`.
 
+## Comments carry no history
+
+A comment says what the code cannot: a fact about the server the code depends
+on, an invariant, a pitfall, a deliberate choice that looks like a bug, what a
+null or empty value means. Write it in the present tense and say it once.
+
+Never put the story of a change in a comment: no ticket numbers, no "since
+server 2.5.0", no account of the earlier design or of the bug that led to the
+code. Tickets (`done/`) and `git log` hold that. When a ticket changes code,
+it rewrites the comments around it to describe the result.
+
 ## Tests: end-to-end only, against a real server
 
 There are no unit tests and no simulated server: do not add any. Every
