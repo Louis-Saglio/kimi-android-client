@@ -24,7 +24,12 @@
 //   POST /dir                   {name} -> {path} creates a directory (a workspace)
 //   GET  /hold/<name>/reached   waits until the model stops at that hold point
 //   POST /hold/<name>/release   lets the held reply continue
-//   GET  /requests?match=<text> -> [{ index, lane, state }] model requests of that prompt
+//   GET  /requests?match=<text> -> model requests of that prompt, oldest first:
+//                               [{ index, lane, state, model, tools, toolResult, userTexts, options }]
+//                               toolResult: the last tool result the model got;
+//                               userTexts: user texts since its last reply (steers);
+//                               options: the request body without messages/tools
+//                               (thinking, reasoning effort…)
 //
 // Step (one model reply per step):
 //   {"say": "text" | ["chunk", ...]}
@@ -67,6 +72,16 @@ function toStep(step: Step): unknown {
   if ('think' in step) return tk.think(step.think as string, step.say === undefined ? undefined : tk.say(step.say as string));
   if ('say' in step) return tk.say(step.say as string | string[]);
   throw new Error(`unknown step ${JSON.stringify(step)}`);
+}
+
+// The server moves to the next free port when its own is taken, which the tests
+// would never find: fail clearly instead (usually a bench left running).
+for (const port of [serverPort, controlPort]) {
+  await new Promise<void>((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', () => reject(new Error(`port ${port} is in use (another bench still running?)`)));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve()));
+  });
 }
 
 const model = await tk.startFakeModel({ checkPromptCache: false });
@@ -239,7 +254,20 @@ const control = createServer(async (req, res) => {
       const requests = model
         .requests()
         .filter((r: any) => latestPrompt(r).includes(match))
-        .map((r: any) => ({ index: r.index, lane: r.lane, state: r.state }));
+        .map((r: any) => {
+          const tool = r.view.messages.filter((m: any) => m.role === 'tool').at(-1);
+          const { messages: _m, tools: _t, ...options } = (r.body ?? {}) as Record<string, unknown>;
+          return {
+            index: r.index,
+            lane: r.lane,
+            state: r.state,
+            model: r.view.model ?? null,
+            tools: r.tools,
+            toolResult: tool?.text ?? null,
+            userTexts: r.userTextsSinceReply.map((t: string) => tk.withoutReminders(t)).filter((t: string) => t !== ''),
+            options,
+          };
+        });
       send(res, 200, requests);
     } else {
       send(res, 404, { error: `no route ${req.method} ${url.pathname}` });
@@ -260,6 +288,12 @@ async function shutdown(code: number): Promise<void> {
   services.close();
   server.removeAllListeners('exit');
   server.kill('SIGTERM');
+  // What the model received, for the run report (bench.log): one line per request.
+  for (const r of model.requests() as any[]) {
+    const tool = r.view.messages.filter((m: any) => m.role === 'tool').at(-1);
+    console.log(`request #${r.index} [${r.lane}] ${r.state} prompt=${JSON.stringify(latestPrompt(r).slice(0, 80))}` +
+      (tool ? ` toolResult=${JSON.stringify(String(tool.text).slice(0, 300))}` : ''));
+  }
   await model.close().catch(() => {});
   const problems = model.problems();
   if (problems.length) console.error(`fake model problems:\n${problems.join('\n')}`);

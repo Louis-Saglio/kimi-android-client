@@ -61,11 +61,36 @@ object Bench {
         call("POST", "/hold/$name/release", JSONObject())
     }
 
-    /** The states (`finished`, `aborted`, `held`…) of the model requests made for the prompt containing [match]. */
-    fun requestStates(match: String): List<String> {
+    /** One model request, as the fake model received it. */
+    data class Request(
+        val state: String,
+        val model: String?,
+        /** The last tool result in the conversation (what a tool call returned). */
+        val toolResult: String?,
+        /** User texts since the model's last reply: the prompt, or steers. */
+        val userTexts: List<String>,
+        /** The request body without messages and tools (thinking, effort…). */
+        val options: JSONObject,
+    )
+
+    /** The model requests made for the prompt containing [match], oldest first. */
+    fun requests(match: String): List<Request> {
         val array = JSONArray(call("GET", "/requests?match=" + URLEncoder.encode(match, "UTF-8")))
-        return List(array.length()) { array.getJSONObject(it).getString("state") }
+        return List(array.length()) { i ->
+            val o = array.getJSONObject(i)
+            val texts = o.getJSONArray("userTexts")
+            Request(
+                state = o.getString("state"),
+                model = o.optString("model").takeIf { !o.isNull("model") },
+                toolResult = o.optString("toolResult").takeIf { !o.isNull("toolResult") },
+                userTexts = List(texts.length()) { texts.getString(it) },
+                options = o.getJSONObject("options"),
+            )
+        }
     }
+
+    /** The states (`finished`, `aborted`, `held`…) of the model requests made for the prompt containing [match]. */
+    fun requestStates(match: String): List<String> = requests(match).map { it.state }
 
     private fun call(method: String, path: String, body: JSONObject? = null): String {
         val connection = URL(controlUrl + path).openConnection() as HttpURLConnection

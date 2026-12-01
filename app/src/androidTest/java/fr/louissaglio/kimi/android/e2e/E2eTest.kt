@@ -92,9 +92,9 @@ abstract class E2eTest {
         }
     }
 
-    protected fun waitForDescription(description: String, timeoutMs: Long = TIMEOUT_MS) {
+    protected fun waitForDescription(description: String, substring: Boolean = false, timeoutMs: Long = TIMEOUT_MS) {
         compose.waitUntil(timeoutMs) {
-            compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription(description, substring = substring).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

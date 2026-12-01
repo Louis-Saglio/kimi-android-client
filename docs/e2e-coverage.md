@@ -1,0 +1,130 @@
+# End-to-end coverage
+
+What the end-to-end suite (`app/src/androidTest/.../e2e`, see
+[conventions](conventions.md#tests)) proves the app does against a real Kimi Code
+server, feature by feature. A feature is covered when its scenarios pass against
+the server version pinned in `e2e/versions.env`. Ticket numbers point to `done/`.
+
+Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
+
+## Connection and settings
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The server token connects | 003, 018 | ✅ `ConnectionTest` |
+| A wrong token is reported as such | 003, 018 | ✅ `ConnectionTest` |
+| An unreachable server is reported as such | 003 | ⬜ |
+| The server's default model and effort can be changed in Settings | 109 | ⬜ |
+| The server's default permission mode can be changed in Settings | 142 | ⬜ |
+
+## Session list
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| A session created from the list opens its chat | 008, 028 | ✅ `SessionsTest` |
+| An existing session opens with its history | 004, 005 | ✅ `SessionsTest` |
+| Rows show title, workspace and relative date | 004, 113, 114 | ⬜ |
+| Long-pressing a row reveals its full name | 117 | ⬜ |
+| The list pages in older sessions | 010 | ⬜ |
+| Grouped by workspace, with per-group "show more" | 115, 116 | ⬜ |
+| A turn running in another client shows a spinner, then an unread dot | 087, 145 | ⬜ |
+| A session waiting for an approval shows the badge | 016 | ⬜ |
+| A stopped last turn shows the interrupted badge | 159 | ⬜ |
+| A session created, archived or deleted elsewhere updates the list | 105, 126, 129 | ⬜ |
+| Archive a session, find it in Archived, restore it | 131, 132 | ⬜ |
+| Delete a session | 151 | ⬜ |
+| Fork a session from the list | 128 | ⬜ |
+| Search messages across sessions | 146 | ⬜ |
+
+## Chat
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The reply streams into the chat | 005, 006 | ✅ `TurnTest` |
+| Stop ends the running turn | 009 | ✅ `TurnTest` |
+| The session title shows in the top bar | 026 | ⬜ |
+| Markdown renders (headings, lists, code) | 020, 021 | ⬜ |
+| Thinking shows apart from the answer | 005 | ⬜ |
+| Older history pages in when scrolling up | 043 | ⬜ |
+| Copy an assistant message and a user message | 024, 039 | ⬜ |
+| A prompt sent during a turn steers it | 014, 154 | ⬜ |
+| A stopped turn shows its interrupt reason | 155 | ⬜ |
+| A retried model call surfaces, then the turn completes | 058 | ⬜ |
+| The activity line follows the turn | 148 | ⬜ |
+| Search inside the session | 147 | ⬜ |
+| Fork the session from the chat | 127, 133 | ⬜ |
+| A turn from another client streams in live | 005, 060 | ⬜ |
+
+## Approvals and permission modes
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| A tool call runs once allowed | 007, 069, 171 | ✅ `TurnTest` |
+| A denied command does not run, and the model is told | 007 | ✅ `ApprovalTest` |
+| Parallel tool calls ask one after the other | 007, 171 | ✅ `ApprovalTest` |
+| "Never Ask" runs commands without asking | 141 | ✅ `ApprovalTest` |
+| The permission mode stays with the session | 141, 165 | ✅ `ApprovalTest` |
+| A plan review card shows the plan text | 173 | ⬜ |
+| A sub-agent's approval carries its badge | 139, 156 | ⬜ |
+
+## Questions
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The chosen option reaches the model | 015, 035, 172 | ✅ `QuestionTest` |
+| Several options can be chosen in a multi-select question | 090 | ✅ `QuestionTest` |
+| A free-text answer reaches the model | 015 | ✅ `QuestionTest` |
+| A dismissed question tells the model | 015 | ✅ `QuestionTest` |
+| The question card minimizes and comes back from its row | 088 | ✅ `QuestionTest` |
+| An answered question reads back as answered | 089 | ✅ `QuestionTest` |
+
+## Tool calls
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| A Bash row shows its description, then its output | 022, 023, 095, 121, 153 | ⬜ |
+| Bash output streams live | 025 | ⬜ |
+| Consecutive tool calls group into one card | 037 | ⬜ |
+| An Edit opens its diff | 119 | ⬜ |
+| A Read or Write opens the file content | 120 | ⬜ |
+| Glob and Grep show their results | 122, 123 | ⬜ |
+| Meta tools (plan mode, goal, skill) show lean rows | 124, 125 | ⬜ |
+| A turn's file changes list, with before/after | 149, 150 | ⬜ |
+
+## Model, effort, context
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The chosen model and effort reach the model request | 017, 031, 032, 038, 107, 108 | ⬜ |
+| The context ring shows the turn's usage | 041, 053, 161 | ⬜ |
+| Compact from the menu; the summary opens | 056, 057, 130, 181 | ⬜ |
+
+## Todo list, background jobs, sub-agents
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The todo widget follows the agent's list | 042, 178 | ⬜ |
+| A background command shows in the jobs pill and sheet | 092, 094, 162, 179 | ⬜ |
+| A job's screen streams its output and stops it | 096, 097, 180 | ⬜ |
+| A sub-agent spawn row opens its live page | 044, 045, 157, 182 | ⬜ |
+| A finished sub-agent can be resumed | 158 | ⬜ |
+| A foreground agent can be sent to the background | 138 | ⬜ |
+| A swarm shows its members and progress; a member can be stopped | 134–137, 140, 174 | ⬜ |
+
+## Deferred
+
+| Scenario | Tickets | Why |
+|---|---|---|
+| Attach files and see them in history | 033, 034, 059, 063, 160 | Needs the system file picker; to drive with UiAutomator. |
+| Images from `session_media` | 104, 184 | Needs a tool that returns media. |
+| Re-sync after backgrounding, stalled socket, session-lock takeover | 048, 152, 168, 169 | Need the bench to cut or restart the server. |
+| Cloud-gated model guidance | 166, 167, 170 | Needs a Kimi account's model metadata. |
+
+## Gaps found while covering
+
+Behaviour the web client has and the app lacks, noticed while writing scenarios.
+Each becomes a ticket.
+
+- Approvals offer only Allow and Deny: no "allow for this session", no feedback
+  with a rejection (the web client's `approve-for-session-skips-the-next-ask`,
+  `reject-with-feedback-tells-the-model`).
