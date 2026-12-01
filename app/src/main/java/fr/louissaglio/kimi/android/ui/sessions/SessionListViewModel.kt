@@ -560,20 +560,21 @@ class SessionListViewModel @Inject constructor(
 
     /**
      * Opens the create-session dialog. [cwd] pre-selects a workspace (the grouped
-     * view's per-group new-session button); null falls back to the default root.
+     * view's per-group new-session button); null leaves the field empty until the
+     * server's workspaces arrive, then pre-fills the first one.
      */
     fun onNewSessionClick(cwd: String? = null) {
         uiState.update {
             it.copy(
                 showCreateDialog = true,
-                newSessionCwd = cwd ?: DEFAULT_NEW_SESSION_CWD,
+                newSessionCwd = cwd.orEmpty(),
                 newSessionTitle = "",
                 newSessionCwdError = null,
                 workspaces = null,
             )
         }
         // Best-effort: on failure or an empty list the dialog keeps the plain text
-        // field with the default cwd; no error is surfaced.
+        // field; no error is surfaced.
         viewModelScope.launch {
             sessionsRepository.listWorkspaces(settingsRepository.current())
                 .onSuccess { workspaces ->
@@ -585,7 +586,7 @@ class SessionListViewModel @Inject constructor(
                             // Don't clobber a path the user already typed or a
                             // pre-selected group cwd.
                             newSessionCwd =
-                                if (it.newSessionCwd == DEFAULT_NEW_SESSION_CWD) {
+                                if (it.newSessionCwd.isEmpty()) {
                                     workspaces.first().root
                                 } else {
                                     it.newSessionCwd
@@ -934,7 +935,6 @@ class SessionListViewModel @Inject constructor(
     }
 
     companion object {
-        private const val DEFAULT_NEW_SESSION_CWD = "/home/ubuntu"
         private const val CACHE_WRITE_DEBOUNCE_MS = 500L
 
         /** The server's unknown-session envelope code (docs/server-api.md): on delete
