@@ -28,24 +28,37 @@ older pages over REST and never the latest one.
 
 ## Description
 
-- Opening a sub-agent page sends `subscribe` for that agent on the session's
-  connection (ticket 198's builder takes the agent ids); closing it sends
-  `unsubscribe` with `agent_ids:[<child>]`. The child's `turns` frame is the
-  page's content, for a running and for a finished sub-agent.
-- Route frames by `agent_id` into the sub-agent store and fold them with the
-  ticket-198 fold.
-- Page older turns with ticket 199's `ChatApi.turns` and the child's id.
-- Replace `applyRoster` with the structured links: the `Agent` row finds its
-  child in `agent_refs[].agent_id` and its task in `agent_refs[].task_id` (a
-  foreground call's own `task_id` is null), falling back to the `task` frame
-  whose `parent_tool_call_id` is the call. A call without `agent_refs` still
-  renders.
-- The swarm card and roster read the members' `task` frames from the main
-  feed (`parent_tool_call_id`, `swarm_index`) and the `AgentSwarm` item's
-  `agent_refs`.
-- Remove `TranscriptAgentDto`, the roster branch and the `transcript.reset`
-  child announcement.
-- Keep the page's UX (rows, task dock, spawn chips, Continue, To background).
+Follow `docs/conversation-store.md` (rules 2 and 5): the page is the chat's
+data flow with another agent id, and `SubagentStreamStore` is deleted, not
+ported.
+
+- The sub-agent page observes its agent in the ticket-198 state. Observing
+  subscribes the child on the session's connection, and the last observer
+  leaving sends `unsubscribe` with `agent_ids:[<child>]`. The child's `turns`
+  frame is the page's content, for a running and for a finished sub-agent. A
+  page restored alone opens the connection itself.
+- Its rows come from the ticket-198 row function; its todos, its own tasks
+  and its status from the child's state; older turns from ticket 199's "load
+  older" with the child's id.
+- What the store assembled is read where the server puts it. The `Agent` row
+  finds its child in `agent_refs[].agent_id` and its task in
+  `agent_refs[].task_id` (a foreground call's own `task_id` is null), falling
+  back to the `task` frame whose `parent_tool_call_id` is the call. A child's
+  status, description, model and background flag are the main agent's `task`
+  frame for it. A call without `agent_refs` still renders.
+- The swarm card and the swarm page read the members' `task` frames from the
+  main agent's state (`parent_tool_call_id`, `swarm_index`) and the
+  `AgentSwarm` item's `agent_refs`. A finished swarm's members still come
+  from its result.
+- The job page of a task owned by a sub-agent observes that agent's tasks.
+- The approval and question cards name the asking sub-agent from the same
+  `task` frames.
+- Delete `SubagentStreamStore`, `ChatTimeline`, `DeltaCoalescer`,
+  `HistoryPager`, `SeedGuard`, `TranscriptColdStart`, `ChatApi.transcript`
+  with its DTOs (`TranscriptData`, `TranscriptItemDto`, `TranscriptStepDto`,
+  `TranscriptFrameDto`, `TranscriptAgentDto`), the roster and the
+  `transcript.reset` child announcement.
+- Keep the pages' UX (rows, task dock, spawn chips, Continue, To background).
 
 ## Acceptance criteria
 
@@ -56,8 +69,9 @@ These `AgentWorkTest` scenarios pass against the pinned server:
 - [ ] `#aForegroundSubAgentCanBeSentToTheBackground`
 - [ ] `#aSubAgentsApprovalNamesTheAskingSubAgent`
 - [ ] `#aSwarmShowsItsMembersAndTheirProgress`
-- [ ] No source references `/transcript`, `TranscriptAgentDto`, `applyRoster`
-      or `transcript.reset`.
+- [ ] No source references `/transcript`, `TranscriptAgentDto`, `applyRoster`,
+      `transcript.reset`, `SubagentStreamStore`, `ChatTimeline`,
+      `DeltaCoalescer`, `HistoryPager`, `SeedGuard` or `TranscriptColdStart`.
 
 ## Out of scope
 

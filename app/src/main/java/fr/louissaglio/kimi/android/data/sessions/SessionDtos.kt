@@ -57,7 +57,7 @@ data class SessionMetadataDto(
     val cwd: String? = null,
 )
 
-// Package-level (not on SessionsRepository) so OkHttpSessionListSocket maps the
+// Package-level (not on SessionsRepository) so SessionListSocket maps the
 // event.session.created payload's session — the same wire shape — without a second
 // mapping (ticket 129).
 internal fun SessionDto.toDomain(): Session = Session(

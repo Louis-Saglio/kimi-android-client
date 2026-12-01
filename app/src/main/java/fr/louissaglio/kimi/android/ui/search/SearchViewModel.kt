@@ -38,22 +38,13 @@ import kotlinx.coroutines.launch
  * the entry points stay visible and this screen explains.
  */
 @HiltViewModel
-class SearchViewModel internal constructor(
+class SearchViewModel @Inject constructor(
     private val searchRepository: SearchRepository,
     private val settingsRepository: SettingsRepository,
-    private val routeArgs: Search,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    // Production entry point (Hilt): the destination's SavedStateHandle is decoded
-    // from the typed route — ChatViewModel's construction pattern. Unit tests call
-    // the primary constructor with the route object directly (toRoute's decode path
-    // needs a real android.os.Bundle).
-    @Inject
-    constructor(
-        searchRepository: SearchRepository,
-        settingsRepository: SettingsRepository,
-        savedStateHandle: SavedStateHandle,
-    ) : this(searchRepository, settingsRepository, savedStateHandle.toRoute<Search>())
+    private val routeArgs: Search = savedStateHandle.toRoute()
 
     /** The session the search is scoped to (ticket 147); null = the global search. */
     private val scopeSessionId: String? = routeArgs.sessionId

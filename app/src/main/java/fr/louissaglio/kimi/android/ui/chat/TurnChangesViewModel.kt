@@ -23,21 +23,13 @@ import kotlinx.coroutines.launch
  * nothing recorded (`recorded: false`, changes empty) renders the empty state.
  */
 @HiltViewModel
-class TurnChangesViewModel internal constructor(
+class TurnChangesViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val settingsRepository: SettingsRepository,
-    routeArgs: TurnChanges,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    // Production entry point (Hilt): the destination's SavedStateHandle is decoded
-    // from the typed route (ticket 083). Local unit tests call the primary
-    // constructor with the route object directly (the JobDetailViewModel pattern).
-    @Inject
-    constructor(
-        chatRepository: ChatRepository,
-        settingsRepository: SettingsRepository,
-        savedStateHandle: SavedStateHandle,
-    ) : this(chatRepository, settingsRepository, savedStateHandle.toRoute<TurnChanges>())
+    private val routeArgs: TurnChanges = savedStateHandle.toRoute()
 
     private val sessionId: String = routeArgs.sessionId
     val turnId: Int = routeArgs.turnId

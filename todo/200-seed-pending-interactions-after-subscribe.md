@@ -26,15 +26,18 @@ server's web client (2.8.1 bundle) does not call it: the frames after the
 
 ## Description
 
-- On the `response` with `code:0` to the connection's subscribe, clear the
-  session's approval and question queues. The pending frames that follow
-  rebuild them; the server sends them before any live frame, so clearing
-  there cannot drop a live interaction.
+- On every `response` with `code:0` to a subscribe, empty the session's
+  pending interactions (the state ticket 198 keeps,
+  `docs/conversation-store.md` rule 1). The pending frames that follow
+  rebuild it; the server sends them before any live frame, so emptying there
+  cannot drop a live interaction. The approval and question queues follow
+  that state, so a card that is not sent again closes.
 - Apply `interaction` frames as today (pending adds, ended removes) and
   dedupe by `interaction_id`: a `pending` frame arriving after the `ended`
   frame of the same id must not bring the card back.
-- Remove `ApprovalsReset`, `QuestionsReset` and the `resetApprovals` /
-  `resetQuestions` collectors.
+- Remove `ApprovalsReset`, `QuestionsReset` and their handlers if anything
+  still references them: their producer, the subscribe ack, goes with ticket
+  198.
 - Bench: a way to answer a session's pending approval as another client
   would.
 

@@ -467,7 +467,8 @@
 - Chat feature collaborators (the 065 `DeltaCoalescer` pattern, generalized by
   072): a cohesive chat feature gets an `internal` class in `ui/chat`
   (`DeltaCoalescer`, `SeedGuard`, `ChatAttachments`, `QuestionWizard`,
-  `HistoryPager`, `JobsStore`) owned by the ViewModel. Collaborators are logic
+  `ApprovalQueue`, `SessionPicks`, `SendFailureRecovery`, `HistoryPager`,
+  `JobsStore`) owned by the ViewModel. Collaborators are logic
   holders, NOT second state sources —
   the screen's `UiState`/`Effect` stay in the ViewModel; intents arrive as
   calls (one-line delegates keep the screen-facing API) and updates report back
@@ -546,12 +547,12 @@
   (`model_switch_confirm`, `effort_switch_confirm`; `SwitchConfirm.firstMatch`
   over `SessionAge` — `old` once a timeline user message exists, `new`
   otherwise). A match raises a Continue/Cancel dialog
-  (`PendingSwitch` in `UiState`); only Continue calls the unchanged
-  `onModelSelected`/`onEffortSelected` commit path, and Cancel writes nothing.
+  (`PendingSwitch` in `UiState`); only Continue commits
+  (`SessionPicks.selectModel`/`selectEffort`), and Cancel writes nothing.
   A null/disabled config, unknown alias, nonmatching rule, running turn or
   same-value pick commits immediately. The effort sheet additionally shows
   `effortDescriptions[effectiveEffort]` for `managed:kimi-code` models only.
-  The send failure path (`handleSendFailure`) keeps the draft and never
+  The send failure path (`SendFailureRecovery`) keeps the draft and never
   resubmits automatically: 40931 `SESSION_OCCUPIED` names the envelope
   `details.holder.clientDisplayName` (fallback: the server message) and offers
   takeover only on the SECOND consecutive 40931 (`onTakeOverSession` posts
@@ -769,7 +770,7 @@
   (`flush()`). With `StreamingMarkdownState` adopted (082), a published
   snapshot costs a tail-only re-parse, so the 100 ms window now bounds
   recomposition/layout churn rather than parse cost — the value stays
-  (no regression measured; phone-frame eyeball is Louis's). The
+  (no regression measured; the on-device look was checked by eye). The
   window is injectable (`streamCoalesceWindowMillis`).
 - Tests: there are no unit tests and no simulated server. The only suite is
   `app/src/androidTest/.../e2e`: end-to-end scenarios that drive the real app on

@@ -81,5 +81,8 @@ deleted).
   WebSocket API; keep it accurate when touching the data layer.
 - `docs/conventions.md` — code layout and architectural conventions
   (data layer, chat feature collaborators, streaming, sync).
+- `docs/conversation-store.md` — the design the chat's data flow moves to on
+  the conversation protocol (tickets 198, 199 and 202); read it before
+  touching the chat's sync, the sub-agent pages or those tickets.
 - `docs/crashlytics.md` — querying Crashlytics issues and stack traces from
   the command line, and closing verified-fixed issues.

@@ -14,18 +14,14 @@ import fr.louissaglio.kimi.android.data.chat.AGENT_TOOL_NAME
 import fr.louissaglio.kimi.android.data.chat.ChatMessage
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
 import fr.louissaglio.kimi.android.data.chat.ContextUsage
-import fr.louissaglio.kimi.android.data.chat.EffortSwitchConfig
 import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
 import fr.louissaglio.kimi.android.data.chat.MANAGED_KIMI_PROVIDER
 import fr.louissaglio.kimi.android.data.chat.MessagePage
-import fr.louissaglio.kimi.android.data.chat.PendingApprovalRequest
 import fr.louissaglio.kimi.android.data.chat.PendingQuestion
 import fr.louissaglio.kimi.android.data.chat.ResolvedQuestion
 import fr.louissaglio.kimi.android.data.chat.ServerModel
-import fr.louissaglio.kimi.android.data.chat.SessionAge
 import fr.louissaglio.kimi.android.data.chat.SessionEvent
 import fr.louissaglio.kimi.android.data.chat.SocketEvent
-import fr.louissaglio.kimi.android.data.chat.SwitchConfirm
 import fr.louissaglio.kimi.android.data.chat.Todo
 import fr.louissaglio.kimi.android.data.chat.TranscriptFrame
 import fr.louissaglio.kimi.android.data.chat.isSubagentScoped
@@ -43,7 +39,6 @@ import java.time.Instant
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,66 +49,25 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
-
-/** Cross-process occupancy errors (2.3.0, docs/server-api.md — tickets 168/169). */
-private const val SESSION_OCCUPIED_CODE = 40931
-private const val SESSION_STALE_CODE = 40932
 
 @HiltViewModel
-class ChatViewModel internal constructor(
+class ChatViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val sessionsRepository: SessionsRepository,
     private val settingsRepository: SettingsRepository,
     private val attachmentStore: AttachmentStore,
     private val subagentStore: SubagentStreamStore,
     private val coldStart: TranscriptColdStart,
-    private val routeArgs: Chat,
+    savedStateHandle: SavedStateHandle,
     private val unreadStore: UnreadSessionsStore,
-    // Default mirrors the DI value (AppModule) for direct construction in tests;
-    // pass 0 to publish every delta immediately (the pre-conflation behavior).
     @StreamCoalesceWindowMillis
-    private val streamCoalesceWindowMillis: Long = 100L,
-    // Default mirrors the DI value, like the window above.
+    private val streamCoalesceWindowMillis: Long,
     @DefaultDispatcher
-    private val decodeDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    // A fresh cache per directly constructed (test) ViewModel; Hilt shares the singleton.
-    private val imageBytesCache: ImageBytesCache = ImageBytesCache(),
+    private val decodeDispatcher: CoroutineDispatcher,
+    private val imageBytesCache: ImageBytesCache,
 ) : ViewModel() {
 
-    // Production entry point (Hilt): the destination's SavedStateHandle is decoded
-    // from the typed route (ticket 083). Local unit tests call the primary
-    // constructor with the route object directly instead — toRoute's decode path
-    // needs a real android.os.Bundle, and the JVM android.jar in local tests is a
-    // stub that silently decodes every argument to null.
-    @Inject
-    constructor(
-        chatRepository: ChatRepository,
-        sessionsRepository: SessionsRepository,
-        settingsRepository: SettingsRepository,
-        attachmentStore: AttachmentStore,
-        subagentStore: SubagentStreamStore,
-        coldStart: TranscriptColdStart,
-        savedStateHandle: SavedStateHandle,
-        unreadStore: UnreadSessionsStore,
-        @StreamCoalesceWindowMillis streamCoalesceWindowMillis: Long,
-        @DefaultDispatcher decodeDispatcher: CoroutineDispatcher,
-        imageBytesCache: ImageBytesCache,
-    ) : this(
-        chatRepository,
-        sessionsRepository,
-        settingsRepository,
-        attachmentStore,
-        subagentStore,
-        coldStart,
-        savedStateHandle.toRoute<Chat>(),
-        unreadStore,
-        streamCoalesceWindowMillis,
-        decodeDispatcher,
-        imageBytesCache,
-    )
+    private val routeArgs: Chat = savedStateHandle.toRoute()
 
     private val sessionId: String = routeArgs.sessionId
 
@@ -503,6 +457,40 @@ class ChatViewModel internal constructor(
         sendEffect = { effect -> _effects.send(effect) },
     )
 
+    /** The approval card's queue and its Allow/Deny decision. Same logic-holder
+     * contract as [questions]. */
+    private val approvals = ApprovalQueue(
+        scope = { viewModelScope },
+        chatRepository = chatRepository,
+        settingsRepository = settingsRepository,
+        sessionId = sessionId,
+        state = { uiState.value },
+        updateState = { transform -> uiState.update(transform) },
+        sendEffect = { effect -> _effects.send(effect) },
+    )
+
+    /** The model, effort, permission and swarm picks and the server's reports of
+     * them. Same logic-holder contract as [questions]. */
+    private val picks = SessionPicks(
+        scope = { viewModelScope },
+        chatRepository = chatRepository,
+        settingsRepository = settingsRepository,
+        sessionId = sessionId,
+        state = { uiState.value },
+        updateState = { transform -> uiState.update(transform) },
+    )
+
+    /** What a refused send does next: the occupancy lock's explanation and takeover,
+     * the stale session's reload (tickets 168/169). */
+    private val sendRecovery = SendFailureRecovery(
+        scope = { viewModelScope },
+        sessionsRepository = sessionsRepository,
+        settingsRepository = settingsRepository,
+        sessionId = sessionId,
+        resync = ::resyncFromTranscript,
+        sendEffect = { effect -> _effects.send(effect) },
+    )
+
     private val timeline = ChatTimeline()
 
     /** The `before_id` cursor of the next older page (ticket 043): the oldest loaded
@@ -592,14 +580,6 @@ class ChatViewModel internal constructor(
         }
     }
 
-    // The one approval-card mapping, for both carriers (the transcript's and the
-    // reset's pending requests, the live request frame).
-    private fun PendingApprovalRequest.toPendingApproval() =
-        PendingApproval(approvalId, toolName, summary, agentId, plan)
-
-    private fun SessionEvent.ApprovalRequested.toPendingApproval() =
-        PendingApproval(approvalId, toolName, summary, agentId, plan)
-
     /** The guard captures for a cold-start apply racing the live stream (the socket is
      * open on the resync paths): an event landing mid-fetch is newer than the
      * fetched state, so its tracked field skips the stale apply. */
@@ -611,7 +591,7 @@ class ChatViewModel internal constructor(
 
     private fun captureSeedGuards() = SeedCaptures(
         turn = turnSeedGuard.capture(),
-        approvals = approvalsSeedGuard.capture(),
+        approvals = approvals.captureEvents(),
         questions = questions.captureEvents(),
     )
 
@@ -650,19 +630,9 @@ class ChatViewModel internal constructor(
                 hasMoreHistory = bundle.messages.hasMore,
                 isWorking = if (!turnStale) bundle.busy else it.isWorking,
                 runningTool = runningTools.values.lastOrNull(),
-                // The transcript's pending interactions are the only REST read of the
-                // approvals: they REPLACE the queue (a decision missed with the stream
-                // heals here), unless a live approval event overtook the fetch.
-                pendingApprovals =
-                    if (!approvalsSeedGuard.isStale(guards.approvals)) {
-                        bundle.transcript.pendingApprovals
-                            .map { a -> a.toPendingApproval() }
-                            .distinctBy { a -> a.approvalId }
-                    } else {
-                        it.pendingApprovals
-                    },
             )
         }
+        approvals.applyColdStart(bundle.transcript.pendingApprovals, guards.approvals)
         questions.applyColdStart(bundle.transcript.pendingQuestions.distinctBy { it.questionId }, guards.questions)
         // The bound model/effort, the permission mode, the busy state and the context
         // ring are NOT part of the cold start: the subscribe's `agent`/`usage` frames
@@ -716,12 +686,17 @@ class ChatViewModel internal constructor(
 
     private fun rebuildFromTranscript() {
         if (rebuildJob?.isActive == true) return
-        val guards = captureSeedGuards()
         rebuildJob = viewModelScope.launch {
-            coldStart.resync(sessionId)
-                .onSuccess { bundle -> applyColdStart(bundle, guards) }
+            resyncFromTranscript()
                 .onFailure { error -> _effects.send(Effect.RefreshFailed(error.toUserMessage())) }
         }
+    }
+
+    /** One fresh transcript cold start applied over the timeline. The guards are
+     * captured before the fetch: an event landing while it runs is newer than it. */
+    private suspend fun resyncFromTranscript(): Result<Unit> {
+        val guards = captureSeedGuards()
+        return coldStart.resync(sessionId).map { bundle -> applyColdStart(bundle, guards) }
     }
 
     /** Re-drives the store's session link registry (ticket 091 — spawn task frame /
@@ -743,10 +718,6 @@ class ChatViewModel internal constructor(
     /** Bumped on every turn.started/turn.ended event, so a cold-start rebuild
      * ([applyColdStart]) can drop a response a newer turn event has overtaken. */
     private val turnSeedGuard = SeedGuard()
-
-    /** Bumped on every approval event (request, end, the ack's reset), so a cold-start
-     * apply racing the live stream drops its stale queue replace. */
-    private val approvalsSeedGuard = SeedGuard()
 
     /** Publishes the timeline's current rows — the coalescer's publish point
      * and [applySessionEvent]'s for timeline-bound events. */
@@ -838,9 +809,9 @@ class ChatViewModel internal constructor(
         // (ticket 145 backstop: a process-death restore lands here without a list tap).
         viewModelScope.launch { unreadStore.clear(settingsRepository.current().serverUrl, sessionId) }
         if (coldStartDone) verifyResume()
-        seedStoredPermissionPick()
+        picks.seedStoredPermission()
         refreshSessionInfo()
-        loadModels()
+        picks.loadModels()
     }
 
     /** Wired to ON_STOP: the gate closes the socket unless a sub-agent page of this
@@ -875,10 +846,6 @@ class ChatViewModel internal constructor(
 
     fun onAttachmentsPicked(uris: List<Uri>) = attachments.onPicked(uris)
 
-    /** Internal because unit tests have no android.net.Uri on the JVM — they drive this
-     * directly instead of going through [onAttachmentsPicked]. */
-    internal suspend fun onAttachmentRead(result: AttachmentStore.ReadResult) = attachments.onRead(result)
-
     fun onAttachmentRemoved(localId: String) = attachments.onRemoved(localId)
 
     suspend fun imageBytes(image: ChatMessage.Part.Image): ByteArray? = attachments.imageBytes(image)
@@ -894,7 +861,7 @@ class ChatViewModel internal constructor(
      * upload phase — a second tap cannot double-send). Staged attachments upload
      * sequentially first via [ChatAttachments.uploadAll]; a failed upload marks its
      * chip, posts no prompt, and surfaces [Effect.SendFailed]. On failure the text
-     * stays in the field and [Effect.SendFailed] drives a snackbar with Retry.
+     * stays in the field and [SendFailureRecovery] decides what the user is offered.
      */
     fun onSend() {
         val state = uiState.value
@@ -915,15 +882,8 @@ class ChatViewModel internal constructor(
             }
             result
                 .onSuccess { promptId ->
-                    // The server bound the session to the sent model/effort/permission
-                    // mode: its reports describe the pick from here on and may sync again.
-                    pendingModelPick = false
-                    pendingEffortPick = false
-                    pendingPermissionPick = false
-                    // Same for swarm mode — unless the chip was toggled again while
-                    // the POST was in flight: that newer pick is still unsent.
-                    if (uiState.value.swarmMode == swarmMode) pendingSwarmPick = false
-                    occupiedFailureStreak = 0
+                    picks.onPromptSent(swarmMode)
+                    sendRecovery.onSendSucceeded()
                     // The optimistic local echo (ticket 154): the bubble shows at once
                     // — for a prompt queued while the agent is busy, the context.spliced
                     // echo arrives only when the queued turn starts. The splice heals
@@ -950,128 +910,12 @@ class ChatViewModel internal constructor(
                 }
                 .onFailure { error ->
                     uiState.update { it.copy(isSending = false) }
-                    handleSendFailure(error)
+                    sendRecovery.onSendFailed(error)
                 }
         }
     }
 
-    /** Consecutive 40931 answers on the composer's send path (ticket 169): only the
-     * SECOND one offers the takeover, so the flag resets on a successful send, on any
-     * other failure, and after a takeover attempt. */
-    private var occupiedFailureStreak = 0
-
-    /**
-     * The send failure's recovery ladder (tickets 168/169). The composer draft and
-     * attachments are never touched here, and no path resubmits the prompt — the
-     * user's explicit Retry is always the resubmission.
-     *
-     * - 40931 `SESSION_OCCUPIED`: explain the conflict, naming the holder's
-     *   `clientDisplayName` when the envelope carries it (fallback: the server's own
-     *   message). Never reload, never take over automatically; the second consecutive
-     *   answer offers the takeover.
-     * - 40932 `SESSION_STALE`: reload the session, rebuild from a fresh transcript cold
-     *   start, then tell the user to retry. A failed step reports itself and keeps the draft.
-     * - Anything else keeps the existing [Effect.SendFailed] Retry snackbar.
-     */
-    private suspend fun handleSendFailure(error: Throwable) {
-        val api = error as? DataError.Api
-        when (api?.code) {
-            SESSION_OCCUPIED_CODE -> {
-                occupiedFailureStreak++
-                _effects.send(
-                    Effect.SessionOccupied(
-                        message = occupiedMessage(api),
-                        canTakeOver = occupiedFailureStreak >= 2,
-                    ),
-                )
-            }
-            SESSION_STALE_CODE -> {
-                occupiedFailureStreak = 0
-                recoverStaleSession()
-            }
-            else -> {
-                occupiedFailureStreak = 0
-                _effects.send(Effect.SendFailed(error.toUserMessage()))
-            }
-        }
-    }
-
-    /** "This session is in use by Kimi Code CLI." — the holder's display name from
-     * the 40931 `details.holder`, else the server's own sentence (ticket 169). */
-    private fun occupiedMessage(error: DataError.Api): String {
-        val holder = error.details
-            ?.get("holder")
-            ?.let { it as? JsonObject }
-            ?.get("clientDisplayName")
-            ?.jsonPrimitive
-            ?.contentOrNull
-            ?.takeIf { it.isNotBlank() }
-        return if (holder != null) {
-            "This session is in use by $holder. Close it there, then retry."
-        } else {
-            error.toUserMessage()
-        }
-    }
-
-    /** The 40932 recovery (ticket 168): one `:reload`, then one fresh cold-start apply.
-     * The prompt is NOT resubmitted; a failure at either step reports itself and the
-     * draft stays in the composer. */
-    private suspend fun recoverStaleSession() {
-        val settings = settingsRepository.current()
-        sessionsRepository.reloadSession(settings, sessionId)
-            .onFailure { error ->
-                _effects.send(
-                    Effect.SessionRecoveryFailed(
-                        "The session changed elsewhere and could not be reloaded: ${error.toUserMessage()}",
-                    ),
-                )
-            }
-            .onSuccess {
-                val guards = captureSeedGuards()
-                coldStart.resync(sessionId)
-                    .onSuccess { bundle ->
-                        applyColdStart(bundle, guards)
-                        _effects.send(
-                            Effect.SessionReloaded("The session was reloaded. Review the chat, then retry your message."),
-                        )
-                    }
-                    .onFailure { error ->
-                        _effects.send(
-                            Effect.SessionRecoveryFailed(
-                                "The session was reloaded, but the chat could not resync: ${error.toUserMessage()}",
-                            ),
-                        )
-                    }
-            }
-    }
-
-    /**
-     * Ticket 169's explicit takeover: one `sessions/{id}:takeover` POST, never a prompt
-     * POST. Success only clears the lock; the user decides when to retry. Failure is
-     * surfaced and the draft stays put.
-     */
-    fun onTakeOverSession() {
-        if (takeoverInFlight) return
-        takeoverInFlight = true
-        viewModelScope.launch {
-            try {
-                sessionsRepository.takeoverSession(settingsRepository.current(), sessionId)
-                    .onSuccess {
-                        occupiedFailureStreak = 0
-                        _effects.send(Effect.TakeoverSucceeded("The session lock was released. Send when ready."))
-                    }
-                    .onFailure { error ->
-                        _effects.send(
-                            Effect.SessionRecoveryFailed("Could not take over the session: ${error.toUserMessage()}"),
-                        )
-                    }
-            } finally {
-                takeoverInFlight = false
-            }
-        }
-    }
-
-    private var takeoverInFlight = false
+    fun onTakeOverSession() = sendRecovery.onTakeOver()
 
     /** POSTs `:abort` for the running turn. On success nothing is cleared locally: the
      * server's turn.ended frame (docs/server-api.md) drives isWorking=false and the
@@ -1154,21 +998,9 @@ class ChatViewModel internal constructor(
         }
     }
 
-    fun onAllow() = postDecision(approved = true)
+    fun onAllow() = approvals.decide(approved = true)
 
-    fun onDeny() = postDecision(approved = false)
-
-    /** Decides the head of the queue (arrival order). The card clears on the server's
-     * `ended` interaction frame — for our own decisions too (ticket 171) — so a failed
-     * POST leaves the card up and only reports the error. */
-    private fun postDecision(approved: Boolean) {
-        val approval = uiState.value.pendingApprovals.firstOrNull() ?: return
-        viewModelScope.launch {
-            chatRepository.postApprovalDecision(
-                settingsRepository.current(), sessionId, approval.approvalId, approved,
-            ).onFailure { error -> _effects.send(Effect.ApprovalFailed(error.toUserMessage())) }
-        }
-    }
+    fun onDeny() = approvals.decide(approved = false)
 
     // --- Question wizard (ticket 072): the logic lives in [QuestionWizard] — these are
     // the screen-facing intents, kept as one-line delegates. --------------------------
@@ -1349,41 +1181,10 @@ class ChatViewModel internal constructor(
             // reset the fold to the new baseline — rebuild the rows from REST rather
             // than render a partial replay.
             is SessionEvent.TranscriptStale -> rebuildFromTranscript()
-            is SessionEvent.ApprovalRequested -> {
-                approvalsSeedGuard.bump()
-                val approval = event.toPendingApproval()
-                uiState.update {
-                    // Deduped by interaction id, in place: the post-ack re-send of a
-                    // request the reset already queued must neither double it nor move
-                    // it behind newer ones.
-                    val queue = it.pendingApprovals
-                    it.copy(
-                        pendingApprovals = if (queue.any { a -> a.approvalId == event.approvalId }) {
-                            queue.map { a -> if (a.approvalId == event.approvalId) approval else a }
-                        } else {
-                            queue + approval
-                        },
-                    )
-                }
-            }
-            // An accepted subscribe (ticket 171): the queue becomes the reset snapshots'
-            // pending approvals before the server's re-sent pending frames land.
-            is SessionEvent.ApprovalsReset -> {
-                approvalsSeedGuard.bump()
-                uiState.update {
-                    it.copy(
-                        pendingApprovals = event.pending
-                            .map { a -> a.toPendingApproval() }
-                            .distinctBy { a -> a.approvalId },
-                    )
-                }
-            }
-            is SessionEvent.ApprovalResolved -> {
-                approvalsSeedGuard.bump()
-                uiState.update {
-                    it.copy(pendingApprovals = it.pendingApprovals.filterNot { a -> a.approvalId == event.approvalId })
-                }
-            }
+            // The approval queue: the collaborator owns it, seed guard included.
+            is SessionEvent.ApprovalRequested -> approvals.onRequested(event)
+            is SessionEvent.ApprovalsReset -> approvals.onReset(event)
+            is SessionEvent.ApprovalResolved -> approvals.onResolved(event)
             // Question queue, drafts and wizard step: the collaborator owns the whole
             // lifecycle, including the seed guard's bump (ticket 072).
             is SessionEvent.QuestionRequested -> questions.onRequested(event)
@@ -1432,18 +1233,18 @@ class ChatViewModel internal constructor(
             // The `agent` frame's binding (ticket 177, after 107): the first frame is the
             // seed, later ones follow bindings made from any client.
             is SessionEvent.SessionModelUpdated ->
-                syncServerSessionModel(event.model, event.thinkingEffort)
+                picks.onServerModel(event.model, event.thinkingEffort)
             // The `agent` frame's `permission_mode` (ticket 177, after 165): re-sent the
             // moment the mode changes, including a profile write from another client.
             // A stored pick stays displayed and the per-prompt stamp re-asserts it
-            // (ticket 141); the store read is the recreation-proof half of that guard.
+            // (ticket 141).
             is SessionEvent.SessionPermissionUpdated ->
-                syncServerSessionPermission(event.permission, chatRepository.getSessionPermission(sessionId))
+                picks.onServerPermission(event.permission)
             // The `agent` frame's `swarm_mode` (ticket 174): the first frame seeds the
             // chip, later ones follow the server — the change a sent prompt applied or
             // a profile write from another client.
             is SessionEvent.SessionSwarmModeUpdated ->
-                if (!pendingSwarmPick) uiState.update { it.copy(swarmMode = event.swarmMode) }
+                picks.onServerSwarmMode(event.swarmMode)
             // Compaction (ticket 056; transcript markers since ticket 181): no turn ops
             // fire for it — the `compaction` markers alone drive the divider and the
             // compacting state, the `undo` marker between them is a plain splice (kept
@@ -1498,236 +1299,25 @@ class ChatViewModel internal constructor(
      * message id in the timeline. */
     fun onHistoryTopReached() = historyPager.loadOlder()
 
-    /**
-     * A model/effort picked here is stored at once but only reaches the server with the
-     * next prompt: until that send succeeds, server-reported bindings (the ticket 107
-     * write-through) still describe the PREVIOUS prompt and must not clobber the pick.
-     */
-    private var pendingModelPick = false
-    private var pendingEffortPick = false
+    // --- Model, effort, permission and swarm picks: the logic lives in
+    // [SessionPicks] — these are the screen-facing intents, kept as one-line
+    // delegates. ----------------------------------------------------------------------
 
-    /** Same lifecycle as [pendingModelPick], for the permission mode (ticket 141). The
-     * seed sync additionally checks the store itself (see [syncServerSessionPermission])
-     * because the server always reports a mode — unlike the model binding, a fresh
-     * session's report would otherwise clobber an unsent pick after a recreation. */
-    private var pendingPermissionPick = false
+    fun onModelPicked(model: String) = picks.onModelPicked(model)
 
-    /** An unsent swarm-chip toggle (ticket 174): the server learns it only from the
-     * next prompt's `swarm_mode`, so until that send succeeds `agent` frames still
-     * report the previous mode and must not flip the chip back. In memory only — a
-     * recreated ViewModel re-seeds from the subscribe's `agent` frame, which mirrors
-     * the server. */
-    private var pendingSwarmPick = false
+    fun onModelSwitchConfirmed() = picks.onModelSwitchConfirmed()
 
-    /**
-     * Loads the model picker's data (ticket 031): the server's model list, its default,
-     * and this session's stored choice. Lazy — first chat-screen open, cached in the
-     * repository afterwards. A failed models fetch hides the chip and changes nothing
-     * else: sending keeps the 017 behavior and is never blocked by this feature.
-     */
-    private fun loadModels() {
-        viewModelScope.launch {
-            val settings = settingsRepository.current()
-            // The cloud switch policies (tickets 167/170) are fetched FIRST, so the
-            // model sheet never shows a picker whose gates are still unknown — once
-            // modelsAvailable flips, the rules and aliases are in place too. Failures
-            // and null configs all mean "no gate": selection stays immediate, exactly
-            // like a server without the feature.
-            chatRepository.getServerConfig(settings).onSuccess { config ->
-                uiState.update { it.copy(modelAliases = config.modelAliases) }
-            }
-            modelSwitchConfirm = chatRepository.getModelSwitchConfirm(settings).getOrNull()
-            effortSwitchConfig = chatRepository.getEffortSwitchConfig(settings).getOrNull().also { config ->
-                uiState.update { it.copy(effortDescriptions = config?.descriptions.orEmpty()) }
-            }
-            chatRepository.getModels(settings)
-                .onSuccess { models ->
-                    uiState.update {
-                        it.copy(
-                            availableModels = models,
-                            modelsAvailable = true,
-                            serverDefaultModel = chatRepository.getDefaultModel(settings),
-                            // A server sync may have landed while the models fetch was
-                            // in flight; its value is newer than this store read.
-                            sessionModel = it.sessionModel ?: chatRepository.getSessionModel(sessionId),
-                            sessionEffort = it.sessionEffort ?: chatRepository.getSessionEffort(sessionId),
-                        )
-                    }
-                }
-                .onFailure {
-                    uiState.update { it.copy(modelsAvailable = false) }
-                }
-        }
-    }
+    fun onModelSwitchDismissed() = picks.onModelSwitchDismissed()
 
-    /** The cloud switch policies fetched with the model data (tickets 167/170); null
-     * means no gate — an unregistered name, an absent/disabled config, or a fetch or
-     * decode failure. */
-    private var modelSwitchConfirm: SwitchConfirm? = null
-    private var effortSwitchConfig: EffortSwitchConfig? = null
+    fun onEffortPicked(effort: String) = picks.onEffortPicked(effort)
 
-    /**
-     * The picker's model intent: commits immediately unless the cloud's
-     * `model_switch_confirm` policy gates this switch (ticket 167) — a different
-     * model, an idle chat, known aliases on both sides, and a matching enabled rule.
-     * A gate only raises the confirmation dialog; [onModelSwitchConfirmed] is the
-     * commit, [onModelSwitchDismissed] leaves every preference untouched.
-     */
-    fun onModelPicked(model: String) {
-        val state = uiState.value
-        val currentId = state.sessionModel ?: state.serverDefaultModel
-        val rule = if (state.isWorking || model == currentId) {
-            null
-        } else {
-            modelSwitchConfirm?.firstMatch(
-                upstreamModelId(currentId),
-                upstreamModelId(model),
-                sessionAge(),
-            )
-        }
-        if (rule == null) {
-            onModelSelected(model)
-            return
-        }
-        uiState.update {
-            it.copy(
-                pendingModelSwitch = PendingSwitch(
-                    target = model,
-                    fromLabel = state.currentModelLabel ?: currentId ?: "Current model",
-                    toLabel = state.availableModels.firstOrNull { candidate -> candidate.model == model }
-                        ?.displayName?.takeIf { label -> label.isNotBlank() } ?: model,
-                    hint = rule.hint,
-                    warning = rule.warning,
-                ),
-            )
-        }
-    }
+    fun onEffortSwitchConfirmed() = picks.onEffortSwitchConfirmed()
 
-    /** Continue on the model-switch dialog: the commit goes through the existing,
-     * unchanged selection path. */
-    fun onModelSwitchConfirmed() {
-        val pending = uiState.value.pendingModelSwitch ?: return
-        uiState.update { it.copy(pendingModelSwitch = null) }
-        onModelSelected(pending.target)
-    }
+    fun onEffortSwitchDismissed() = picks.onEffortSwitchDismissed()
 
-    fun onModelSwitchDismissed() {
-        uiState.update { it.copy(pendingModelSwitch = null) }
-    }
+    fun onPermissionModeSelected(mode: PermissionMode) = picks.onPermissionModeSelected(mode)
 
-    /** The effort picker's intent (ticket 170): same gate shape as [onModelPicked],
-     * over `effort_switch_confirm`'s rules and effort values. */
-    fun onEffortPicked(effort: String) {
-        val state = uiState.value
-        val current = state.effectiveEffort
-        val rule = if (state.isWorking || effort == current) {
-            null
-        } else {
-            effortSwitchConfig?.confirm?.firstMatch(current, effort, sessionAge())
-        }
-        if (rule == null) {
-            onEffortSelected(effort)
-            return
-        }
-        uiState.update {
-            it.copy(
-                pendingEffortSwitch = PendingSwitch(
-                    target = effort,
-                    fromLabel = current ?: "Default",
-                    toLabel = effort,
-                    hint = rule.hint,
-                    warning = rule.warning,
-                ),
-            )
-        }
-    }
-
-    fun onEffortSwitchConfirmed() {
-        val pending = uiState.value.pendingEffortSwitch ?: return
-        uiState.update { it.copy(pendingEffortSwitch = null) }
-        onEffortSelected(pending.target)
-    }
-
-    fun onEffortSwitchDismissed() {
-        uiState.update { it.copy(pendingEffortSwitch = null) }
-    }
-
-    /** Upstream `old` once the conversation has at least one real user turn, `new`
-     * otherwise — the client-config rules' session typing (tickets 167/170). The
-     * gate only runs while idle, so an optimistic echo cannot be pending here. */
-    private fun sessionAge(): SessionAge =
-        if (uiState.value.items.orEmpty().any { it is ChatItem.UserMessage }) SessionAge.Old else SessionAge.New
-
-    /** The upstream id a picker alias resolves to (ticket 167); unknown aliases mean
-     * the switch cannot be matched and therefore stays immediate. */
-    private fun upstreamModelId(alias: String?): String? =
-        alias?.let { uiState.value.modelAliases[it] }
-
-    /** Persists the picked model for this session; subsequent prompts carry it. */
-    fun onModelSelected(model: String) {
-        pendingModelPick = true
-        uiState.update { it.copy(sessionModel = model) }
-        viewModelScope.launch { chatRepository.setSessionModel(sessionId, model) }
-    }
-
-    /** Persists the picked effort for this session; subsequent prompts carry it. */
-    fun onEffortSelected(effort: String) {
-        pendingEffortPick = true
-        uiState.update { it.copy(sessionEffort = effort) }
-        viewModelScope.launch { chatRepository.setSessionEffort(sessionId, effort) }
-    }
-
-    /** Persists the picked permission mode for this session (ticket 141); subsequent
-     * prompts carry the `permission_mode` stamp. */
-    fun onPermissionModeSelected(mode: PermissionMode) {
-        pendingPermissionPick = true
-        uiState.update { it.copy(sessionPermission = mode.wire) }
-        viewModelScope.launch { chatRepository.setSessionPermission(sessionId, mode.wire) }
-    }
-
-    /** Flips the composer's swarm chip (ticket 174). Nothing is written here: the
-     * next prompt carries the new value as `swarm_mode` (no profile call). */
-    fun onSwarmModeToggled() {
-        pendingSwarmPick = true
-        uiState.update { it.copy(swarmMode = !it.swarmMode) }
-    }
-
-    /**
-     * The server owns the session's model/effort binding (ticket 107): what the `agent`
-     * frame reports (ticket 177) is written through to the per-session store, so the
-     * chip and the send path (both store-fed) follow bindings made from any client.
-     * Null reports mean the server said nothing (fresh session) and never clobber; a
-     * local pick awaiting its first prompt wins over a report (see [pendingModelPick]).
-     */
-    private fun syncServerSessionModel(model: String?, effort: String?) {
-        if (model != null && !pendingModelPick) {
-            uiState.update { it.copy(sessionModel = model) }
-            viewModelScope.launch { chatRepository.setSessionModel(sessionId, model) }
-        }
-        if (effort != null && !pendingEffortPick) {
-            uiState.update { it.copy(sessionEffort = effort) }
-            viewModelScope.launch { chatRepository.setSessionEffort(sessionId, effort) }
-        }
-    }
-
-    /**
-     * The server's permission mode (ticket 141; the `agent` frame's `permission_mode`
-     * since 177): the report feeds the chip but is NEVER written through to the
-     * per-session store — unlike the model binding the
-     * server always reports a mode (a fresh session reads the server default), and a
-     * stored value stamps `permission_mode` on every prompt, so write-through would
-     * turn "follow the server" sessions into stamped ones and pin the first value ever
-     * seen. A local pick wins over the report: [pendingPermissionPick] covers the
-     * in-flight window, [storedPick] (read from the store per frame) the recreation
-     * case, where the in-memory flag was lost. The pick is sticky by design
-     * — per-prompt stamping re-asserts it on every send (the session-profile endpoint
-     * stays unused, see ticket 141).
-     */
-    private fun syncServerSessionPermission(permission: String?, storedPick: String?) {
-        if (permission != null && !pendingPermissionPick && storedPick == null) {
-            uiState.update { it.copy(sessionPermission = permission) }
-        }
-    }
+    fun onSwarmModeToggled() = picks.onSwarmModeToggled()
 
     /**
      * Loads the session's title/cwd for the top bar. A failure (or a missing session)
@@ -1739,19 +1329,6 @@ class ChatViewModel internal constructor(
                 .onSuccess { session ->
                     uiState.update { it.copy(sessionTitle = session.displayName, sessionCwd = session.cwd) }
                 }
-        }
-    }
-
-    /** Shows the stored permission pick (ticket 141) on every start: it displays even
-     * before the subscribe's `agent` frame lands, and that frame's report then leaves
-     * it in place (see [syncServerSessionPermission]) — pendingPermissionPick is
-     * per-instance, the store is the record that survives recreation. */
-    private fun seedStoredPermissionPick() {
-        viewModelScope.launch {
-            val storedPermissionPick = chatRepository.getSessionPermission(sessionId)
-            if (storedPermissionPick != null) {
-                uiState.update { it.copy(sessionPermission = storedPermissionPick) }
-            }
         }
     }
 

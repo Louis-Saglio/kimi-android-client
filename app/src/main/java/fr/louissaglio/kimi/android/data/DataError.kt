@@ -5,8 +5,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * Error boundary type for the data layer: repositories map platform exceptions
  * (IOException, SerializationException) and non-zero envelope codes to this type
- * so raw library exceptions never reach ViewModels. Data classes so tests assert
- * equality instead of `is` + cast.
+ * so raw library exceptions never reach ViewModels.
  */
 sealed class DataError(message: String, cause: Throwable? = null) : Exception(message, cause) {
     data object InvalidUrl : DataError("Invalid server URL")

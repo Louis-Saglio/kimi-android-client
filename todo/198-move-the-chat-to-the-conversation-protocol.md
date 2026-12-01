@@ -48,52 +48,80 @@ Probes on a 2.8.1 bench (2026-12-01) add three facts to the doc:
 
 ## Description
 
+Build the chat's data flow as `docs/conversation-store.md` describes it; this
+ticket is its first step. Do not translate the new frames into the old
+`SessionEvent` stream: the classes that reconcile a REST read with a live
+stream have no purpose on this protocol.
+
 Connection (`SessionSocket`):
 
 - Answer every `{"type":"ping"}` with `{"type":"pong"}`. Delete the nonce
   parsing, `pongFrame(nonce)`, the `server_hello` case (with its
   `SocketStallWatchdog.onServerHello` call) and the chat's
   `ServerHelloPayload`. The watchdog keeps its 10 s default.
-- Send one flat `subscribe` per connection with a fresh `request_id`. Build
-  `agent_ids` from a parameter, default `["main"]` (ticket 202 adds children).
-- Match the `response` by `request_id`: `0` subscribed, `40401` ends the flow
-  with `SocketEvent.Failed(DataError.SessionNotFound)`, any other code logs
-  and ends the attempt. Route task-control replies through the same place.
+- One connection per open session, owned by the data layer and shared by the
+  screens that observe the session: it opens with the first observer and
+  closes a few seconds after the last one leaves.
+- Send flat `subscribe` commands with a fresh `request_id`. `agent_ids` holds
+  the agents being observed; the main agent is always one of them. Observing
+  another agent adds it with a second `subscribe`, and it leaves with
+  `unsubscribe` (ticket 202 is the first user).
+- Match each `response` by `request_id`: `0` subscribed, `40401` ends the
+  flow with `DataError.SessionNotFound`, any other code logs and ends the
+  attempt. Route task-control replies through the same place.
 - Delete the `ack` case, `AckPayload`, the `subscribe_v2` builder, the grade
   map, `transcript_since` and the per-agent watermarks.
-- On a reconnect, subscribe again and replace the local turns with the fresh
-  `turns` frame.
 
-Conversation:
+State (`data/chat`):
 
-- Replace `TranscriptFold` with a fold that keeps turns and items per agent
-  and maps them to the existing `ChatItem` rows. Apply each frame as the doc's
-  client rule says (`docs/server-api.md` → Conversation → Live conversation
-  frames): `turns` replaces the agent's conversation, `turn.started`/
-  `turn.ended` replace the header and keep the items, `item.started`/
-  `item.ended` replace or append by `item_id`, `item.updated.set` merges
-  shallowly, `item.delta` appends to `text`, `input_text` or `output`,
-  `item.removed` and `turns.removed` remove.
-- The `turns` frame is the cold open: stop reading the latest page from
-  `GET .../transcript` and `GET .../messages`. Keep reading the prompt queue
-  (`GET .../prompts`) for queued bubbles.
-- Prompt lifecycle: `prompt.upsert` is gone and queue changes are not pushed.
-  A prompt is queued when its ACK says `status:"queued"` or when the cold
-  open's `GET .../prompts` lists it; its position comes from that list (read
-  it again when needed). The "Queued #N" mark clears when the prompt's
-  `user_message` item arrives (`prompt_ids` holds its id).
-- Drive the retry status line from `turn.updated.retry`.
-- Show a `notice` (`{level, title, detail?, code?}`) as a dismissible banner,
-  never as a timeline row. `turns.failed` shows the load-failure state and
-  keeps the subscription.
-- Map item types: `user_message` (attachments and skills included; keep
+- Keep each observed agent's conversation as state and apply the frames to it
+  with one pure function, by the client rules of `docs/server-api.md` →
+  Conversation → Live conversation frames and the details listed in the
+  design note (rule 1). The types are domain types; the DTOs stop at the
+  socket.
+- The `turns` frame is the cold open and the reconnect: nothing reads the
+  latest page over REST. Keep reading the prompt queue (`GET .../prompts`)
+  for queued bubbles.
+- Keep the latest `agent`, `usage` (`context` from ticket 210 on), `todo` and
+  task state per agent, and the session's pending interactions, as state that
+  a screen opened later still receives. `notice` and `turns.failed` are
+  events.
+- Frames of another agent go to that agent's state. Nothing subscribes one
+  before ticket 202.
+
+Rows (`ui/chat`):
+
+- One pure function computes the `ChatItem` rows from a conversation (design
+  note, rule 3). Map `user_message` (attachments and skills included; keep
   hiding `<system-reminder>` envelopes), `assistant_message`, `reasoning`
-  (skip empty text), `tool_call` (stage, input, output, display, media,
+  (skip empty text) and `tool_call` (stage, input, output, display, media,
   error). A `notification` item stays hidden, like the `<notification>`
   message it replaces. `system` items are ticket 201.
-- Reuse the row enrichment (`ToolPreview`, `ToolDetailFields`, `ToolMedia`,
-  `EditDiffs`, the todo display) instead of deriving it again.
-- Frames of another `agent_id` go to the sub-agent store (ticket 202).
+- Reuse the row enrichment (`ToolPreview`, `ToolPayload`, `ToolDetailFields`,
+  `ToolMedia`, `EditDiffs`, the todo display) and do not enrich an unchanged
+  item again.
+- Compute the rows off the main thread, at most once per 100 ms while frames
+  arrive.
+
+`ChatViewModel`:
+
+- The working state, the retry line (`turn.updated.retry`), the running tool
+  and the footer of a turn that stopped early are read from the conversation,
+  not tracked from events.
+- A sent prompt shows as an echo until an item carries its id in
+  `prompt_ids`. A prompt is queued when its ACK says `status:"queued"` or
+  when `GET .../prompts` lists it at the cold open; its position comes from
+  that list (read it again when needed) and the "Queued #N" mark clears the
+  same way. `prompt.upsert` is gone and queue changes are not pushed.
+- The collaborators (`SessionPicks`, `ApprovalQueue`, `QuestionWizard`,
+  `JobsStore`) are fed from the state instead of from events.
+- Show a `notice` (`{level, title, detail?, code?}`) as a dismissible banner,
+  never as a row. `turns.failed` shows the load-failure state and keeps the
+  subscription.
+- Delete `TranscriptFold` and `TranscriptOpsDtos`. `ChatViewModel` stops
+  using `TranscriptColdStart`, `SeedGuard`, `DeltaCoalescer`, `HistoryPager`
+  and `ChatTimeline`; they stay in the tree for the sub-agent page until
+  ticket 202 and receive nothing meanwhile.
 
 ## Acceptance criteria
 
@@ -125,9 +153,14 @@ These scenarios pass against the pinned server (they fail on 2.8.1 today):
       scripts enough `httpError` steps to exhaust the retries, or a
       non-retryable status) shows the server's notice as a banner, and the
       banner can be dismissed.
+- [ ] New `ChatTest` scenario: the app leaves the chat's screen for the
+      device's home screen during a turn and comes back after the turn ended:
+      the chat shows the reply, once.
 - [ ] No source references `subscribe_v2`, `server_hello`, `AckPayload`,
       `transcript_since`, `transcript.ops`, `transcript.reset`,
       `TranscriptFold` or `TranscriptOpsDtos`.
+- [ ] `ChatViewModel.kt` references none of `TranscriptColdStart`,
+      `SeedGuard`, `DeltaCoalescer`, `HistoryPager` and `ChatTimeline`.
 
 ## Out of scope
 
@@ -141,6 +174,8 @@ These scenarios pass against the pinned server (they fail on 2.8.1 today):
 
 ## Notes
 
+- `docs/conversation-store.md` is the design; where it and this ticket
+  disagree, fix the one that is wrong before coding.
 - `docs/server-api.md` → WebSocket (Heartbeat, Commands and responses,
   Subscribing to a session, Reconnecting) and Conversation.
 - `item_id` is stable; for a `tool_call` it is the tool-call id.

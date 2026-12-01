@@ -187,7 +187,7 @@ private fun SettingsContent(
     }
 }
 
-/** The server-wide model settings (ticket 109, revised after Louis's pass): a single
+/** The server-wide model settings (ticket 109, revised after review): a single
  * "Default model" row opening the chat's model-picker sheet — the check IS the server
  * default here, so no "Default" badge —, the "Default permission" row (ticket 142)
  * opening the chat's permission sheet the same way, then the read-only providers under

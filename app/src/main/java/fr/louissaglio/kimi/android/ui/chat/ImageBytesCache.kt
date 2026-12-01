@@ -15,9 +15,7 @@ import javax.inject.Singleton
  * Synchronized because callers on any dispatcher may share the singleton.
  */
 @Singleton
-class ImageBytesCache internal constructor(private val maxBytes: Long) {
-
-    @Inject constructor() : this(DEFAULT_MAX_BYTES)
+class ImageBytesCache @Inject constructor() {
 
     /** [sessionId] scopes a `session_media` id (ids are session-scoped server-side);
      * null for a plain `/files` id. [serverUrl] keeps a server switch from serving
@@ -32,18 +30,18 @@ class ImageBytesCache internal constructor(private val maxBytes: Long) {
 
     @Synchronized
     fun put(key: Key, bytes: ByteArray) {
-        if (bytes.size > maxBytes) return
+        if (bytes.size > MAX_BYTES) return
         entries.put(key, bytes)?.let { totalBytes -= it.size }
         totalBytes += bytes.size
         val eldest = entries.entries.iterator()
-        while (totalBytes > maxBytes && eldest.hasNext()) {
+        while (totalBytes > MAX_BYTES && eldest.hasNext()) {
             totalBytes -= eldest.next().value.size
             eldest.remove()
         }
     }
 
-    internal companion object {
+    private companion object {
         /** Roughly a dozen phone screenshots — enough for a screenshot-heavy turn. */
-        const val DEFAULT_MAX_BYTES = 16L * 1024 * 1024
+        const val MAX_BYTES = 16L * 1024 * 1024
     }
 }

@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -308,8 +307,7 @@ private fun SwarmModeChip(selected: Boolean, onToggle: () -> Unit, modifier: Mod
         checked = selected,
         onCheckedChange = { onToggle() },
         modifier = modifier
-            .semantics { contentDescription = "Swarm mode" }
-            .testTag(SWARM_MODE_CHIP_TAG),
+            .semantics { contentDescription = "Swarm mode" },
         colors = IconButtonDefaults.iconToggleButtonColors(
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -323,8 +321,6 @@ private fun SwarmModeChip(selected: Boolean, onToggle: () -> Unit, modifier: Mod
         )
     }
 }
-
-internal const val SWARM_MODE_CHIP_TAG = "swarmModeChip"
 
 /** One staged attachment above the input (ticket 033): a bounded thumbnail for images,
  * a generic sheet glyph otherwise, then name + size. A spinner marks the in-flight

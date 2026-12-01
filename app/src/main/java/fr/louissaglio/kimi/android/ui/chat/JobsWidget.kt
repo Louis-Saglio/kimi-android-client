@@ -40,7 +40,7 @@ import kotlinx.coroutines.delay
  * The collapsed jobs widget (ticket 092), pinned by [TodoJobsDock] next to Todos
  * (above the chat composer, and at the sub-agent page's bottom bar):
  * the finished/total background-task count (`Jobs · 2/4` — finished = completed,
- * cancelled, or failed; the Todos done/total polarity, Louis's call after on-device
+ * cancelled, or failed; the Todos done/total polarity, chosen after on-device
  * testing of the running/total variant), sticky since ticket 094 — the caller keeps
  * it visible whenever the session has any background task, running or terminal (the
  * sheet is the session's job history and this pill is its only entry point;
@@ -155,7 +155,7 @@ internal fun subagentIdForTask(items: List<ChatItem>?, taskId: String): String? 
 
 /** One sheet row: description over a "badge · status · elapsed" secondary line,
  * and a trailing Stop for running rows when [onCancel] is non-null. No status glyph —
- * the plain-English status on the secondary line carries it (Louis's call, ticket
+ * the plain-English status on the secondary line carries it (a product choice, ticket
  * 094). Sub-agent rows are tappable (the page navigation — the whole [Job] is
  * reported so the caller can resolve a healed row's missing agentId); bash rows
  * are tappable when [onOpenJob] is non-null (ticket 096's job screen). */

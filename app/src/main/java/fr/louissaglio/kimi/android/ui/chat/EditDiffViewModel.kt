@@ -21,20 +21,12 @@ import javax.inject.Inject
  * re-stages the payload.
  */
 @HiltViewModel
-class EditDiffViewModel internal constructor(
+class EditDiffViewModel @Inject constructor(
     toolContentStore: ToolContentStore,
-    routeArgs: EditDiff,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    // Production entry point (Hilt): the destination's SavedStateHandle is decoded
-    // from the typed route (ticket 083). Local unit and instrumentation tests call
-    // the primary constructor with the route object directly — toRoute's decode path
-    // needs a real android.os.Bundle (the JobDetailViewModel pattern).
-    @Inject
-    constructor(
-        toolContentStore: ToolContentStore,
-        savedStateHandle: SavedStateHandle,
-    ) : this(toolContentStore, savedStateHandle.toRoute<EditDiff>())
+    private val routeArgs: EditDiff = savedStateHandle.toRoute()
 
     val toolCallId: String = routeArgs.toolCallId
 

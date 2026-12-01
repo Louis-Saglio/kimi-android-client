@@ -23,7 +23,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
 
 /**
  * The session-scoped owner of the chat's cold start (ticket 176 — the server 2.5.0
@@ -157,14 +156,6 @@ class TranscriptColdStart @Inject constructor(
         }
         if (result.isFailure && coldStarts[sessionId] === fetch) coldStarts.remove(sessionId)
         return result
-    }
-
-    /** Joins every fetch still running on this singleton's scope, for tests — forgotten
-     * (cancelled) ones included: a ViewModel's cancellation never stops a fetch, so
-     * joining in tearDown keeps a late response from resuming on Main after resetMain
-     * (the ticket-049 leak class, like [SubagentStreamStore.keepAliveJob]). */
-    internal suspend fun awaitInFlight() {
-        scope.coroutineContext.job.children.toList().forEach { it.join() }
     }
 
     /** The three reads in parallel, then the session-scope apply shared by both

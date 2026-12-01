@@ -33,7 +33,7 @@ import fr.louissaglio.kimi.android.ui.common.LoadingState
 
 /** Stateful entry point of the turn file before/after viewer (ticket 150): collects
  * the ViewModel and hands the state to the stateless [TurnFileContentScreen] — the
- * TurnChanges route/screen split, so tests drive the body without Hilt. */
+ * TurnChanges route/screen split. */
 @Composable
 fun TurnFileContentRoute(
     onNavigateBack: () -> Unit,

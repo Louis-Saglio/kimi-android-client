@@ -165,8 +165,8 @@ fun SubagentScreen(
     }
 }
 
-/** The page body, split from the ViewModel for semantics tests (the SwarmContent
- * pattern): a plain [SubagentViewModel.UiState] plus intent callbacks. */
+/** The stateless page body (the SwarmContent pattern): a plain
+ * [SubagentViewModel.UiState] plus intent callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SubagentContent(

@@ -80,7 +80,7 @@ internal fun ModelPickerSheet(
     var upgradeGuide by remember { mutableStateOf<ServerModel?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
-            // Display names collide across providers (two "K3-256k" rows on Louis's
+            // Display names collide across providers (two "K3-256k" rows on one
             // server, 108) — colliding names get the model id in the subtitle.
             val collidingNames = availableModels.groupingBy { it.displayName }.eachCount()
             // groupBy keeps encounter order: providers and their models stay server-ordered.
