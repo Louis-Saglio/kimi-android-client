@@ -54,8 +54,12 @@ load ≤ 8 and 10 GB free RAM, so it may sit idle while its host is busy.
 Reports (JUnit XML, logcat, Gradle and emulator logs) live in `REPORT_DIR` on
 the runner host; pull one with
 `ssh "$KIMI_E2E_HOST" 'tar -C <REPORT_DIR> -cz .' | tar xz`.
-Live-server tests need `--env-file <file>` (mode 600) with `LIVE_SERVER_URL`
-and `LIVE_SERVER_TOKEN`; without it they are skipped.
+The instrumented suite never talks to a real server: it renders screens from
+fixed state or against a loopback `MockWebServer`. The only live-server check
+is the JVM unit test `LiveModelSyncTest`, which reads the model catalog and
+config of the server named by `KIMI_LIVE_SERVER_URL` / `KIMI_LIVE_SERVER_TOKEN`
+in the environment of `./gradlew testDebugUnitTest`; without them it is
+skipped.
 
 ## Web client source reference
 
