@@ -142,4 +142,8 @@ object Model {
         JSONObject().put("hold", name).put("after", after).put("step", step)
 
     fun httpError(status: Int): JSONObject = JSONObject().put("httpError", status)
+
+    /** [step], reporting [input] prompt tokens and [output] completion tokens. */
+    fun withUsage(input: Int, output: Int, step: JSONObject): JSONObject =
+        JSONObject().put("usage", JSONObject().put("input", input).put("output", output)).put("step", step)
 }

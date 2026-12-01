@@ -43,6 +43,7 @@
 //   {"reply": [Step, ...]}                    several parts in one reply (text + calls)
 //   {"hold": "name", "after": n, "step": Step} stop the reply after n units
 //   {"httpError": 503}
+//   {"usage": {input, output, cacheRead?}, "step": Step} reports that token usage
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -68,6 +69,7 @@ function need(name: string): string {
 type Step = Record<string, unknown>;
 
 function toStep(step: Step): unknown {
+  if ('usage' in step) return tk.withUsage(step.usage as Record<string, number>, toStep(step.step as Step));
   if ('hold' in step) return tk.held(String(step.hold), toStep(step.step as Step), Number(step.after ?? 0));
   if ('reply' in step) return tk.reply(...(step.reply as Step[]).map(toStep));
   if ('call' in step) return tk.call(String(step.call), (step.args ?? {}) as Record<string, unknown>);
@@ -149,6 +151,16 @@ await writeFile(
     'provider = "testkit"',
     'model = "testkit-model"',
     'max_context_size = 262144',
+    '',
+    // A second model, with thinking efforts, for the model and effort pickers.
+    '[models.testkit-think]',
+    'provider = "testkit"',
+    'model = "testkit-think-model"',
+    'display_name = "Testkit Thinking"',
+    'max_context_size = 131072',
+    'capabilities = ["thinking"]',
+    'support_efforts = ["low", "high"]',
+    'default_effort = "low"',
     '',
   ].join('\n'),
 );

@@ -95,9 +95,9 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 
 | Scenario | Tickets | Status |
 |---|---|---|
-| The chosen model and effort reach the model request | 017, 031, 032, 038, 107, 108 | ⬜ |
-| The context ring shows the turn's usage | 041, 053, 161 | ⬜ |
-| Compact from the menu; the summary opens | 056, 057, 130, 181 | ⬜ |
+| The chosen model and effort reach the model request | 017, 031, 032, 038, 107, 108 | ✅ `ModelTest` |
+| The context ring shows the turn's usage | 041, 053, 161 | ✅ `ModelTest` |
+| Compact from the menu; the summary opens | 056, 130, 181 | ✅ `ModelTest` |
 
 ## Todo list, background jobs, sub-agents
 
