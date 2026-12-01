@@ -7,9 +7,12 @@
 //
 // Each test scripts the replies to ONE prompt, matched by a unique marker in
 // the prompt's text, so tests do not depend on each other's order or leftovers.
-// A model request belongs to the latest prompt of its conversation: tool-result
-// follow-ups stay with it, the next prompt in the same session starts its own
-// script. A sub-agent's requests match on the prompt its Agent call gave it.
+// A model request belongs to the latest scripted prompt of its conversation: the
+// last user text holding a scripted marker (the longest one when several match).
+// Tool-result follow-ups and server notifications (a background task ending)
+// stay with that prompt; the next scripted prompt in the session starts its own
+// script; a sub-agent's requests go to the marker in the prompt its Agent call
+// gave it (script it as "<marker>-sub", say).
 //
 // Control API (JSON, http://127.0.0.1:$KIMI_E2E_CONTROL_PORT, which the
 // emulator reaches at 10.0.2.2):
@@ -87,17 +90,31 @@ for (const port of [serverPort, controlPort]) {
 
 const model = await tk.startFakeModel({ checkPromptCache: false });
 
+/** The user texts of the request's conversation, reminders stripped, oldest first. */
+function userTexts(request: { texts(role: string): readonly string[] }): string[] {
+  return request.texts('user').map((t) => tk.withoutReminders(t)).filter((t: string) => t !== '');
+}
+
 /** The latest prompt of the request's conversation (the last non-empty user text). */
 function latestPrompt(request: { texts(role: string): readonly string[] }): string {
-  const prompts = request.texts('user').map((t) => tk.withoutReminders(t)).filter((t: string) => t !== '');
-  return prompts.at(-1) ?? '';
+  return userTexts(request).at(-1) ?? '';
 }
 
 const scripts = new Map<string, any>();
+
+/** The marker the request belongs to: see the routing rule at the top. */
+function markerOf(request: { texts(role: string): readonly string[] }): string | undefined {
+  for (const text of userTexts(request).reverse()) {
+    const matching = [...scripts.keys()].filter((marker) => text.includes(marker));
+    if (matching.length > 0) return matching.reduce((a, b) => (b.length > a.length ? b : a));
+  }
+  return undefined;
+}
+
 function script(marker: string, steps: Step[]): void {
   let lane = scripts.get(marker);
   if (!lane) {
-    lane = model.route(`prompt ${marker}`, (request: any) => latestPrompt(request).includes(marker));
+    lane = model.route(`prompt ${marker}`, (request: any) => markerOf(request) === marker);
     scripts.set(marker, lane);
   }
   lane.script(...steps.map(toStep));
@@ -261,7 +278,7 @@ const control = createServer(async (req, res) => {
       const match = url.searchParams.get('match') ?? '';
       const requests = model
         .requests()
-        .filter((r: any) => latestPrompt(r).includes(match))
+        .filter((r: any) => (scripts.has(match) ? markerOf(r) === match : latestPrompt(r).includes(match)))
         .map((r: any) => {
           const tool = r.view.messages.filter((m: any) => m.role === 'tool').at(-1);
           const { messages: _m, tools: _t, ...options } = (r.body ?? {}) as Record<string, unknown>;

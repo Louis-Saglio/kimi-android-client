@@ -103,10 +103,10 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 
 | Scenario | Tickets | Status |
 |---|---|---|
-| The todo widget follows the agent's list | 042, 178 | ⬜ |
-| A background command shows in the jobs pill and sheet | 092, 094, 162, 179 | ⬜ |
-| A job's screen streams its output and stops it | 096, 097, 180 | ⬜ |
-| A sub-agent spawn row opens its live page | 044, 045, 157, 182 | ⬜ |
+| The todo widget follows the agent's list | 042, 178 | ✅ `AgentWorkTest` |
+| A background command shows in the jobs pill and sheet | 092, 094, 162, 179 | ✅ `AgentWorkTest` |
+| A job's screen streams its output until it ends; a job stops from the sheet | 096, 097, 180 | ✅ `AgentWorkTest` |
+| A sub-agent spawn row opens its live page | 044, 045, 157, 182 | ✅ `AgentWorkTest` |
 | A finished sub-agent can be resumed | 158 | ⬜ |
 | A foreground agent can be sent to the background | 138 | ⬜ |
 | A swarm shows its members and progress; a member can be stopped | 134–137, 140, 174 | ⬜ |
