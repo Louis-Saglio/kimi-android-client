@@ -12,6 +12,10 @@
 # from scripts/e2e.local.env, which is gitignored because they are
 # machine-specific.
 #
+# In local mode the app and test APKs are built incrementally in this checkout
+# (Gradle daemon and caches) and handed to the runner; --ref and remote hosts
+# build from a fresh copy on the runner host instead.
+#
 # Any remaining argument is forwarded to kimi-android-uitest on the runner host.
 # Last stdout line: RESULT=pass|fail|infra-error REPORT_DIR=<path>
 # Exit codes: 0 pass, 1 test/build failure, 2 infra error, 3 busy or low resources.
@@ -74,6 +78,16 @@ on_runner() {
 
 if [[ -n $ref ]]; then
   on_runner "$runner" --ref "$ref" "${args[@]}"
+  exit
+fi
+
+if [[ $host == local ]]; then
+  (cd "$repo" && nice -n 10 ./gradlew --quiet --console=plain :app:assembleDebug :app:assembleDebugAndroidTest) >&2 \
+    || { echo "RESULT=fail REPORT_DIR= (build failed)"; exit 1; }
+  "$runner" \
+    --app-apk "$repo/app/build/outputs/apk/debug/app-debug.apk" \
+    --test-apk "$repo/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" \
+    "${args[@]}"
   exit
 fi
 

@@ -49,8 +49,10 @@ runner, which boots a headless emulator, serializes runs and collects reports â€
 never hand-roll an emulator session for the suite. The script reads
 `KIMI_E2E_HOST` (ssh destination of the runner host, or `local` when the runner
 is on this machine) and `KIMI_E2E_RUNNER` (runner path) from the environment or
-from `scripts/e2e.local.env`. In local mode it starts the bench for the run; on
-a remote runner host the bench must already be running there (`e2e/bench.sh`).
+from `scripts/e2e.local.env`. In local mode it starts the bench for the run and
+builds the two APKs incrementally in this checkout before handing them to the
+runner; with `--ref` or a remote runner host, the runner builds from a fresh
+copy and the bench must already be running there (`e2e/bench.sh`).
 
 ```bash
 scripts/run-e2e.sh                      # current working tree, uncommitted changes included
