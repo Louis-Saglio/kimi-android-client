@@ -124,22 +124,13 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 
 ## Gaps found while covering
 
-Behaviour the web client has and the app lacks, noticed while writing scenarios.
-Each becomes a ticket.
+Bugs and missing behaviour the suite surfaced, each with its ticket.
 
-- Approvals offer only Allow and Deny: no "allow for this session", no feedback
-  with a rejection (the web client's `approve-for-session-skips-the-next-ask`,
-  `reject-with-feedback-tells-the-model`).
-- A session created elsewhere lands above the visible part of the list: the
-  list keeps its first visible row anchored, so even at the top the new row is
-  scrolled out of view until the user scrolls up.
-- Fixed while covering: a prompt from another client blanked the row's title
-  (the 2.5 `session.meta.updated` patch carries no title; the app read that as
-  "no title"). Commit "fix(sessions): keep the row title…".
-- Relative dates read "In 0 minutes" when the device clock is a few seconds
-  behind the server's; a small future skew should read as now.
-- Stopping a swarm member fails: the Stop shows "Server unreachable" after
-  about 15 s (the socket's control timeout) and the member keeps running. Most
-  likely the server never answers the `task.stop` the app sends for a member
-  (unverified: wrong agent id or an unsupported control on 2.5.3?); a timeout
-  also deserves a better message than "Server unreachable".
+| Gap | Ticket |
+|---|---|
+| Stopping a swarm member shows "Server unreachable" after the 15 s control timeout and the member keeps running | 218 |
+| A session created elsewhere lands above the visible part of the list, even when the list is at its top | 219 |
+| Relative dates read "In 0 minutes" when the device clock lags the server's by a few seconds | 220 |
+| Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
+| Running tool output only shows when the tool ends (server 2.5.3 sends it then) | 205 |
+| Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
