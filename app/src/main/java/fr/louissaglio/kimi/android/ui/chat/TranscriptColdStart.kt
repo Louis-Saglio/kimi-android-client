@@ -23,7 +23,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
 
 /**
  * The session-scoped owner of the chat's cold start (ticket 176 — the server 2.5.0

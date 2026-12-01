@@ -40,7 +40,7 @@ annotation class MainImmediateDispatcher
 @Retention(AnnotationRetention.BINARY)
 annotation class DefaultDispatcher
 
-/** Coalescing window for chat streaming deltas (see ChatViewModel.startSocket). */
+/** Coalescing window for chat streaming deltas (see DeltaCoalescer). */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class StreamCoalesceWindowMillis
