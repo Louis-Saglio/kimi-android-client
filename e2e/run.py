@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Run the end-to-end suite: the bench (a real Kimi Code server whose model is
 Moonshot's scripted fake model), the app build, a headless emulator and the
-instrumented scenarios. One run at a time per machine.
+instrumented scenarios, all at low CPU priority (nice) so the machine stays
+responsive. One run at a time per machine.
 
   e2e/run.py                          this checkout, uncommitted changes included
   e2e/run.py --class <FQCN>[#method]  some scenarios (comma-separated)
   e2e/run.py --ref <branch|tag|sha>   a clean build of a commit, in a temporary worktree
 
 Last stdout line: RESULT=pass|fail|infra-error REPORT_DIR=<path>
-Exit codes: 0 pass, 1 test or build failure, 2 infra error, 3 machine busy.
+Exit codes: 0 pass, 1 test or build failure, 2 infra error, 3 another run in progress.
 
 Settings come from the environment or from the gitignored e2e/local.env
 (KEY=VALUE lines); every one has a default:
@@ -16,11 +17,6 @@ Settings come from the environment or from the gitignored e2e/local.env
   KIMI_E2E_STATE            cache: server, testkit, AVD, reports (default ~/.cache/kimi-android-e2e)
   KIMI_E2E_SYSTEM_IMAGE     emulator image, installed on first use
   KIMI_E2E_GPU              host | swiftshader_indirect (default: host when a display is reachable)
-  KIMI_E2E_MAX_BUSY_CPUS    wait until at most this many CPUs are busy, measured over 2 s (default: half)
-  KIMI_E2E_MIN_FREE_GB      ... and this much RAM is available (default 6)
-  KIMI_E2E_WAIT             seconds to wait for both before giving up with exit 3 (default 900)
-  KIMI_E2E_EMULATOR_CPU     systemd CPUQuota of the emulator, when systemd-run exists (default 400%)
-  KIMI_E2E_EMULATOR_MEM     systemd MemoryMax of the emulator (default 8G)
   KIMI_E2E_EMULATOR_PORT    emulator console port (default 5584)
   KIMI_E2E_SERVER_PORT, KIMI_E2E_CONTROL_PORT   bench ports (default 58740, 58741)
 """
@@ -44,6 +40,7 @@ TEST_RUNNER = f"{APP_ID}.test/androidx.test.runner.AndroidJUnitRunner"
 AVD_NAME = "kimi-e2e"
 SNAPSHOT = "clean"
 REPORT_RETENTION_DAYS = 14
+NICE = ["nice", "-n", "10"]      # every heavy child runs behind the user's own work
 
 
 def load_local_env():
@@ -73,7 +70,7 @@ REPORT_DIR = None
 T0 = time.time()
 
 
-class Busy(Exception):
+class AlreadyRunning(Exception):
     pass
 
 
@@ -138,46 +135,16 @@ def stop(p):
         PROCS.remove(p)
 
 
-# ------------------------------------------------------------------ machine slot
-def busy_cpus(sample_s=2.0):
-    """CPUs in use right now, from /proc/stat over a short sample. Unlike the load average it does
-    not lag behind (a previous run still weighs on the 1-minute load for a minute) nor count
-    processes waiting on the disk."""
-    def snap():
-        v = [int(x) for x in open("/proc/stat").readline().split()[1:]]
-        return sum(v), v[3] + v[4]          # total, idle + iowait
-    t0, i0 = snap()
-    time.sleep(sample_s)
-    t1, i1 = snap()
-    return (1 - (i1 - i0) / max(t1 - t0, 1)) * (os.cpu_count() or 1)
-
-
-def wait_for_slot():
-    """One run at a time; wait for idle CPUs and free RAM so the machine stays usable."""
+# ------------------------------------------------------------------ one run at a time
+def take_lock():
+    """Runs share the emulator and bench ports: a second one stops at once instead of colliding."""
     os.makedirs(STATE, exist_ok=True)
     lock = open(f"{STATE}/run.lock", "w")
-    max_busy = float(os.environ.get("KIMI_E2E_MAX_BUSY_CPUS", (os.cpu_count() or 4) / 2))
-    min_gb = float(os.environ.get("KIMI_E2E_MIN_FREE_GB", "6"))
-    end = time.time() + int(os.environ.get("KIMI_E2E_WAIT", "900"))
-    said = set()
-    while True:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            why = "another run in progress"
-        else:
-            busy = busy_cpus()
-            free = next(int(l.split()[1]) for l in open("/proc/meminfo") if l.startswith("MemAvailable:")) / 1048576
-            if busy <= max_busy and free >= min_gb:
-                return lock
-            fcntl.flock(lock, fcntl.LOCK_UN)
-            why = f"machine busy ({busy:.1f} CPUs busy, max {max_busy:.0f}; {free:.1f} GB free, min {min_gb:.0f})"
-        if time.time() > end:
-            raise Busy(why)
-        if why[:10] not in said:
-            log(f"waiting: {why}")
-            said.add(why[:10])
-        time.sleep(10)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise AlreadyRunning("another run is in progress")
+    return lock
 
 
 # ------------------------------------------------------------------ build
@@ -195,7 +162,7 @@ def build(ref, work):
             raise Infra("git worktree add failed: " + out[-300:])
         log(f"ref {ref} -> {sha}, clean worktree {src}")
     log("building the app and test APKs")
-    rc = subprocess.run(["nice", "-n", "10", "./gradlew", "--quiet", "--console=plain",
+    rc = subprocess.run(NICE + ["./gradlew", "--quiet", "--console=plain",
                          ":app:assembleDebug", ":app:assembleDebugAndroidTest"],
                         cwd=src, env=ENV, stdout=open(f"{REPORT_DIR}/gradle.log", "ab"),
                         stderr=subprocess.STDOUT).returncode
@@ -209,7 +176,7 @@ def build(ref, work):
 def start_bench():
     env = dict(ENV, KIMI_E2E_SERVER_PORT=SERVER_PORT, KIMI_E2E_CONTROL_PORT=CONTROL_PORT, KIMI_E2E_CACHE=STATE)
     logfile = f"{REPORT_DIR}/bench.log"
-    p = spawn([f"{REPO}/e2e/bench.sh"], logfile, env=env)
+    p = spawn(NICE + [f"{REPO}/e2e/bench.sh"], logfile, env=env)
     end = time.time() + 600       # the first run installs the server and the testkit
     while time.time() < end:
         text = open(logfile, errors="replace").read()
@@ -287,10 +254,7 @@ def boot_emulator(gpu=None):
     else:
         log(f"cold-booting the emulator (gpu {gpu}); the clean snapshot will be saved")
         cmd += ["-wipe-data", "-no-snapshot-load", "-no-snapshot-save"]
-    if shutil.which("systemd-run"):
-        cmd = ["systemd-run", "--user", "--scope", "--quiet", "--collect",
-               "-p", f"CPUQuota={os.environ.get('KIMI_E2E_EMULATOR_CPU', '400%')}",
-               "-p", f"MemoryMax={os.environ.get('KIMI_E2E_EMULATOR_MEM', '8G')}", "--"] + cmd
+    cmd = NICE + cmd
     env = dict(ENV)
     if gpu != "host":
         env.pop("DISPLAY", None)
@@ -392,7 +356,7 @@ def main():
         for d in glob.glob(f"{STATE}/reports/*"):
             if os.path.getmtime(d) < time.time() - REPORT_RETENTION_DAYS * 86400:
                 shutil.rmtree(d, ignore_errors=True)
-        lock = wait_for_slot()
+        lock = take_lock()
         bench = start_bench()
         app_apk, test_apk, summary["sha"] = build(a.ref, work)
         if not app_apk:
@@ -426,7 +390,7 @@ def main():
         summary["failed"] = [{"test": "(build)", "message": "\n".join(
             re.findall(r"^e: .*$", open(f"{REPORT_DIR}/gradle.log", errors="replace").read(), re.M)[:8])}]
         summary["result"], code = "fail", 1
-    except Busy as e:
+    except AlreadyRunning as e:
         summary["reason"], code = str(e), 3
     except Infra as e:
         summary["reason"], code = str(e), 2

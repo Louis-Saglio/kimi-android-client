@@ -42,10 +42,10 @@ deterministic and cost nothing. `e2e/versions.env` pins the server version the
 app supports and the testkit commit; `e2e/setup.sh` installs both into a cache
 outside the repo. Scenario rules are in `docs/conventions.md` (Tests).
 
-Run it with `e2e/run.py`. It waits for a free slot (one run per machine, and
-only while few enough CPUs are busy and enough RAM is free), starts the bench, builds
-the app and test APKs, boots a headless emulator from a clean snapshot and runs
-the scenarios. Its settings (SDK path, thresholds, ports, GPU mode) have
+Run it with `e2e/run.py`. It starts the bench, builds the app and test APKs,
+boots a headless emulator from a clean snapshot and runs the scenarios, every
+process at low CPU priority (`nice`). One run at a time per machine: a second
+one exits at once with code 3. Its settings (SDK path, ports, GPU mode) have
 defaults and can be overridden in the environment or in the gitignored
 `e2e/local.env`; `e2e/run.py --help` lists them. Never hand-roll an emulator
 session for the suite.
@@ -58,7 +58,8 @@ KIMI_SERVER_VERSION=2.8.1 e2e/run.py     # try another server version
 ```
 
 The last stdout line is `RESULT=pass|fail|infra-error REPORT_DIR=<path>`; exit
-codes are 0 pass, 1 test or build failure, 2 infra error, 3 machine busy.
+codes are 0 pass, 1 test or build failure, 2 infra error, 3 another run in
+progress.
 `REPORT_DIR` holds `summary.json`, `run.log`, `instrument.txt`, `logcat.txt`,
 `gradle.log`, `bench.log`, `emulator.log` and, on failure, `final-screen.png`.
 
