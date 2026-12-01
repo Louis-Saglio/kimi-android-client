@@ -16,20 +16,16 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * The archived sessions screen's state holder (ticket 132). Transient by design: no
- * socket, no disk cache — the screen loads on entry (one fresh ViewModel per
- * navigation, so init IS the per-entry load) and heals via pull-to-refresh only;
- * restore pushes no WS event, so nothing live-updates this list.
- */
+/** No socket and no disk cache: restore pushes no WebSocket event, so only
+ * pull-to-refresh heals this list. */
 @HiltViewModel
 class ArchivedSessionsViewModel @Inject constructor(
     private val sessionsRepository: SessionsRepository,
     private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
-    /** [sessions] is null until the first successful load; [error] is shown only when
-     * there is no list to display. Same contract as the main list's UiState. */
+    /** [sessions] is null until the first successful load; [error] is set only while
+     * it is null. */
     data class UiState(
         val isLoading: Boolean = false,
         val isRefreshing: Boolean = false,
@@ -37,19 +33,14 @@ class ArchivedSessionsViewModel @Inject constructor(
         val error: String? = null,
         val hasMore: Boolean = false,
         val isLoadingMore: Boolean = false,
-        /** Set when a next-page load failed; shown inline at the bottom of the list. */
         val loadMoreError: String? = null,
     )
 
     sealed interface Effect {
-        /** A refresh with content on screen failed: the list stays, the message shows in a snackbar. */
         data class RefreshFailed(val message: String) : Effect
 
-        /** Restore succeeded: the row is already removed; the collector shows the plain
-         * snackbar and flags the main list for its return-heal refresh (ticket 132). */
         data object SessionRestored : Effect
 
-        /** The restore POST failed: the row stays, the server's message shows. */
         data class RestoreFailed(val message: String) : Effect
     }
 
@@ -70,11 +61,6 @@ class ArchivedSessionsViewModel @Inject constructor(
 
     fun onPullToRefresh() = reload()
 
-    /**
-     * Loads the next page when the list scrolls near its end. Same guards as the main
-     * list (ticket 010): no-op while any load is in flight or once the server reported
-     * no more pages; the job (not the state flag) is the re-entrancy guard.
-     */
     fun onEndReached() {
         val state = uiState.value
         if (state.isLoading || state.isRefreshing || !state.hasMore) return
@@ -93,26 +79,16 @@ class ArchivedSessionsViewModel @Inject constructor(
                     }
                 }
                 .onFailure { error ->
-                    // The loaded list stays visible; the footer offers a retry.
                     uiState.update { it.copy(isLoadingMore = false, loadMoreError = error.toUserMessage()) }
                 }
         }
     }
 
-    /**
-     * Restores [sessionId] (ticket 132). On success the row drops out and the plain
-     * [Effect.SessionRestored] snackbar is emitted — no undo: re-archiving is one
-     * gesture away in the main list. On failure the row stays and the server's message
-     * shows. Restore pushes no WS event, so the removal here and the nav-result flag
-     * (the collector's job) are the only ways the two lists learn about it.
-     */
     fun onRestoreSession(sessionId: String) {
         viewModelScope.launch {
             sessionsRepository.restoreSession(settingsRepository.current(), sessionId)
                 .onSuccess {
-                    // Same guard as the main list's create (ticket 086): cancel
-                    // in-flight loads so a stale page landing after the removal
-                    // cannot resurrect the row.
+                    // A page landing after the removal would resurrect the row.
                     loadJob?.cancel()
                     loadMoreJob?.cancel()
                     uiState.update { state ->
@@ -133,7 +109,7 @@ class ArchivedSessionsViewModel @Inject constructor(
     }
 
     private fun reload() {
-        // Cancel rather than skip so a pull-to-refresh during an in-flight load still completes.
+        // Cancel rather than skip, so a pull-to-refresh mid-load still completes.
         loadJob?.cancel()
         loadMoreJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -162,8 +138,6 @@ class ArchivedSessionsViewModel @Inject constructor(
                 .onFailure { error ->
                     val message = error.toUserMessage()
                     if (hadContent) {
-                        // Same split as the main list: with rows on screen a failed
-                        // refresh is a snackbar, not the full-screen error.
                         uiState.update { it.copy(isLoading = false, isRefreshing = false) }
                         _effects.send(Effect.RefreshFailed(message))
                     } else {

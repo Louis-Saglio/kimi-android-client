@@ -6,12 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Clock glyph (Material Icons "schedule", Apache-2.0 path data) marking the cron
- * tool rows — `CronCreate`/`CronDelete` (parsed payload) and `CronList`
- * (name-keyed, it carries no args), ticket 124. `Icon` tints it via
- * `LocalContentColor`, so the fill is black.
- */
+/** Material Icons "schedule", Apache-2.0 path data. */
 val ClockIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Clock",

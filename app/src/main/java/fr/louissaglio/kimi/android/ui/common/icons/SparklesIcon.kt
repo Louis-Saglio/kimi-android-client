@@ -6,11 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Sparkles glyph (Material Symbols "auto_awesome", Apache-2.0 path data) for the
- * swarm card (ticket 134). `Icon` tints it via `LocalContentColor`, so the fill
- * is black.
- */
+/** Material Symbols "auto_awesome", Apache-2.0 path data. */
 val SparklesIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Sparkles",

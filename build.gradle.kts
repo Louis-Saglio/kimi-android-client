@@ -1,8 +1,8 @@
 // Top-level build file.
 buildscript {
     dependencies {
-        // AGP 9's built-in Kotlin ships KGP 2.2.10; pin the newer KGP/KSP on the
-        // classpath here (the documented AGP 9 mechanism) — ticket 075.
+        // AGP 9's built-in Kotlin ships an older KGP; pinning KGP and KSP on the
+        // classpath here is the documented AGP 9 way to use a newer one.
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.10")
         classpath("com.google.devtools.ksp:symbol-processing-gradle-plugin:2.3.10")
     }

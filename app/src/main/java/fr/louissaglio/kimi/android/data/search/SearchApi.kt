@@ -13,33 +13,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
-/**
- * The global message search route (`POST /api/v1/search`, docs/server-api.md, Search —
- * ticket 146): full-text search over user messages, assistant replies and session
- * titles across all sessions; ticket 147's [sessionId] scopes it to one session
- * (`container.session_id` — the only container filter, `container.agent_id` being
- * ignored server-side and never sent; the answer's `source` is then "live"). The
- * request sends only `query`, `page_size` and the continuation token: `mode`/`op`/`sort`
- * ride their server defaults (terms/AND/score) and the role/time filters are out of
- * scope. Paging is the 0.33.0 v2 keyset cursor:
- * [pageToken] is opaque and goes back verbatim; a rejected token answers HTTP 200
- * with envelope code 40001, which surfaces as the typed
- * [DataError.Api] through the [ApiClient] scaffold —
- * the documented signal to restart the search from page one (the caller's job).
- * Hits of deleted sessions are filtered server-side since 0.43.1, so no client-side
- * filtering is needed. A server with its global index off answers every call with
- * one specific 50001 ([isGlobalSearchDisabled]), mapped here to
- * [DataError.SearchDisabled] (ticket 183).
- */
+/** docs/server-api.md → Search. A rejected page token answers envelope code 40001: the
+ * caller restarts from page one. The server already drops hits of deleted sessions. */
 @Singleton
 class SearchApi @Inject constructor(
     private val api: ApiClient,
 ) {
-    /**
-     * Runs one page of the search. [pageToken] = null fetches the first page;
-     * the response carries the next token only while [SearchPage.hasMore].
-     * [sessionId] scopes the search to that one session (ticket 147).
-     */
+    /** A null [pageToken] fetches the first page; a null [sessionId] searches every
+     * session. */
     suspend fun search(
         settings: ServerSettings,
         query: String,
@@ -68,9 +49,7 @@ class SearchApi @Inject constructor(
         items = items.map { it.toDomain() },
         hasMore = hasMore,
         pageToken = pageToken,
-        // stale: the page comes from an index generation known to be behind (a
-        // rebuild is running); degraded: the last background refresh failed. Both
-        // read as "results may be incomplete" — the screen's one slim banner.
+        // Both mean the results may be incomplete; the screen shows one banner for both.
         indexStale = indexState.stale || indexState.degraded != null,
     )
 
@@ -80,8 +59,7 @@ class SearchApi @Inject constructor(
         role = when (role) {
             "user" -> SearchHit.Role.User
             "title" -> SearchHit.Role.Title
-            // The wire vocabulary is closed; an unexpected value still renders as a
-            // reply row rather than failing the whole page.
+            // An unexpected value renders as a reply rather than failing the page.
             else -> SearchHit.Role.Assistant
         },
         snippet = snippet,
@@ -89,14 +67,12 @@ class SearchApi @Inject constructor(
     )
 
     companion object {
-        /** The screen's page size (server range 1–50). */
+        /** The server accepts 1 to 50. */
         const val PAGE_SIZE = 20
     }
 }
 
-/** One page of search results. [pageToken] is the opaque keyset cursor for the next
- * page, present only when [hasMore]; [indexStale] flags a page served from a lagging
- * index (`index_state.stale` or `degraded`) — results stay usable. */
+/** [pageToken] is opaque, sent back verbatim, and present only when [hasMore]. */
 data class SearchPage(
     val items: List<SearchHit>,
     val hasMore: Boolean,
@@ -104,12 +80,9 @@ data class SearchPage(
     val indexStale: Boolean,
 )
 
-/** One search hit: a user message, an assistant reply or a session title. The wire's
- * `workspace_id`/`agent_id`/`turn`/`step_id`/`score` have no UI consumer (jump-to-message
- * is out of scope, `score` is 0 in literal mode) and stay DTO-only. */
 data class SearchHit(
     val sessionId: String,
-    /** Blank server titles map to null; the row falls back to the session id. */
+    /** Null when the server's title is blank. */
     val sessionTitle: String?,
     val role: Role,
     val snippet: String,
@@ -117,9 +90,6 @@ data class SearchHit(
 ) {
     enum class Role { User, Assistant, Title }
 }
-
-// DTOs for POST /api/v1/search (docs/server-api.md). Unknown fields are ignored
-// (Json { ignoreUnknownKeys = true }); only what the app consumes is declared.
 
 @Serializable
 data class SearchData(
@@ -157,12 +127,8 @@ data class IndexStateDto(
     val degraded: String? = null,
 )
 
-/**
- * docs/server-api.md, Search (2.5.0): with the global search index off — the
- * server default — every `POST /api/v1/search` answers envelope 50001 with this
- * message prefix, before any validation. Deliberately narrow (code AND exact
- * prefix): every other 50001 stays a plain [DataError.Api].
- */
+/** With the global index off, the server's default, every search answers 50001 with this
+ * message prefix. Any other 50001 stays a plain [DataError.Api]. */
 internal fun Throwable.isGlobalSearchDisabled(): Boolean =
     this is DataError.Api &&
         code == GLOBAL_SEARCH_DISABLED_CODE &&

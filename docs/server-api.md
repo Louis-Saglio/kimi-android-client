@@ -541,8 +541,8 @@ used server `2.7.0`, started `2026-11-19T19:23:54.427Z`.
   zero (210). Ticket 199 loses its "keep `/messages`" clause; 200 can seed
   from the new REST list; 204 was superseded by 208 (its restore frame is
   now `session`/`change:"restored"`); 195's running-prompt delegation is
-  `:cancel`. The new `include_background` cancel option is improvement
-  ticket 211.
+  `:cancel`. The new `include_background` cancel option is left unused
+  (ticket 211 stops background jobs with `task.stop` instead).
 
 The drift from 2.5.3 to 2.6.3 is **the breaking conversation rewrite the
 withdrawn 2.6.0 revision described, plus one server-side addition since 2.6.0:
@@ -4953,8 +4953,11 @@ into the agent's context (no dedicated frame).
 
 `include_background:true` also stops every **detached** task of the targeted
 agents (main's or the named `agent_id`'s), so one call stops the turn and the
-background sub-agents it left running. The app's Stop button moves here
-(ticket 209); the option is improvement ticket 211.
+background sub-agents it left running. On a session with no running turn it
+answers `{"cancelled":true}` and ends the detached tasks `killed` (2.8.1
+bench, 2026-12-01). The app's Stop button moves to `:cancel` (ticket 209) and
+does not send the option: the server's web client never does, and the app
+stops background jobs from its jobs sheet with `task.stop` (ticket 211).
 
 Stopping a turn does not clear the queue: queued user prompts and uninserted
 steering stay and start after the stopped turn; queued skill activations are
@@ -6232,7 +6235,7 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
 
 - 2026-12-01 probes on `2.8.1` through the end-to-end bench (`e2e/bench.mts`:
   the real server with the scripted fake model; frames captured on a
-  subscribed socket). No drift; six facts this document lacked or had only
+  subscribed socket). No drift; seven facts this document lacked or had only
   from the source:
   - **`turn.updated` `retry`, live.** A model request failing with HTTP 503
     produced `turn.updated` with `step:{index:1, outcome:"failed",
@@ -6264,6 +6267,14 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
     other member. `task.stop` on a single sub-agent's task, foreground or
     background, does kill it (`task` ended `killed`, the `response` carries
     the ended state).
+  - **Stopping background jobs.** With two background `Bash` tasks running,
+    `task.stop` on each (`agent_id:"main"`) answered `code:0` and ended it
+    `killed`, on an idle session and during a main turn alike; the turn was
+    not touched. `:cancel {"include_background":true}` on a session with no
+    running turn answered `{"cancelled":true}` and ended both `killed`. Each
+    stopped task then reached the agent as a `notification` item
+    (`title:"Background process killed"`) opening a turn of its own
+    (`continuation:"turn"` between them), after which the agent replied once.
   - **Client configs upstream.** For `GET /api/v1/client-configs/{name}` the
     server asks the managed service with `POST <KIMI_CODE_BASE_URL>/
     client_configs`, body `{"name": <name>}`, without credentials, and passes

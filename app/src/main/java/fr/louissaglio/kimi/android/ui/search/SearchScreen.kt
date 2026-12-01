@@ -50,15 +50,8 @@ import fr.louissaglio.kimi.android.ui.sessions.LOAD_MORE_THRESHOLD
 import fr.louissaglio.kimi.android.ui.sessions.LoadMoreFooter
 import fr.louissaglio.kimi.android.ui.theme.warningColor
 
-/**
- * The message search screen (ticket 146; ticket 147's session-scoped variant): a
- * query field in the top bar (submit on the IME search action), the hit list — role
- * icon, session title, snippet, hit time — paging on scroll, and the stale-index
- * banner when the server reports a lagging index. Scoped to one session, the title
- * slot's placeholder and the prompt name it. Tapping a hit opens its session's chat —
- * or, scoped, just returns to the chat below (jump-to-message is out of scope). A
- * server with its search index off gets the dedicated disabled state (ticket 183).
- */
+/** Scoped to one session, tapping a hit only returns to the chat below:
+ * jump-to-message is out of scope. */
 @Composable
 fun SearchScreen(
     onNavigateBack: () -> Unit,
@@ -100,12 +93,10 @@ internal fun SearchContent(
                             .padding(end = 8.dp),
                         placeholder = {
                             Text(
-                                // Scoped (ticket 147): the title slot names the session.
                                 if (uiState.scopeTitle != null) "Search in \"${uiState.scopeTitle}\""
                                 else "Search messages",
                             )
                         },
-                        // Ticket 183: nothing to type into once the server said search is off.
                         enabled = !uiState.searchDisabled,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -129,9 +120,7 @@ internal fun SearchContent(
                 StaleIndexBanner()
             }
             when {
-                // Ticket 183: the server's global index is off (the 2.5.0 default). Said
-                // in phone terms, with no Retry — it could only fail the same way until
-                // the operator turns the index on.
+                // No Retry: it fails the same way until the operator turns the index on.
                 uiState.searchDisabled ->
                     EmptyState(
                         "Search is disabled on this server",
@@ -155,8 +144,7 @@ internal fun SearchContent(
     }
 }
 
-/** docs/server-api.md: `index_state.stale`/`degraded` means the served page comes
- * from a lagging index generation. Slim and non-blocking — the results stay usable. */
+/** Non-blocking: a page served from a lagging index is still usable. */
 @Composable
 private fun StaleIndexBanner() {
     Row(
@@ -188,8 +176,7 @@ private fun SearchResultList(
 ) {
     val results = uiState.results.orEmpty()
     val listState = rememberLazyListState()
-    // Fires when scrolling within a few rows of the end; the ViewModel no-ops unless
-    // another page is actually available, so repeated triggers near the end are cheap.
+    // Repeated triggers are cheap: the ViewModel no-ops unless another page exists.
     val endReached by remember {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo

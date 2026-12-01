@@ -13,13 +13,9 @@ okhttp = "5.4.0"
 kotlinxSerialization = "1.11.0"
 datastore = "1.2.1"
 hiltNavigationCompose = "1.4.0"
-# Newest stable (re-verified 2026-08-01) — ticket 077. On the Kotlin 2.4 / Compose 1.11 /
-# Java 21 / compileSdk 37 rung unlocked by 075/076/079. Parsing is async + memoized since
-# 0.33.0; 0.42.0 added incremental StreamingMarkdownState — adopting it is ticket 082.
 markdownRenderer = "0.43.0"
-# Line-level Myers diff for the Edit tool's diff screen (ticket 119). The ticket's
-# com.googlecode.java-diff-utils coordinate is gone from Central — the library moved
-# to io.github.java-diff-utils at 4.13+; 4.17 is the newest release (2026-09-01).
+# Line-level Myers diff for the Edit tool's diff screen. The coordinate is
+# io.github.java-diff-utils; com.googlecode.java-diff-utils is the abandoned one.
 javaDiffUtils = "4.17"
 testExtJunit = "1.3.0"
 googleServices = "4.5.0"

@@ -6,12 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Folder glyph (Material Symbols "folder", Apache-2.0 path data) for the
- * by-workspace grouping affordances: the flat → grouped toggle shows it as the
- * "group by workspace" target mode, and each group header carries it next to the
- * workspace name. `Icon` tints it via `LocalContentColor`, so the fill is black.
- */
+/** Material Symbols "folder", Apache-2.0 path data. */
 val WorkspaceIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Workspace",

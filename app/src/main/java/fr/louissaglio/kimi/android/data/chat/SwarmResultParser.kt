@@ -1,13 +1,10 @@
 package fr.louissaglio.kimi.android.data.chat
 
 /**
- * The `AgentSwarm` call's result text (ticket 136): an `<agent_swarm_result>` XML
- * document rendered by the upstream tool (`renderSwarmResults`,
- * packages/agent-core-v2 at tag 0.43.1 — never captured live, the shapes here are
- * pinned from the source and its tests). It is the ONLY persisted per-member record
- * of a settled swarm: the members' ended `task` frames are live-only and
- * `task.list` never re-lists an ended task, so a swarm reopened from history heals
- * its member states from this text.
+ * The `AgentSwarm` result text, as `renderSwarmResults` in agent-core-v2 writes it
+ * (taken from its source, not a live capture). It is the only persisted per-member
+ * record of a settled swarm: ended `task` frames are live-only and `task.list` never
+ * re-lists an ended task, so a swarm reopened from history reads its members here.
  *
  * ```
  * <agent_swarm_result>
@@ -18,23 +15,12 @@ package fr.louissaglio.kimi.android.data.chat
  * </agent_swarm_result>
  * ```
  *
- * The attribute order above is the renderer's own (`mode`, `agent_id`, `item`,
- * `state`, `outcome`, `stop_reason` — every one optional but `outcome`); the parse
- * is order-agnostic. Attribute values are XML-escaped by the renderer
- * ([unescape]); member bodies are NOT — a member's raw output can itself contain
- * `<subagent>` tags, so body text never produces members: only a depth-0 open tag
- * does, and a body swallows everything up to its own balanced close.
- *
- * Tolerant, like the app's other output parsers: anything that does not fit the
- * document grammar yields no member (a non-XML error output — an Error-row call
- * carries plain prose — parses as none), a `<subagent>` element without a
- * readable `outcome` is skipped, and the summary's counts stay 0 when its line is
- * missing or drifted.
+ * Every attribute but `outcome` is optional. Attribute values are XML-escaped; member
+ * bodies are not and may contain `<subagent>` tags of their own, so only depth-0 open
+ * tags make members.
  */
 object SwarmResultParser {
 
-    /** The parsed document: the summary's per-outcome counts and the members in
-     * document order. */
     data class SwarmResult(
         val completed: Int,
         val failed: Int,
@@ -42,12 +28,8 @@ object SwarmResultParser {
         val members: List<Member>,
     )
 
-    /** One `<subagent>` element. [agentId] is null for a member that never spawned
-     * (an interrupted turn — the renderer omits the attribute then). [item] is the
-     * member's swarm item excerpt, null when the renderer had none. [notStarted]
-     * is the `state="not_started"` flag: the member was planned but never launched
-     * (its [agentId] is always null too). [stopReason] is the completed run's own
-     * stop condition, present only when the renderer carried one. */
+    /** [agentId] is null for a member that never spawned. [notStarted] marks a planned
+     * member that was never launched. */
     data class Member(
         val agentId: String?,
         val item: String?,
@@ -58,8 +40,7 @@ object SwarmResultParser {
 
     enum class Outcome { Completed, Failed, Aborted }
 
-    /** Parses [text] as an `<agent_swarm_result>` document; null when the text
-     * holds no swarm result at all (blank, the plain-prose of an Error row). */
+    /** Null when [text] holds no swarm result, as on an error row's plain prose. */
     fun of(text: String): SwarmResult? {
         if (!text.contains(ROOT_OPEN)) return null
         val members = mutableListOf<Member>()
@@ -71,16 +52,12 @@ object SwarmResultParser {
             if (tagEnd < 0) break
             val attrs = rest.substring(tagStart + MEMBER_OPEN.length, tagEnd)
             rest.substring(tagEnd + 1).indexOf(MEMBER_CLOSE).let { closeAt ->
-                // The body (unescaped member output, itself possibly holding
-                // <subagent> tags) runs to the balanced close; only what follows
-                // can still hold depth-0 members.
                 rest = if (closeAt < 0) "" else rest.substring(tagEnd + 1 + closeAt + MEMBER_CLOSE.length)
             }
             when (attribute(attrs, "outcome")) {
                 "completed" -> Outcome.Completed
                 "failed" -> Outcome.Failed
                 "aborted" -> Outcome.Aborted
-                // No outcome, no member — never a half-parsed row.
                 else -> continue
             }.let { outcome ->
                 members += Member(
@@ -111,13 +88,9 @@ object SwarmResultParser {
     private const val MEMBER_OPEN = "<subagent"
     private const val MEMBER_CLOSE = "</subagent>"
     private val SUMMARY = Regex("""<summary>(.*?)</summary>""")
-    // "completed: 1, failed: 2" — a count shows only when > 0 (renderSwarmSummary).
     private val COUNT = Regex("""(completed|failed|aborted):\s*(\d+)""")
 
-    /** One attribute of an open tag's raw attribute run; null when absent or
-     * unterminated. Values are XML-unescaped (the renderer escapes `& " < >`).
-     * The leading-space marker keeps a short name (`state`) from matching inside
-     * a longer one. */
+    /** The leading space in the marker keeps `state` from matching inside a longer name. */
     private fun attribute(attrs: String, name: String): String? {
         val marker = " $name=\""
         val start = attrs.indexOf(marker)

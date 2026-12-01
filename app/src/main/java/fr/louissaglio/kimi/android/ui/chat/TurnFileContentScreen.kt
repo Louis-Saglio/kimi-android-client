@@ -31,9 +31,6 @@ import fr.louissaglio.kimi.android.ui.common.EmptyState
 import fr.louissaglio.kimi.android.ui.common.ErrorState
 import fr.louissaglio.kimi.android.ui.common.LoadingState
 
-/** Stateful entry point of the turn file before/after viewer (ticket 150): collects
- * the ViewModel and hands the state to the stateless [TurnFileContentScreen] — the
- * TurnChanges route/screen split. */
 @Composable
 fun TurnFileContentRoute(
     onNavigateBack: () -> Unit,
@@ -48,16 +45,6 @@ fun TurnFileContentRoute(
     )
 }
 
-/**
- * One file's before/after content for a turn (ticket 150), opened from a tap on the
- * turn file-changes list (149): the file's basename and full path in the top bar, a
- * Before/After segmented toggle (the ModelPickerSheet idiom; After is the default)
- * and the visible side below. A text side renders in the monospace content block of
- * 120's read screen ([SelectableCodeBlock]); a null side (the file did not exist at
- * that phase) renders "File did not exist yet" on Before / "File deleted" on After;
- * a `binary: true` side renders a placeholder — no content fetch beyond the one
- * already made. Each side fetches and retries independently.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TurnFileContentScreen(
@@ -93,7 +80,6 @@ internal fun TurnFileContentScreen(
             )
         },
     ) { innerPadding ->
-        // Body width capped and centered on large screens (the EditDiffScreen recipe).
         Box(
             Modifier.fillMaxSize().padding(innerPadding),
             contentAlignment = Alignment.TopCenter,

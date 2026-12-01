@@ -4,22 +4,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Process-lifetime, byte-budgeted LRU of fetched chat image bytes (ticket 185). A
- * thumbnail's `produceState` restarts every time its row re-enters composition — a
- * scroll back, a tool row's expand, the full-screen viewer — and tool results
- * (ticket 184) can carry several screenshots each, so without it every re-entry is a
- * fresh download on mobile data. A file id never names different bytes, so entries
- * need no invalidation; only [resolveImageBytes]' successful fetches are stored (a
- * failure retries on the next entry), and inline base64 images are never cached —
- * there is no network to save. An entry larger than the whole budget is not kept.
- * Synchronized because callers on any dispatcher may share the singleton.
+ * A thumbnail's `produceState` restarts every time its row re-enters composition, so
+ * without this cache every re-entry is a fresh download. A file id never names
+ * different bytes, so entries need no invalidation.
  */
 @Singleton
 class ImageBytesCache @Inject constructor() {
 
-    /** [sessionId] scopes a `session_media` id (ids are session-scoped server-side);
-     * null for a plain `/files` id. [serverUrl] keeps a server switch from serving
-     * another server's bytes. */
+    /** [sessionId] is null for a plain `/files` id; `session_media` ids are
+     * session-scoped on the server. */
     data class Key(val serverUrl: String, val sessionId: String?, val fileId: String)
 
     private val entries = LinkedHashMap<Key, ByteArray>(16, 0.75f, true)

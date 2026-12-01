@@ -38,7 +38,8 @@ shows a server error and the turn keeps running.
 
 ## Out of scope
 
-- `include_background` (ticket 211).
+- `include_background`: the app does not send it. Stopping every background
+  job is an action of the jobs sheet (ticket 211).
 - Withdrawing a queued prompt (ticket 195).
 - UI strings.
 

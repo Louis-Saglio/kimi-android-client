@@ -6,11 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Undo glyph (Material Symbols "undo", Apache-2.0 path data) for the archived
- * screen's per-row Restore action (ticket 132). `Icon` tints it via
- * `LocalContentColor`, so the fill is black.
- */
+/** Material Symbols "undo", Apache-2.0 path data. */
 val RestoreIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Restore",

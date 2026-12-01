@@ -70,8 +70,6 @@ import kotlinx.coroutines.delay
 fun ChatScreen(
     onNavigateBack: () -> Unit,
     onNavigateToSubagent: (sessionId: String, subagentId: String) -> Unit = { _, _ -> },
-    /** Ticket 134: a swarm card opens its roster screen, addressed by the AgentSwarm
-     * call's toolCallId. */
     onNavigateToSwarm: (sessionId: String, toolCallId: String) -> Unit = { _, _ -> },
     onNavigateToJob: (
         sessionId: String,
@@ -82,41 +80,24 @@ fun ChatScreen(
         description: String?,
         command: String?,
     ) -> Unit = { _, _, _, _, _, _, _ -> },
-    /** Ticket 119: a parsed `Edit` row opens the unified diff screen — the payload
-     * rides along for the ToolContentStore hand-off (too large for nav arguments). */
+    /** The payload goes through ToolContentStore: it is too large for nav arguments. */
     onNavigateToEditDiff: (toolCallId: String, payload: ToolPayload.Edit) -> Unit = { _, _ -> },
-    /** Ticket 120: a parsed `Read`/`Write` row opens the file content screen — the
-     * payload and the call's output snapshot ride along for the hand-off. */
     onNavigateToFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
-    /** Ticket 127: a successful fork opens the forked session's chat (same
-     * argument hand-off as the session list's navigation). */
     onNavigateToChat: (session: Session) -> Unit = {},
-    /** Ticket 149: the overflow's "Files changed" opens the resolved turn's
-     * file-changes screen. */
     onNavigateToTurnChanges: (sessionId: String, turnId: Int) -> Unit = { _, _ -> },
-    /** Ticket 147: the top bar's magnifier opens the search screen scoped to this
-     * session; the label rides along so the scoped screen can name its scope. */
     onNavigateToSearch: (sessionId: String, sessionTitle: String?) -> Unit = { _, _ -> },
-    /** Ticket 130: a done "Context compacted" divider tap opens the compaction
-     * summary screen (the NavHost stages the summary in the store first). */
     onOpenCompactionSummary: (ChatItem.CompactionDivider) -> Unit = {},
-    /** Ticket 158: the composer prefill handed back by a sub-agent page's
-     * Continue (a nav result on this entry's SavedStateHandle — KimiNavHost);
-     * consumed once into the composer's text. */
+    /** A sub-agent page's Continue, handed back as a nav result; consumed once. */
     resumePrefill: String? = null,
     onResumePrefillConsumed: () -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    // Ticket 169: the SECOND consecutive 40931 opens a destructive Retry/Take over
-    // dialog instead of a snackbar; the message is the effect's occupied copy.
+    // The second consecutive 40931 opens this destructive dialog instead of a snackbar.
     var occupiedWarning by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    // Document/photo picker for composer attachments (ticket 033): the ViewModel
-    // resolves each Uri via the AttachmentStore (size-capped) into a staged chip or
-    // an error effect. GetMultipleContents (not GetContent) so multi-selected files
-    // all come back via ClipData instead of being silently dropped down to the last one.
+    // GetContent would silently keep only the last of multi-selected files.
     val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         viewModel.onAttachmentsPicked(uris)
     }
@@ -129,10 +110,9 @@ fun ChatScreen(
                         actionLabel = "Retry",
                         duration = SnackbarDuration.Short,
                     )
-                    // The typed text was preserved in the UiState; Retry re-sends it as-is.
+                    // The typed text stays in the UiState, so Retry re-sends it.
                     if (result == SnackbarResult.ActionPerformed) viewModel.onSend()
                 }
-                // Ticket 168: reload + resync done — offer the explicit retry.
                 is ChatViewModel.Effect.SessionReloaded -> {
                     val result = snackbarHostState.showSnackbar(
                         message = effect.message,
@@ -141,8 +121,6 @@ fun ChatScreen(
                     )
                     if (result == SnackbarResult.ActionPerformed) viewModel.onSend()
                 }
-                // Ticket 169: the first 40931 is a plain Retry snackbar; the second
-                // hands the decision to the destructive dialog below.
                 is ChatViewModel.Effect.SessionOccupied -> {
                     if (effect.canTakeOver) {
                         occupiedWarning = effect.message
@@ -159,37 +137,25 @@ fun ChatScreen(
                     if (!openWithOtherApp(context, effect.contentUri, effect.mimeType)) {
                         viewModel.onOpenAttachmentFailed(effect.name)
                     }
-                // A fork opens the forked session's chat (ticket 127).
                 is ChatViewModel.Effect.SessionForked -> onNavigateToChat(effect.session)
-                // "Files changed" resolved its turn (ticket 149): open the list.
                 is ChatViewModel.Effect.OpenTurnChanges ->
                     onNavigateToTurnChanges(uiState.sessionId, effect.turnId)
-                // Every other effect is a plain message snackbar (ticket 071).
                 else -> snackbarHostState.showSnackbar(effect.message)
             }
         }
     }
-    // ON_START/ON_STOP feed the socket gate (ticket 045): the session socket stays
-    // collected while this screen is visible OR a sub-agent page (or the job screen,
-    // ticket 097 — same page count) of it is open.
+    // The session socket stays collected while this screen or one of its sub-agent or
+    // job pages is visible.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onScreenStarted() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onScreenStopped() }
-    // Ticket 158: a sub-agent page's Continue pops back with the composer prefill
-    // as a nav result — land it in the composer's text and consume it once.
     LaunchedEffect(resumePrefill) {
         if (resumePrefill != null) {
             viewModel.onInputChange(resumePrefill)
             onResumePrefillConsumed()
         }
     }
-    // History attachments (ticket 034): images resolve their bytes inline (base64) or
-    // via /files; tapping a thumbnail opens the full-screen viewer, tapping a file
-    // chip routes through the ViewModel, which downloads, caches and emits OpenFile.
-    //
-    // The callbacks flowing into the lazy list are hoisted to stable references:
-    // recreated on every recomposition (fresh lambda, fresh callable reference), they
-    // would defeat item-level skipping — the compiler auto-remembers only captures it
-    // proves stable, and the ViewModel/launcher/state delegate don't qualify.
+    // Callbacks into the lazy list are remembered: a fresh one per recomposition defeats
+    // item skipping, and the compiler auto-remembers only captures it proves stable.
     val fullScreenImageState = remember { mutableStateOf<ChatMessage.Part.Image?>(null) }
     var fullScreenImage by fullScreenImageState
     val onImageClick = remember { { image: ChatMessage.Part.Image -> fullScreenImageState.value = image } }
@@ -198,25 +164,16 @@ fun ChatScreen(
         remember(viewModel) { viewModel::onOpenAttachment }
     val loadImageBytes: suspend (ChatMessage.Part.Image) -> ByteArray? =
         remember(viewModel) { viewModel::imageBytes }
-    // Linked `Agent` rows (ticket 045) open their sub-agent's page.
     val sessionId = uiState.sessionId
     val onOpenSubagent = remember(onNavigateToSubagent, sessionId) {
         { subagentId: String -> onNavigateToSubagent(sessionId, subagentId) }
     }
-    // Ticket 158: a spawn row's "Next step" Continue pre-fills the composer —
-    // the same setter the composer's own text field drives.
     val onContinueSubagent = remember(viewModel) { viewModel::onInputChange }
-    // Swarm cards (ticket 134) open their roster screen by the call's toolCallId.
     val onOpenSwarm = remember(onNavigateToSwarm, sessionId) {
         { toolCallId: String -> onNavigateToSwarm(sessionId, toolCallId) }
     }
-    // Linked background `Bash` rows (ticket 096) open their job screen. The timeout
-    // budget (ticket 097) resolves from the matching timeline row — the call input is
-    // the only wire location of the timeout — and the timed-out flag from the jobs
-    // list; an unknown row navigates budget-less (plain elapsed, the 096 behavior).
-    // The call input's description/command seed the job screen's title and Command
-    // section; a jobs-sheet entry can outlive its timeline row, so the description
-    // falls back to the jobs-store Job's — null leaves either to the entry fetch.
+    // The call input is the only wire location of the timeout. A jobs-sheet entry can
+    // outlive its timeline row; null fields are left to the job screen's own fetch.
     val timelineItems = uiState.items
     val jobs = uiState.jobs
     val onOpenJob = remember(onNavigateToJob, sessionId, timelineItems, jobs) {
@@ -237,16 +194,11 @@ fun ChatScreen(
             )
         }
     }
-    // Scroll-to-top loads the next older history page (ticket 043).
     val onHistoryTopReached = remember(viewModel) { viewModel::onHistoryTopReached }
-    // The top bar's magnifier (ticket 147) opens the search scoped to this session,
-    // named by the label the top bar already shows.
     val sessionLabel = uiState.sessionLabel
     val onOpenSearch = remember(onNavigateToSearch, sessionId, sessionLabel) {
         { onNavigateToSearch(sessionId, sessionLabel) }
     }
-    // AskUserQuestion rows (088/089): pending row toggles the live card, resolved
-    // row opens/closes its read-only view — decided by the ViewModel.
     val onQuestionRowTapped = remember(viewModel) { viewModel::onQuestionRowTapped }
     ChatContent(
         uiState = uiState,
@@ -344,7 +296,6 @@ fun ChatScreen(
     }
 }
 
-/** Hands a downloaded attachment to whatever app can view it; false when none can. */
 private fun openWithOtherApp(context: Context, uri: Uri, mimeType: String): Boolean = try {
     context.startActivity(
         Intent(Intent.ACTION_VIEW)
@@ -356,8 +307,6 @@ private fun openWithOtherApp(context: Context, uri: Uri, mimeType: String): Bool
     false
 }
 
-/** The secondary-container status line above the timeline (ticket 071): reconnect and
- * transient LLM-retry notices — one line, ellipsized (a retry error message can be long). */
 @Composable
 private fun StatusBanner(text: String) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -412,7 +361,6 @@ private fun ChatContent(
     onOpenAttachment: (ChatMessage.Part.Attachment) -> Unit,
     loadImageBytes: suspend (ChatMessage.Part.Image) -> ByteArray?,
     onOpenSubagent: (String) -> Unit = {},
-    /** Ticket 158: a spawn row's "Next step" Continue — the composer prefill. */
     onContinueSubagent: (String) -> Unit = {},
     onOpenJob: (String) -> Unit = {},
     onOpenEditDiff: (toolCallId: String, payload: ToolPayload.Edit) -> Unit = { _, _ -> },
@@ -427,16 +375,11 @@ private fun ChatContent(
 ) {
     var showModelPicker by rememberSaveable { mutableStateOf(false) }
     var showPermissionPicker by rememberSaveable { mutableStateOf(false) }
-    // Ticket 089: system back closes the read-only resolved view before navigating.
     BackHandler(enabled = uiState.resolvedQuestionView != null) { onCloseResolvedQuestion() }
-    // Explicit "go to the newest" intent (ticket 051): the send wrapper below
-    // bumps the tick that MessageList watches. Bumping is a plain state write —
-    // the scroll itself runs inside MessageList, which owns the LazyListState
-    // (keeping its open-at-the-newest-row initial index intact).
+    // MessageList owns the LazyListState and scrolls to the newest row on each bump.
     var scrollToBottomTick by remember { mutableIntStateOf(0) }
-    // The one compact enabled rule (056/057): a running turn (40910 server-side) or a
-    // compaction in progress (silent server no-op) disables every compact affordance —
-    // the overflow menu item and the context ring's dialog button share this flag.
+    // During a turn the server rejects a compact (40910); during a compaction it
+    // silently ignores it.
     val canCompact = !uiState.isWorking && !uiState.isCompacting
     Scaffold(
         topBar = {
@@ -465,14 +408,9 @@ private fun ChatContent(
                     }
                 },
                 actions = {
-                    // In-session message search (ticket 147).
                     IconButton(onClick = onOpenSearch) {
                         Icon(SearchIcon, contentDescription = "Search in session")
                     }
-                    // Session-level actions (ticket 056): the overflow menu hosts
-                    // infrequent session management — "Compact session" first,
-                    // "Fork session" (ticket 127) below it. The context ring, working
-                    // spinner and stop button stay in the composer (ticket 053).
                     var menuExpanded by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
@@ -490,8 +428,7 @@ private fun ChatContent(
                                     onCompact()
                                 },
                             )
-                            // Ticket 127: forking a running session always fails
-                            // server-side (40901), so the item pre-disables.
+                            // Forking a running session fails server-side (40901).
                             DropdownMenuItem(
                                 text = { Text("Fork session") },
                                 enabled = !uiState.isWorking,
@@ -500,10 +437,6 @@ private fun ChatContent(
                                     onFork()
                                 },
                             )
-                            // Ticket 149: the phone's answer to "what did the agent
-                            // just touch?" — the tap resolves the newest main turn
-                            // (transcript ordinals are the file-history turn ids) and
-                            // navigates; a failure snackbars from the ViewModel.
                             DropdownMenuItem(
                                 text = { Text("Files changed") },
                                 onClick = {
@@ -519,8 +452,6 @@ private fun ChatContent(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             Column {
-                // The card shows the head of the approval queue and stays until the
-                // matching `ended` interaction frame, however the decision was made.
                 uiState.pendingApprovals.firstOrNull()?.let { approval ->
                     ApprovalCard(
                         approval = approval,
@@ -530,8 +461,6 @@ private fun ChatContent(
                         onDeny = onDeny,
                     )
                 }
-                // Ticket 089: a resolved question viewed read-only from its timeline
-                // row occupies the dock — a live pending card waits behind it.
                 uiState.resolvedQuestionView?.let { view ->
                     val card = view.asCardModel()
                     QuestionCard(
@@ -555,17 +484,12 @@ private fun ChatContent(
                         onClose = onCloseResolvedQuestion,
                     )
                 }
-                // Questions are input, not a yes/no guard: the card collects the
-                // answers and stays until the matching `ended` interaction frame.
-                // Minimized (ticket 088): nothing renders — the pending AskUserQuestion
-                // tool row in the timeline reopens the card.
+                // Minimized, the card is reopened from its AskUserQuestion timeline row.
                 if (uiState.resolvedQuestionView == null && !uiState.questionCardMinimized) {
                     uiState.pendingQuestions.firstOrNull()?.let { question ->
                         QuestionCard(
                             question = question,
                             queueSize = uiState.pendingQuestions.size,
-                            // Ticket 156: a sub-agent's question badges itself with the
-                            // asking member's name, exactly like an approval (139).
                             subagentName = uiState.subagentNames[question.agentId],
                             step = uiState.questionStep,
                             selections = uiState.questionSelections,
@@ -583,9 +507,6 @@ private fun ChatContent(
                         )
                     }
                 }
-                // The agent's todo list (ticket 042) and the background-jobs counter
-                // (ticket 092) sit directly above the composer — the shared dock owns
-                // the pills, the sheets and their open state (TodoJobsDock.kt).
                 TodoJobsDock(
                     todos = uiState.todos,
                     jobs = uiState.jobs,
@@ -594,11 +515,6 @@ private fun ChatContent(
                     onOpenJob = onOpenJob,
                     onCancelJob = onCancelJob,
                 )
-                // Live activity (ticket 148, derived since 177): the status line — spinner,
-                // label, elapsed — shows what the generic working state cannot
-                // ("thinking" vs "running a tool" vs "waiting for my approval"). The 1 s
-                // ticker runs only while a status is on screen (an idle agent removes
-                // the whole block, ticker included).
                 uiState.activityStatus?.let { status ->
                     var now by remember { mutableStateOf(Instant.now()) }
                     LaunchedEffect(Unit) {
@@ -614,16 +530,9 @@ private fun ChatContent(
                     isSending = uiState.isSending,
                     isWorking = uiState.isWorking,
                     attachments = uiState.attachments,
-                    // "K3 · high": the chip carries the effective effort next to the model
-                    // (ticket 108 — the session's server-synced choice, else the model's
-                    // default); both hidden until the models fetch lands.
                     modelLabel = uiState.currentModelLabel,
                     modelEffort = uiState.effectiveEffort,
-                    // The permission chip (ticket 141): the session's effective mode,
-                    // hidden until the `agent` frame or a stored pick lands.
                     permissionMode = uiState.currentPermissionMode,
-                    // The swarm chip (ticket 174): seeded and followed from the `agent`
-                    // frame's swarm_mode; its value rides every prompt.
                     swarmMode = uiState.swarmMode,
                     contextUsage = uiState.contextUsage,
                     compactEnabled = canCompact,
@@ -632,8 +541,7 @@ private fun ChatContent(
                     onPermissionClick = { showPermissionPicker = true },
                     onSwarmModeToggle = onSwarmModeToggle,
                     onTextChange = onInputChange,
-                    // Send/Steer both funnel here; bump first so the jump rides
-                    // the same recomposition as the ViewModel's echo append.
+                    // Bump first so the jump rides the same recomposition as the echo.
                     onSend = { scrollToBottomTick++; onSend() },
                     onStop = onStop,
                     onAttach = onAttach,
@@ -646,9 +554,6 @@ private fun ChatContent(
             if (uiState.isReconnecting) {
                 StatusBanner("Connection lost — reconnecting…")
             }
-            // Transient LLM-retry status (ticket 058): the same status-line affordance
-            // as the reconnect banner — while the server backs off and retries the
-            // step's model call, the chat would otherwise look stalled.
             uiState.stepRetry?.let { retry ->
                 StatusBanner(
                     "Model call failed — retrying (attempt ${retry.nextAttempt} of " +
@@ -675,8 +580,6 @@ private fun ChatContent(
                     onOpenJob = onOpenJob,
                     onOpenEditDiff = onOpenEditDiff,
                     onOpenFileContent = onOpenFileContent,
-                    // Tickets 088/089: AskUserQuestion rows never expand — the pending
-                    // row toggles the live card, a resolved row opens its read-only view.
                     onQuestionRowTapped = onQuestionRowTapped,
                     onOpenCompactionSummary = onOpenCompactionSummary,
                     swarmMembers = uiState.swarmMembers,
@@ -736,10 +639,7 @@ private fun ChatContent(
     }
 }
 
-/** The cloud policy's Continue/Cancel gate for a model or effort switch (tickets
- * 167/170): the two values, the optional English hint, and the optional warning
- * highlighted as the destructive consequence. Cancel dismisses without touching any
- * preference. */
+/** Cancel leaves every preference untouched. */
 @Composable
 private fun SwitchConfirmDialog(
     title: String,

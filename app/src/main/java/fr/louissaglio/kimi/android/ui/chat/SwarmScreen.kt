@@ -55,15 +55,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * One `AgentSwarm` call's roster (ticket 134): the member list of a single swarm,
- * addressed by the call's toolCallId. Everything renders live from the
- * [SubagentStreamStore] — the one-to-many link registry names the members, their
- * records feed the rows — so this ViewModel holds no socket and no fetch of its
- * own; the pageOpened/pageClosed pair keeps the store fed exactly like the
- * sub-agent page does (ticket 064's keep-alive, which also rebuilds the roster
- * from the snapshot after process death).
- */
+/** Holds no socket and no fetch: the roster comes from [SubagentStreamStore], whose
+ * keep-alive also rebuilds it after process death. */
 @HiltViewModel
 class SwarmViewModel @Inject constructor(
     private val subagentStore: SubagentStreamStore,
@@ -76,13 +69,8 @@ class SwarmViewModel @Inject constructor(
     private val sessionId: String = routeArgs.sessionId
     private val toolCallId: String = routeArgs.toolCallId
 
-    /** [description] is the swarm call's own label (its `description` arg), null
-     * until the call's args reached the store; the top bar falls back to the bare
-     * title then. [members] are sorted by swarmIndex, nulls in arrival order.
-     * [stoppingMemberIds] latches the ids whose stop call succeeded or is in
-     * flight (ticket 137): the row's Stop disables on tap and stays down — the
-     * wire (the ended task state, outcome killed, else the settled call's result) flips the
-     * member terminal, which hides the button. A failure removes the latch. */
+    /** [description] is null until the call's args reach the store. [stoppingMemberIds]
+     * keeps an id after a successful stop too, until the member turns terminal. */
     data class UiState(
         val sessionId: String,
         val toolCallId: String,
@@ -91,12 +79,9 @@ class SwarmViewModel @Inject constructor(
         val stoppingMemberIds: Set<String> = emptySet(),
     )
 
-    /** One-shot snackbars (the ChatViewModel.Effect pattern). */
     sealed interface Effect {
         val message: String
 
-        /** The stop call failed: the row's Stop re-enables, the member keeps its
-         * true state. */
         data class MemberStopFailed(override val message: String) : Effect
     }
 
@@ -119,24 +104,16 @@ class SwarmViewModel @Inject constructor(
         }
     }
 
-    /** Wired to ON_START. */
     fun onScreenStarted() {
         subagentStore.pageOpened(sessionId)
     }
 
-    /** Wired to ON_STOP. */
     fun onScreenStopped() {
         subagentStore.pageClosed(sessionId)
     }
 
-    /** Stops one running member with the flat `task.stop` control (ticket 179 —
-     * server 2.5.0 dropped REST `:cancel`), the same repository call the jobs sheet
-     * uses, so error surfacing stays consistent. No confirmation (web parity). The
-     * button disables on tap and stays down on success — NO optimistic status flip:
-     * the row settles when the member's ended task state (outcome `killed`, ticket
-     * 135's pin) or the settled call's result lands. An already-ended member just
-     * replies with its state (code 0). An error reply or a dropped socket re-enables
-     * the button and snackbars. */
+    /** No optimistic status flip: the member settles when its ended task state (outcome
+     * `killed`) or the call's result lands. An already-ended member replies with code 0. */
     fun onStopMember(memberId: String) {
         val member = uiState.value.members.firstOrNull { it.id == memberId } ?: return
         if (!member.stoppable || member.id in uiState.value.stoppingMemberIds) return
@@ -155,7 +132,6 @@ class SwarmViewModel @Inject constructor(
 @Composable
 fun SwarmScreen(
     onNavigateBack: () -> Unit,
-    /** A member row opens its own streaming sub-agent page (ticket 045's screen). */
     onOpenSubagent: (String) -> Unit = {},
     viewModel: SwarmViewModel = hiltViewModel(),
 ) {
@@ -164,10 +140,6 @@ fun SwarmScreen(
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect -> snackbarHostState.showSnackbar(effect.message) }
     }
-    // Registers the page while visible (ON_START/ON_STOP pair), exactly like the
-    // sub-agent page: the registration keeps the store fed for as long as a page
-    // of the session is open — by the chat's socket gate when it exists, by the
-    // store's own keep-alive collection otherwise (064).
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onScreenStarted() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onScreenStopped() }
     SwarmContent(
@@ -185,7 +157,6 @@ internal fun SwarmContent(
     uiState: SwarmViewModel.UiState,
     onNavigateBack: () -> Unit,
     onOpenSubagent: (String) -> Unit = {},
-    /** A running member row's trailing Stop (ticket 137), reported by member id. */
     onStopMember: (String) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
@@ -221,15 +192,10 @@ internal fun SwarmContent(
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             if (uiState.members.isEmpty()) {
-                // Deep cold start before the roster replay lands: nothing is known
-                // about the swarm's members yet.
                 EmptyState("No members known yet")
             } else {
                 val progress = SwarmProgress.of(uiState.members, expectedTotal = null, toolRunning = false)
                 Column(Modifier.fillMaxSize()) {
-                    // The summary strip (ticket 135): the same aggregate input as the
-                    // chat's swarm card — the present phases' counts, plus the shared
-                    // model line when every member runs the same model/effort.
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -264,16 +230,7 @@ internal fun SwarmContent(
     }
 }
 
-/** One member of the roster: its live status chip, its label (the record's
- * description, else the subagent type, else the bare id on a deep cold start), the
- * one-line activity under the label (ticket 136 — the last assistant text while
- * working, the suspend cause while suspended, the result/error's first line once
- * terminal) and the open chevron; the whole row is the tap target. A ghost row
- * (a backfilled `not_started` member, ticket 136) has no sub-agent page to open:
- * no chevron, not clickable. A stoppable member ([SubagentStreamStore.SubagentState.stoppable]
- * — running, task id known, no ghost) carries a trailing Stop button (ticket 137,
- * the jobs sheet's close-icon idiom, no confirmation), disabled while its stop
- * call is in flight ([stopping]). */
+/** A ghost member (backfilled, `not_started`) has no sub-agent page to open. */
 @Composable
 private fun SwarmMemberRow(
     member: SubagentStreamStore.SubagentState,
@@ -284,7 +241,6 @@ private fun SwarmMemberRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            // M3: the whole row is the tap target, at least 48dp tall.
             .heightIn(min = 48.dp)
             .clickable(enabled = !member.ghost, onClick = onClick)
             .padding(horizontal = 16.dp),

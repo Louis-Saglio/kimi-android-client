@@ -8,12 +8,7 @@ import fr.louissaglio.kimi.android.data.toUserMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/**
- * The approval card's queue (the [QuestionWizard] collaborator pattern): the pending
- * permission requests in arrival order and the Allow/Deny decision on its head. A
- * logic holder, not a second state source:
- * [ChatViewModel.UiState.pendingApprovals] stays the single state holder.
- */
+/** Holds no state of its own: it updates [ChatViewModel.UiState.pendingApprovals]. */
 internal class ApprovalQueue(
     private val scope: () -> CoroutineScope,
     private val chatRepository: ChatRepository,
@@ -24,13 +19,11 @@ internal class ApprovalQueue(
     private val sendEffect: suspend (ChatViewModel.Effect) -> Unit,
 ) {
 
-    /** Bumped on every approval event (request, end, the ack's reset), so a cold-start
-     * apply racing the live stream drops its stale queue replace. */
+    /** Bumped on every approval event, so a cold-start apply racing the stream drops. */
     private val seedGuard = SeedGuard()
 
-    /** Decides the head of the queue (arrival order). The card clears on the server's
-     * `ended` interaction frame — for our own decisions too (ticket 171) — so a failed
-     * POST leaves the card up and only reports the error. */
+    /** The card clears on the server's `ended` frame, for our own decisions too, so a
+     * failed POST leaves it up. */
     fun decide(approved: Boolean) {
         val approval = state().pendingApprovals.firstOrNull() ?: return
         scope().launch {
@@ -44,9 +37,8 @@ internal class ApprovalQueue(
         seedGuard.bump()
         val approval = event.toPendingApproval()
         updateState {
-            // Deduped by interaction id, in place: the post-ack re-send of a request
-            // the reset already queued must neither double it nor move it behind
-            // newer ones.
+            // In place: the post-ack re-send of a request the reset already queued
+            // must neither double it nor move it behind newer ones.
             val queue = it.pendingApprovals
             it.copy(
                 pendingApprovals = if (queue.any { a -> a.approvalId == event.approvalId }) {
@@ -58,8 +50,7 @@ internal class ApprovalQueue(
         }
     }
 
-    /** An accepted subscribe (ticket 171): the queue becomes the reset snapshots'
-     * pending approvals before the server's re-sent pending frames land. */
+    /** Arrives before the server re-sends the pending request frames. */
     fun onReset(event: SessionEvent.ApprovalsReset) {
         seedGuard.bump()
         updateState { it.copy(pendingApprovals = event.pending.toQueue()) }
@@ -72,19 +63,15 @@ internal class ApprovalQueue(
         }
     }
 
-    /** Guard capture for [applyColdStart]: taken when the cold-start fetch starts. */
     fun captureEvents(): Int = seedGuard.capture()
 
-    /** The transcript's pending interactions are the only REST read of the approvals:
-     * they REPLACE the queue (a decision missed with the stream heals here), unless a
-     * live approval event overtook the fetch. */
+    /** The only REST read of the approvals: replacing the queue heals a decision
+     * missed with the stream. */
     fun applyColdStart(pending: List<PendingApprovalRequest>, eventsAtFetch: Int) {
         if (seedGuard.isStale(eventsAtFetch)) return
         updateState { it.copy(pendingApprovals = pending.toQueue()) }
     }
 
-    // The one approval-card mapping, for both carriers (the transcript's and the
-    // reset's pending requests, the live request frame).
     private fun PendingApprovalRequest.toPendingApproval() =
         ChatViewModel.PendingApproval(approvalId, toolName, summary, agentId, plan)
 

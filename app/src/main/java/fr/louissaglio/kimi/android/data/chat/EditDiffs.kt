@@ -2,26 +2,12 @@ package fr.louissaglio.kimi.android.data.chat
 
 import com.github.difflib.DiffUtils
 
-/**
- * The unified line-diff model of an Edit call (ticket 119): [of] diffs the call's
- * old/new strings line-level (java-diff-utils' Myers — no hand-rolled algorithm, no
- * file fetch or surrounding-context reconstruction) and flattens the patch into
- * display rows for the diff screen: removed/added lines plus the unchanged context,
- * with runs of at least [COLLAPSE_THRESHOLD] context lines folded into one
- * [Row.Collapsed] expander.
- *
- * [Model.addedCount]/[Model.removedCount] are the row chip's "+a −b" and the diff
- * screen's title stats: line counts of the patch's deltas BY TYPE (an INSERT's
- * target lines, a DELETE's source lines, a CHANGE's both) — never raw line splits —
- * so an unchanged trailing newline cannot inflate the numbers.
- */
+/** The counts come from the patch's deltas, never from raw line splits, so an unchanged
+ * trailing newline cannot inflate them. */
 object EditDiffs {
 
-    /** Context runs shorter than this stay expanded. */
     const val COLLAPSE_THRESHOLD = 4
 
-    /** One display row of the unified diff. [Collapsed] carries its hidden context
-     * lines so the screen can reveal them in place. */
     sealed interface Row {
         data class Added(val text: String) : Row
         data class Removed(val text: String) : Row
@@ -34,7 +20,6 @@ object EditDiffs {
         val addedCount: Int,
         val removedCount: Int,
     ) {
-        /** Identical old/new (or both empty): the screen shows "No changes". */
         val hasChanges: Boolean get() = addedCount > 0 || removedCount > 0
     }
 
@@ -45,9 +30,8 @@ object EditDiffs {
         val context = mutableListOf<String>()
         var addedCount = 0
         var removedCount = 0
-        // Position in oldLines up to which the context was consumed: the patch's
-        // deltas carry only the changes (the default diff overload), so the
-        // unchanged runs are the gaps between them.
+        // The default diff overload yields only the changes: the unchanged runs are the
+        // gaps between deltas.
         var cursor = 0
 
         fun flushContext() {
@@ -73,7 +57,6 @@ object EditDiffs {
         return Model(rows, addedCount, removedCount)
     }
 
-    /** "".lines() is [""], which would diff as a CHANGE instead of a pure
-     * addition — an empty string has NO lines. */
+    /** `"".lines()` is `[""]`, which would diff as a change instead of a pure addition. */
     private fun linesOf(text: String): List<String> = if (text.isEmpty()) emptyList() else text.lines()
 }

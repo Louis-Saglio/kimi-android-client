@@ -17,10 +17,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 
-/** One row of a bottom-sheet list (ticket 071), shared by the model picker and the
- * todos sheet: a 48dp target with an optional [leading] glyph, the [title] (with an
- * optional "Default"-style [badge] and a [subtitle]), and a primary ✓ when [checked].
- * A null [onClick] makes the row read-only (the todo list is agent-owned). */
 @Composable
 internal fun SheetCheckRow(
     title: String,

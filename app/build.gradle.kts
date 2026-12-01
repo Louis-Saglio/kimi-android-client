@@ -42,7 +42,7 @@ android {
         release {
             // No release keystore yet: sign with the debug config so the APK is installable.
             signingConfig = signingConfigs.getByName("debug")
-            // Small APK for slow-network installs; smoke-tested via Firebase robo.
+            // Small APK for slow-network installs.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

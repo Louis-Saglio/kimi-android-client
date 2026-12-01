@@ -6,11 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Document glyph (Material Symbols "description", Apache-2.0 path data) marking
- * `Read`/`Write` tool rows (ticket 120) — the file tools, opening the file content
- * screen. `Icon` tints it via `LocalContentColor`, so the fill is black.
- */
+/** Material Symbols "description", Apache-2.0 path data. */
 val DocumentIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Document",

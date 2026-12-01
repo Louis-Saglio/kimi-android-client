@@ -27,15 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.ui.common.formatTokenCount
 
-/**
- * The compaction summary screen (ticket 130): a static snapshot fed by the
- * [CompactionSummaryStore] entry staged at divider-tap time — no ViewModel, the
- * file-content screen's precedent. The summary is model-generated markdown, rendered
- * by the chat's [MarkdownBody]; the top bar carries the token delta when the divider
- * knew it (live only — the numbers are not persisted server-side). A store miss
- * (process death with this screen on top) renders the missing-content state, with Back
- * as the way out.
- */
+/** A null [entry] is a store miss: the process died with this screen on top. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompactionSummaryScreen(
@@ -77,8 +69,6 @@ fun CompactionSummaryScreen(
             if (entry == null) {
                 MissingSummaryState(onNavigateBack)
             } else {
-                // Same body shape as FileContentScreen: capped and centered on large
-                // screens, selectable content scrolling vertically.
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     SelectionContainer {
                         Column(
@@ -98,9 +88,6 @@ fun CompactionSummaryScreen(
     }
 }
 
-/** The store-miss state (process death with this screen on top): the file-content
- * screen's error-state shape, Back the only action — re-tapping the divider re-stages
- * the entry. */
 @Composable
 private fun MissingSummaryState(onNavigateBack: () -> Unit) {
     Column(

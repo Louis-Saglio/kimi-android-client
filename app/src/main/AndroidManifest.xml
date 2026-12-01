@@ -27,7 +27,7 @@
                 <data android:scheme="kimi-code" android:host="session" />
             </intent-filter>
         </activity>
-        <!-- Content Uris for downloaded history attachments opened in other apps (ticket 034). -->
+        <!-- Content Uris for downloaded history attachments opened in other apps. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

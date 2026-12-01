@@ -6,11 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Raised-hand glyph (Material Icons "pan_tool", Apache-2.0 path data) for the
- * permission picker sheet's "Always Ask" row (ticket 141). `Icon` tints it via
- * `LocalContentColor`, so the fill is black.
- */
+/** Material Icons "pan_tool", Apache-2.0 path data. */
 val HandIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Hand",

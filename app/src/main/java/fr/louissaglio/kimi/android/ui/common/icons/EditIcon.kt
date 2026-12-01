@@ -6,11 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Pencil glyph (Material Symbols "edit", Apache-2.0 path data) marking `Edit` tool
- * rows (ticket 119) — the tool that rewrites file content, opening the diff screen.
- * `Icon` tints it via `LocalContentColor`, so the fill is black.
- */
+/** Material Symbols "edit", Apache-2.0 path data. */
 val EditIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Edit",

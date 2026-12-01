@@ -40,10 +40,6 @@ import fr.louissaglio.kimi.android.ui.common.icons.ImageIcon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** An image of a history user message (ticket 034): a bounded-decode thumbnail —
- * the bytes come from the inline base64 or, for file-referenced sources, from a
- * /files or session-media fetch (ticket 104). A failed resolve falls back to the
- * generic sheet glyph; a tap opens the full-screen viewer. */
 @Composable
 internal fun HistoryImageThumbnail(
     image: ChatMessage.Part.Image,
@@ -98,10 +94,7 @@ internal fun HistoryImageThumbnail(
     }
 }
 
-/** A non-image attachment inside a history bubble (tickets 034/160): a media-type glyph
- * (image files get the image glyph, anything else the generic sheet), name and size.
- * Tappable only when the fileId was recovered from the materialized path — the tap
- * downloads the bytes and opens them in another app. */
+/** Tappable only when the fileId could be recovered from the materialized path. */
 @Composable
 internal fun AttachmentChipRow(attachment: ChatMessage.Part.Attachment, onClick: () -> Unit) {
     val shape = MaterialTheme.shapes.small
@@ -150,8 +143,6 @@ internal fun AttachmentChipRow(attachment: ChatMessage.Part.Attachment, onClick:
     }
 }
 
-/** Tap-to-dismiss full-screen image viewer (ticket 034): the bytes resolve like the
- * thumbnail's, decoded bounded so a megapixel photo never lands in memory at full size. */
 @Composable
 internal fun FullScreenImageViewer(
     image: ChatMessage.Part.Image,
@@ -169,8 +160,7 @@ internal fun FullScreenImageViewer(
                 .clickable(onClick = onDismiss),
             contentAlignment = Alignment.Center,
         ) {
-            // Same resolve-then-mark dance as the thumbnail: without [resolved] a
-            // failed load would spin forever (ticket 071).
+            // Without [resolved] a failed load would spin forever.
             var resolved by remember(image) { mutableStateOf(false) }
             val bitmap by produceState<ImageBitmap?>(initialValue = null, image) {
                 val bytes = loadImageBytes(image)
@@ -188,7 +178,6 @@ internal fun FullScreenImageViewer(
                     contentScale = ContentScale.Fit,
                 )
             } else if (resolved) {
-                // The thumbnail's failure fallback: the generic sheet glyph.
                 CopyGlyph(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     background = MaterialTheme.colorScheme.surfaceVariant,

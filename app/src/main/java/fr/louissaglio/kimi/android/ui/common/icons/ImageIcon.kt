@@ -6,12 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Image glyph (Material Icons "image", Apache-2.0 path data) marking
- * `ReadMediaFile` tool rows (ticket 125) — the one meta row with a bespoke
- * glyph; the other meta tools keep the generic tool icon. `Icon` tints it via
- * `LocalContentColor`, so the fill is black.
- */
+/** Material Icons "image", Apache-2.0 path data. */
 val ImageIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Image",
