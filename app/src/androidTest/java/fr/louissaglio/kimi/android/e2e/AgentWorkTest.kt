@@ -13,6 +13,7 @@ import fr.louissaglio.kimi.android.e2e.Model.hold
 import fr.louissaglio.kimi.android.e2e.Model.say
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -183,6 +184,96 @@ class AgentWorkTest : E2eTest() {
             compose.onAllNodes(hasContentDescription("Message input") and hasText("Agent(resume=", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun aSubAgentsApprovalNamesTheAskingSubAgent() {
+        val sub = "$marker-sub"
+        Bench.script(
+            marker,
+            call("Agent", "description" to "Asker $marker", "prompt" to "$sub run something"),
+            say("The asker finished"),
+        )
+        Bench.script(sub, call("Bash", "command" to "echo from-the-sub", "description" to "Sub command $marker"), say("Ran it"))
+        openNewSession() // Always Ask: the sub-agent's command needs approval
+
+        send("$marker delegate a command")
+
+        waitForText("Sub-agent", substring = true)
+        waitForText("Permission request")
+        compose.onAllNodes(hasText("Allow") and hasClickAction()).onFirst().performClick()
+        waitForText("The asker finished")
+    }
+
+    @Test
+    fun aSwarmShowsItsMembersAndTheirProgress() {
+        openSwarmWithAHeldMember()
+
+        waitForText("Swarm $marker #2")
+        waitForText("Working") // the held member
+        waitForText("Completed") // the other one
+        Bench.releaseHold(heldMember)
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForText("The swarm is done")
+    }
+
+    @Ignore("Fails on server 2.5.3: the member's Stop answers \"Server unreachable\" after 15 s and the member keeps running (docs/e2e-coverage.md, gaps)")
+    @Test
+    fun aSwarmMemberCanBeStopped() {
+        openSwarmWithAHeldMember()
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Stop") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasContentDescription("Stop") and isEnabled()).onFirst().performClick()
+
+        eventually { Bench.requestStates("$marker-m").contains("aborted") }
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForText("The swarm is done")
+    }
+
+    private val heldMember get() = "$marker-hold"
+
+    /** A two-member swarm whose first member to ask is held mid-reply; ends on its roster. */
+    private fun openSwarmWithAHeldMember() {
+        val member = "$marker-m"
+        Bench.script(
+            marker,
+            call(
+                "AgentSwarm",
+                "description" to "Swarm $marker",
+                "prompt_template" to "$member check {{item}}",
+                "items" to JSONArray(listOf("alpha", "beta")),
+            ),
+            say("The swarm is done"),
+        )
+        // Both members share the lane: the first to ask is held, the second answers.
+        Bench.script(member, hold(heldMember, after = 1, step = say("Still ", "checking")), say("Checked"))
+        openNewSession(permissionMode = NEVER_ASK)
+
+        compose.onNodeWithContentDescription("Swarm mode").performClick() // only the user can turn it on
+        send("$marker fan out")
+        Bench.awaitHold(heldMember)
+
+        waitForText("2 members")
+        compose.onAllNodes(hasContentDescription("Open swarm", substring = true) and hasClickAction())
+            .onFirst().performClick()
+        waitForText("Swarm $marker #1")
+    }
+
+    @Test
+    fun goalToolsShowLeanRows() {
+        Bench.script(
+            marker,
+            call("CreateGoal", "objective" to "Ship the $marker release"),
+            call("UpdateGoal", "status" to "complete"),
+            say("Goal reached"),
+        )
+        openNewSession(permissionMode = NEVER_ASK)
+
+        send("$marker set a goal")
+
+        waitForText("Goal reached")
+        waitForText("Ship the $marker release")
     }
 
     private fun todos(vararg items: Pair<String, String>): JSONObject =

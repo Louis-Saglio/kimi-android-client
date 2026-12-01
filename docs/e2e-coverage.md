@@ -5,7 +5,7 @@ What the end-to-end suite (`app/src/androidTest/.../e2e`, see
 server, feature by feature. A feature is covered when its scenarios pass against
 the server version pinned in `e2e/versions.env`. Ticket numbers point to `done/`.
 
-Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
+Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · ⏸ deferred (reason given).
 
 ## Connection and settings
 
@@ -65,7 +65,7 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 | "Never Ask" runs commands without asking | 141 | ✅ `ApprovalTest` |
 | The permission mode stays with the session | 141, 165 | ✅ `ApprovalTest` |
 | A plan review card shows the plan; approving it ends planning | 173 | ✅ `ApprovalTest` |
-| A sub-agent's approval carries its badge | 139, 156 | ⬜ |
+| A sub-agent's approval carries its badge | 139, 156 | ✅ `AgentWorkTest` |
 
 ## Questions
 
@@ -88,7 +88,7 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 | An Edit opens its diff | 119 | ✅ `ToolTest` |
 | A Read or Write opens the file content | 120 | ✅ `ToolTest` |
 | Glob and Grep show their results | 122, 123 | ✅ `ToolTest` |
-| Meta tools (plan mode, goal, skill) show lean rows | 124, 125 | ⬜ |
+| Goal tools show lean rows | 124, 125 | ✅ `AgentWorkTest` |
 | A turn's file changes list, with before/after | 149, 150 | ✅ `ToolTest` |
 
 ## Model, effort, context
@@ -109,7 +109,8 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 | A sub-agent spawn row opens its live page | 044, 045, 157, 182 | ✅ `AgentWorkTest` |
 | A finished sub-agent's page offers Continue with its resume call | 158 | ✅ `AgentWorkTest` |
 | A foreground agent can be sent to the background | 138 | ✅ `AgentWorkTest` |
-| A swarm shows its members and progress; a member can be stopped | 134–137, 140, 174 | ⬜ |
+| Swarm mode on, a swarm shows its members and progress | 134–136, 140, 174 | ✅ `AgentWorkTest` |
+| A swarm member can be stopped | 137 | ❌ `AgentWorkTest` (`@Ignore`): fails on 2.5.3, see gaps |
 
 ## Deferred
 
@@ -137,3 +138,8 @@ Each becomes a ticket.
   "no title"). Commit "fix(sessions): keep the row title…".
 - Relative dates read "In 0 minutes" when the device clock is a few seconds
   behind the server's; a small future skew should read as now.
+- Stopping a swarm member fails: the Stop shows "Server unreachable" after
+  about 15 s (the socket's control timeout) and the member keeps running. Most
+  likely the server never answers the `task.stop` the app sends for a member
+  (unverified: wrong agent id or an unsupported control on 2.5.3?); a timeout
+  also deserves a better message than "Server unreachable".
