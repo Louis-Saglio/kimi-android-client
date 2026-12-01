@@ -3251,30 +3251,22 @@ The drift from 0.29.2 to 0.31.0 was likewise **minor**; its changes:
   longer carries `id: null` — the `id` key is **absent** (backward compatible
   for clients that treat spliced-message ids as optional, as advised since
   0.29.0).
-- **Environment note:** the `kimi-web.service` unit now runs with
-  `PrivateTmp=yes`, so host-side `/tmp` directories (the old throwaway cwd)
-  are invisible to the server —
-  the throwaway-session examples below use `/path/to/project` instead.
-
-Server updates are installed by the
-`kimi-nightly-update` systemd timer (see `scripts/`), which re-verifies this
-protocol after every update.
 
 ## Base URL & auth
 
 | Path | Base URL | Auth |
 |---|---|---|
-| Local (this VPS) | `http://127.0.0.1:58627` | Bearer token (server-native) |
-| Remote (Tailscale) | `http://100.64.0.1` | Bearer token, via Caddy |
-| Remote (public HTTPS) | `https://agent.example.com:8443` | Bearer token, via Caddy |
+| Local (`kimi web` default) | `http://127.0.0.1:58627` | Bearer token (server-native) |
+| Remote (e.g. Tailscale) | `http://100.64.0.1` | Bearer token, through any reverse proxy |
+| Remote (public HTTPS) | `https://agent.example.com` | Bearer token, through a TLS reverse proxy |
 
 - REST API root is `<base>/api/v1`.
 - Auth is the server's native bearer-token auth (`--dangerous-bypass-auth` is NOT
   used): `Authorization: Bearer <token>` on every request, i.e.
   `curl -H "Authorization: Bearer <token>" http://100.64.0.1/api/v1/...`.
   The token lives in `/path/to/server.token` (mode 600); rotate
-  with `kimi web rotate-token`. Caddy proxies the header through untouched. The
-  same header must be present on the WebSocket handshake.
+  with `kimi web rotate-token`. A reverse proxy must pass the header through
+  untouched. The same header must be present on the WebSocket handshake.
 - **`GET /api/v1/healthz` is public** — it answers `200` with no token at all,
   so it cannot validate credentials. Use **`GET /api/v1/meta`** as the
   credential check endpoint: `200` ⇒ token valid, `401` ⇒ missing or invalid.
@@ -3740,11 +3732,7 @@ top-level `cwd` spellings are still accepted and derive the same workspace
 (when several are sent they must agree — a mismatch answers `40001`). A
 project root is expected; the server auto-creates a workspace for new roots. A
 non-existent root is refused with envelope code `40409` over HTTP 200.
-**Note for this VPS:** the `kimi-web.service` unit runs with `PrivateTmp=yes`,
-so the server's `/tmp` is a private namespace — host-side `/tmp` directories
-are invisible to it. Use a path outside `/tmp` instead; the throwaway-session
-examples in this document use `/path/to/project` (pre-created, owned by the
-`ubuntu` user the service runs as).
+The examples in this document use `/path/to/project` as the project root.
 
 ```bash
 curl -s -X POST http://127.0.0.1:58627/api/v1/sessions \
@@ -5799,7 +5787,7 @@ child's own conversation lives under `GET .../agents/{agent_id}/turns`.
 ws://127.0.0.1:58627/api/v1/ws?client_id=<unique client id>
 ```
 
-(`wss://` when the base is https; remotely the upgrade goes through Caddy and
+(`wss://` when the base is https; through a reverse proxy the upgrade
 needs the same Bearer token as REST, as a header or the subprotocol
 `kimi-code.bearer.<token>`.)
 
