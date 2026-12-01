@@ -24,6 +24,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A session created from the list opens its chat | 008, 028 | ✅ `SessionsTest` |
 | An existing session opens with its history | 004, 005 | ✅ `SessionsTest` |
 | Rows show title, workspace and relative date | 004, 113, 114 | ✅ `SessionListTest` |
+| An untitled session is named after its workspace folder, in its row and in the chat's top bar | 206 | ✅ `SessionListTest` |
 | Long-pressing a row reveals its full name | 117 | ✅ `SessionListTest` |
 | The list pages in older sessions | 010 | ✅ `SessionListTest` |
 | Grouped by workspace, with per-group "show more" | 115, 116 | ✅ `SessionListTest` |
@@ -133,6 +134,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 | Relative dates read "In 0 minutes" when the device clock lags the server's by a few seconds | 220 |
 | Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
 | Running tool output only shows when the tool ends (server 2.5.3 sends it then) | 205 |
+| On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
 | Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
 
 ## Migration to server 2.8.1

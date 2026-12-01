@@ -3719,14 +3719,25 @@ Session object, verified live on 2.8.1 (create/list/get share it):
   (including `view`) and a mismatch answers `40001`.
 - Sessions of deleted workspaces stay hidden from every view (2.5.1 rule).
   `last_prompt` still redacts session-dir attachment paths.
-- The app's grouped screen moves from `/api/v2/sessions` to this route
-  (ticket 207); the row DTO moves to `activity`/`last_turn_outcome`/
-  `workspace_root` (ticket 206).
+- **Index lag (verified on the 2.8.1 bench).** With the default
+  `[database] base = true`, the list reads a session index that is rebuilt
+  when a workspace appears. The session that creates a new workspace answers
+  in the list at once, drops out of it about 0.3 s later and comes back at
+  the next reconciliation, 20–60 s later; sessions created meanwhile or
+  shortly before can drop out with it. `GET /api/v1/sessions/{id}` still
+  answers. With `base = false` the list reads the session files and never
+  lags (the bench runs that way).
+- The app reads `id`, `title`, `workspace_root` (else `cwd`), `updated_at`,
+  `activity` (running unless `idle`), `pending_interaction`,
+  `last_turn_outcome` (`interrupted` lights the row's badge), `archived` and
+  `archived_at`. The grouped screen still calls `/api/v2/sessions`
+  (ticket 207).
 
 
 ### Create — `POST /api/v1/sessions`
 
-Body: `{"workspace_root": "<project root>"}`, optional top-level `"title"`.
+Body: `{"workspace_root": "<project root>"}`, optional top-level `"title"`
+(what the app sends).
 The 2.8.0 field is `workspace_root`; the legacy `{"metadata":{"cwd":…}}` and
 top-level `cwd` spellings are still accepted and derive the same workspace
 (when several are sent they must agree — a mismatch answers `40001`). A
@@ -6233,6 +6244,17 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
 
+- 2026-12-02 probes on `2.8.1` through the end-to-end bench:
+  - **Session list lag.** A session created in a new workspace listed at
+    once, was missing from `GET /api/v1/sessions` from about 0.3 s after its
+    creation, and listed again 20–58 s later (five trials), when the server
+    logged `session index reconciliation repaired drift` or a new index
+    generation. A second session in the same workspace did not lag. With
+    `[database] base = false` none lagged. See Sessions → List.
+  - **Create.** `{"workspace_root": …}` alone creates the session; without a
+    `title` it answers `"title":""`, and the list shows it with no
+    `last_turn_outcome` until a turn ends. A turn stopped with `:cancel`
+    reads `activity:"idle"`, `last_turn_outcome:"interrupted"`.
 - 2026-12-01 probes on `2.8.1` through the end-to-end bench (`e2e/bench.mts`:
   the real server with the scripted fake model; frames captured on a
   subscribed socket). No drift; seven facts this document lacked or had only

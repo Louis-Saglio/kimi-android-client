@@ -502,7 +502,7 @@ class SessionListViewModel @Inject constructor(
             uiState.update { it.copy(isCreating = true) }
             sessionsRepository.createSession(
                 settings = settingsRepository.current(),
-                cwd = cwd,
+                workspaceRoot = cwd,
                 title = uiState.value.newSessionTitle.trim().ifBlank { null },
             ).onSuccess { session ->
                 // Cancel in-flight loads first so a stale page landing after the

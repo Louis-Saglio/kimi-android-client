@@ -1,6 +1,7 @@
 package fr.louissaglio.kimi.android.e2e
 
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
@@ -24,15 +25,20 @@ class SessionsTest : E2eTest() {
     @Test
     fun aSessionCreatedFromTheListOpensItsChat() {
         Bench.script(marker, say("Ready in the new session"))
+        val folder = "new-$marker"
+        val dir = Bench.createDirectory(folder)
 
         compose.onNodeWithContentDescription("New session").performClick()
         compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog())).onFirst()
-            .performTextReplacement(Bench.info.workspace)
+            .performTextReplacement(dir)
         compose.onNodeWithText("Create").performClick()
         waitForDescription("Message input")
 
         send("$marker hello")
         waitForText("Ready in the new session")
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForInList(hasText("$folder · ", substring = true) and hasClickAction())
     }
 
     @Test

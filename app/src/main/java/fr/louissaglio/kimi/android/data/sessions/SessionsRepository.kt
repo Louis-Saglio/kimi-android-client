@@ -9,7 +9,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 
 /** Every call fails with a [Result.failure] of [fr.louissaglio.kimi.android.data.DataError]
  * and never throws. Settings are passed per call so edits apply at once. */
@@ -79,11 +78,11 @@ class SessionsRepository @Inject constructor(
             json.decodeFromString<Envelope<SessionDto>>(body).toResult().map { it.toDomain() }
         }
 
-    /** Fails when [cwd] does not exist on the server. A null [title] gets the server's
-     * default. */
-    suspend fun createSession(settings: ServerSettings, cwd: String, title: String?): Result<Session> {
+    /** Fails (40409) when [workspaceRoot] does not exist on the server. A null [title] gets
+     * the server's default. */
+    suspend fun createSession(settings: ServerSettings, workspaceRoot: String, title: String?): Result<Session> {
         val body = api.jsonBody {
-            putJsonObject("metadata") { put("cwd", cwd) }
+            put("workspace_root", workspaceRoot)
             if (title != null) put("title", title)
         }
         return api.post(settings, "/api/v1/sessions", body) { responseBody ->

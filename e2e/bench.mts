@@ -162,6 +162,12 @@ await writeFile(
     'support_efforts = ["low", "high"]',
     'default_effort = "low"',
     '',
+    // The session index read model re-indexes when a workspace appears and drops the
+    // sessions created meanwhile from GET /api/v1/sessions until its next reconciliation
+    // (up to a minute). Without it the list reads the session files.
+    '[database]',
+    'base = false',
+    '',
   ].join('\n'),
 );
 

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +38,21 @@ class SessionListTest : E2eTest() {
         refreshList()
 
         waitForRow(title, hasText("proj-$marker · ", substring = true))
+    }
+
+    @Test
+    fun anUntitledSessionIsNamedAfterItsWorkspaceFolder() {
+        val folder = "untitled-$marker"
+        val id = Bench.createSession(cwd = Bench.createDirectory(folder))
+
+        refreshList()
+        waitForRowInList(folder)
+
+        App.openSession(id)
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodesWithText(folder, substring = false).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertFalse(isShown(id))
     }
 
     @Test

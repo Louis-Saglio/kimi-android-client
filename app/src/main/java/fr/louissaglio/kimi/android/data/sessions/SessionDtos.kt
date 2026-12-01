@@ -16,18 +16,24 @@ data class SessionListData(
 @Serializable
 data class SessionDto(
     val id: String,
+    @SerialName("workspace_id") val workspaceId: String? = null,
+    /** The project root. Optional in the wire schema, where [cwd] still mirrors it. */
+    @SerialName("workspace_root") val workspaceRoot: String? = null,
+    val cwd: String? = null,
     val title: String? = null,
     @SerialName("updated_at") val updatedAt: String = "",
-    val busy: Boolean = false,
-    /** "none" | "approval" | "question". */
+    /** "idle" | "turn" | "background": background is detached work after the main turn. */
+    val activity: String = "idle",
+    /** "none" | "approval" | "question"; absent on some cold sessions. */
     @SerialName("pending_interaction") val pendingInteraction: String = "none",
-    /** "completed" | "cancelled"; null on sessions that never ran a turn. */
-    @SerialName("last_turn_reason") val lastTurnReason: String? = null,
+    /** "completed" | "interrupted" | "failed"; null before the first ended turn. */
+    @SerialName("last_turn_outcome") val lastTurnOutcome: String? = null,
     val archived: Boolean = false,
     /** Null on sessions that are not archived. */
     @SerialName("archived_at") val archivedAt: String? = null,
-    val metadata: SessionMetadataDto? = null,
-)
+) {
+    val root: String? get() = workspaceRoot ?: cwd
+}
 
 @Serializable
 data class SessionArchiveData(
@@ -45,27 +51,22 @@ data class SessionTakeoverData(
     @SerialName("taken_over") val takenOver: Boolean = false,
 )
 
-@Serializable
-data class SessionMetadataDto(
-    val cwd: String? = null,
-)
-
 // Top-level so SessionListSocket maps the event.session.created payload, which has the
 // same shape, with it.
 internal fun SessionDto.toDomain(): Session = Session(
     id = id,
     title = title?.takeIf { it.isNotBlank() },
-    cwd = metadata?.cwd,
+    cwd = root,
     updatedAt = runCatching { Instant.parse(updatedAt) }.getOrDefault(Instant.EPOCH),
-    isRunning = busy,
+    isRunning = activity != "idle",
     isAwaitingInteraction = isAwaitingInteraction(pendingInteraction),
-    isLastTurnInterrupted = lastTurnReason == "cancelled",
+    isLastTurnInterrupted = lastTurnOutcome == "interrupted",
 )
 
 internal fun SessionDto.toArchivedDomain(): ArchivedSession = ArchivedSession(
     id = id,
     title = title?.takeIf { it.isNotBlank() },
-    cwd = metadata?.cwd,
+    cwd = root,
     archivedAt = archivedAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
     updatedAt = runCatching { Instant.parse(updatedAt) }.getOrDefault(Instant.EPOCH),
 )

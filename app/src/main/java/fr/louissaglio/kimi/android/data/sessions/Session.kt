@@ -6,12 +6,14 @@ data class Session(
     val id: String,
     /** Null when the server sent no usable title. */
     val title: String?,
+    /** The workspace root. */
     val cwd: String?,
     val updatedAt: Instant,
+    /** A main turn or detached background work is running. */
     val isRunning: Boolean,
     val isAwaitingInteraction: Boolean,
-    /** The last turn ended "cancelled" (abort, crash, server restart mid-turn); a later
-     * completed turn clears it. */
+    /** The last turn ended interrupted (stopped, or cut by a crash or a server restart);
+     * a later completed turn clears it. */
     val isLastTurnInterrupted: Boolean = false,
 )
 
