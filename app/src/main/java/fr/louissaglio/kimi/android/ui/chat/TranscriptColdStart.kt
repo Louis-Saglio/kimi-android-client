@@ -159,14 +159,6 @@ class TranscriptColdStart @Inject constructor(
         return result
     }
 
-    /** Joins every fetch still running on this singleton's scope, for tests — forgotten
-     * (cancelled) ones included: a ViewModel's cancellation never stops a fetch, so
-     * joining in tearDown keeps a late response from resuming on Main after resetMain
-     * (the ticket-049 leak class, like [SubagentStreamStore.keepAliveJob]). */
-    internal suspend fun awaitInFlight() {
-        scope.coroutineContext.job.children.toList().forEach { it.join() }
-    }
-
     /** The three reads in parallel, then the session-scope apply shared by both
      * fetches: the socket seed, the roster and the `Agent`-call mining (the store
      * records exist before any subscribe, so live frames accumulate from the first one

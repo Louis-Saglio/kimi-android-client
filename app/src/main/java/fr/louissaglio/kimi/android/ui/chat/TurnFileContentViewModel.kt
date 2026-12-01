@@ -26,21 +26,13 @@ import kotlinx.coroutines.launch
  * socket interest.
  */
 @HiltViewModel
-class TurnFileContentViewModel internal constructor(
+class TurnFileContentViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val settingsRepository: SettingsRepository,
-    routeArgs: TurnFileContent,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    // Production entry point (Hilt): the destination's SavedStateHandle is decoded
-    // from the typed route (ticket 083). Local unit tests call the primary
-    // constructor with the route object directly (the JobDetailViewModel pattern).
-    @Inject
-    constructor(
-        chatRepository: ChatRepository,
-        settingsRepository: SettingsRepository,
-        savedStateHandle: SavedStateHandle,
-    ) : this(chatRepository, settingsRepository, savedStateHandle.toRoute<TurnFileContent>())
+    private val routeArgs: TurnFileContent = savedStateHandle.toRoute()
 
     private val sessionId: String = routeArgs.sessionId
     val turnId: Int = routeArgs.turnId

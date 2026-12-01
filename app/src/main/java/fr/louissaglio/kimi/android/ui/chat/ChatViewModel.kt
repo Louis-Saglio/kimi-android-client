@@ -43,7 +43,6 @@ import java.time.Instant
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,57 +62,23 @@ private const val SESSION_OCCUPIED_CODE = 40931
 private const val SESSION_STALE_CODE = 40932
 
 @HiltViewModel
-class ChatViewModel internal constructor(
+class ChatViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val sessionsRepository: SessionsRepository,
     private val settingsRepository: SettingsRepository,
     private val attachmentStore: AttachmentStore,
     private val subagentStore: SubagentStreamStore,
     private val coldStart: TranscriptColdStart,
-    private val routeArgs: Chat,
+    savedStateHandle: SavedStateHandle,
     private val unreadStore: UnreadSessionsStore,
-    // Default mirrors the DI value (AppModule) for direct construction in tests;
-    // pass 0 to publish every delta immediately (the pre-conflation behavior).
     @StreamCoalesceWindowMillis
-    private val streamCoalesceWindowMillis: Long = 100L,
-    // Default mirrors the DI value, like the window above.
+    private val streamCoalesceWindowMillis: Long,
     @DefaultDispatcher
-    private val decodeDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    // A fresh cache per directly constructed (test) ViewModel; Hilt shares the singleton.
-    private val imageBytesCache: ImageBytesCache = ImageBytesCache(),
+    private val decodeDispatcher: CoroutineDispatcher,
+    private val imageBytesCache: ImageBytesCache,
 ) : ViewModel() {
 
-    // Production entry point (Hilt): the destination's SavedStateHandle is decoded
-    // from the typed route (ticket 083). Local unit tests call the primary
-    // constructor with the route object directly instead — toRoute's decode path
-    // needs a real android.os.Bundle, and the JVM android.jar in local tests is a
-    // stub that silently decodes every argument to null.
-    @Inject
-    constructor(
-        chatRepository: ChatRepository,
-        sessionsRepository: SessionsRepository,
-        settingsRepository: SettingsRepository,
-        attachmentStore: AttachmentStore,
-        subagentStore: SubagentStreamStore,
-        coldStart: TranscriptColdStart,
-        savedStateHandle: SavedStateHandle,
-        unreadStore: UnreadSessionsStore,
-        @StreamCoalesceWindowMillis streamCoalesceWindowMillis: Long,
-        @DefaultDispatcher decodeDispatcher: CoroutineDispatcher,
-        imageBytesCache: ImageBytesCache,
-    ) : this(
-        chatRepository,
-        sessionsRepository,
-        settingsRepository,
-        attachmentStore,
-        subagentStore,
-        coldStart,
-        savedStateHandle.toRoute<Chat>(),
-        unreadStore,
-        streamCoalesceWindowMillis,
-        decodeDispatcher,
-        imageBytesCache,
-    )
+    private val routeArgs: Chat = savedStateHandle.toRoute()
 
     private val sessionId: String = routeArgs.sessionId
 
@@ -874,10 +839,6 @@ class ChatViewModel internal constructor(
     // the screen-facing intents, kept as one-line delegates. --------------------------
 
     fun onAttachmentsPicked(uris: List<Uri>) = attachments.onPicked(uris)
-
-    /** Internal because unit tests have no android.net.Uri on the JVM — they drive this
-     * directly instead of going through [onAttachmentsPicked]. */
-    internal suspend fun onAttachmentRead(result: AttachmentStore.ReadResult) = attachments.onRead(result)
 
     fun onAttachmentRemoved(localId: String) = attachments.onRemoved(localId)
 

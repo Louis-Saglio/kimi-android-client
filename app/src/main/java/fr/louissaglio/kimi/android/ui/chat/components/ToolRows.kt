@@ -44,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -225,8 +224,7 @@ private fun SwarmCard(
                     imageVector = SparklesIcon,
                     contentDescription = null,
                     modifier = Modifier
-                        .size(14.dp)
-                        .testTag("toolIconSwarm"),
+                        .size(14.dp),
                     tint = detailColor,
                 )
                 Text(
@@ -260,12 +258,11 @@ private fun SwarmCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SubagentStatusChip(chipStatus, label = chipLabel, modifier = Modifier.testTag("swarmAggregateChip"))
+                SubagentStatusChip(chipStatus, label = chipLabel)
                 Text(
                     text = "${progress.done}/${progress.total}",
                     style = MaterialTheme.typography.labelMedium,
                     color = detailColor,
-                    modifier = Modifier.testTag("swarmDoneTotal"),
                 )
             }
             SwarmPhaseBar(progress)
@@ -275,8 +272,7 @@ private fun SwarmCard(
                 color = detailColor,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp)
-                    .testTag("swarmSubtitle"),
+                    .padding(horizontal = 10.dp),
             )
             progress.modelLine?.let { modelLine ->
                 Text(
@@ -285,8 +281,7 @@ private fun SwarmCard(
                     color = detailColor,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp)
-                        .testTag("swarmModelLine"),
+                        .padding(horizontal = 10.dp),
                 )
             }
         }
@@ -297,27 +292,27 @@ private fun SwarmCard(
  * phase in phase order (queued grey, working primary, suspended warning amber,
  * completed success green, failed error, cancelled grey — the web's colors), the
  * not-yet-spawned remainder as the track so the bar fills as members spawn. One
- * contentDescription summarizes the counts; each segment carries its testTag. */
+ * contentDescription summarizes the counts. */
 @Composable
 private fun SwarmPhaseBar(progress: SwarmProgress) {
     val segments = buildList {
         if (progress.queued > 0) {
-            add(SwarmBarSegment("swarmBarSegmentQueued", MaterialTheme.colorScheme.outlineVariant, progress.queued))
+            add(SwarmBarSegment(MaterialTheme.colorScheme.outlineVariant, progress.queued))
         }
         if (progress.working > 0) {
-            add(SwarmBarSegment("swarmBarSegmentWorking", MaterialTheme.colorScheme.primary, progress.working))
+            add(SwarmBarSegment(MaterialTheme.colorScheme.primary, progress.working))
         }
         if (progress.suspended > 0) {
-            add(SwarmBarSegment("swarmBarSegmentSuspended", MaterialTheme.warningColor, progress.suspended))
+            add(SwarmBarSegment(MaterialTheme.warningColor, progress.suspended))
         }
         if (progress.completed > 0) {
-            add(SwarmBarSegment("swarmBarSegmentCompleted", MaterialTheme.successColor, progress.completed))
+            add(SwarmBarSegment(MaterialTheme.successColor, progress.completed))
         }
         if (progress.failed > 0) {
-            add(SwarmBarSegment("swarmBarSegmentFailed", MaterialTheme.colorScheme.error, progress.failed))
+            add(SwarmBarSegment(MaterialTheme.colorScheme.error, progress.failed))
         }
         if (progress.cancelled > 0) {
-            add(SwarmBarSegment("swarmBarSegmentCancelled", MaterialTheme.colorScheme.outlineVariant, progress.cancelled))
+            add(SwarmBarSegment(MaterialTheme.colorScheme.outlineVariant, progress.cancelled))
         }
     }
     val remainder = progress.total - progress.members
@@ -328,16 +323,14 @@ private fun SwarmPhaseBar(progress: SwarmProgress) {
             .padding(horizontal = 10.dp, vertical = 4.dp)
             .height(4.dp)
             .clip(MaterialTheme.shapes.small)
-            .semantics { contentDescription = progress.countsLine }
-            .testTag("swarmProgressBar"),
+            .semantics { contentDescription = progress.countsLine },
     ) {
         segments.forEach { segment ->
             Box(
                 Modifier
                     .weight(segment.count.toFloat())
                     .fillMaxHeight()
-                    .background(segment.color)
-                    .testTag(segment.tag),
+                    .background(segment.color),
             )
         }
         if (remainder > 0) {
@@ -345,14 +338,13 @@ private fun SwarmPhaseBar(progress: SwarmProgress) {
                 Modifier
                     .weight(remainder.toFloat())
                     .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .testTag("swarmBarSegmentPending"),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             )
         }
     }
 }
 
-private data class SwarmBarSegment(val tag: String, val color: Color, val count: Int)
+private data class SwarmBarSegment(val color: Color, val count: Int)
 
 /** Web-style compact tool row (ticket 022): leading tool icon, name, one-line
  * monospace preview of the input with end-ellipsis, and the status as a glyph —
@@ -606,7 +598,6 @@ internal fun ToolRow(
             // CronCreate/CronDelete by payload, CronList by name: it carries no
             // args), the image glyph for parsed ReadMediaFile calls (ticket 125 —
             // the one meta row with a bespoke glyph), a generic tool icon otherwise.
-            // The tags mark the lookup/cron/media glyphs for the row tests.
             if (activity.name == "Bash") {
                 Text(
                     text = ">_",
@@ -628,20 +619,7 @@ internal fun ToolRow(
                         else -> Icons.Filled.Build
                     },
                     contentDescription = null,
-                    modifier = Modifier
-                        .size(14.dp)
-                        .then(
-                            when {
-                                globPayload != null -> Modifier.testTag("toolIconGlob")
-                                webSearchPayload != null -> Modifier.testTag("toolIconWebSearch")
-                                fetchUrlPayload != null -> Modifier.testTag("toolIconFetchUrl")
-                                grepPayload != null -> Modifier.testTag("toolIconGrep")
-                                cronCreatePayload != null || cronDeletePayload != null || isCronListRow ->
-                                    Modifier.testTag("toolIconCron")
-                                readMediaPayload != null -> Modifier.testTag("toolIconReadMedia")
-                                else -> Modifier
-                            },
-                        ),
+                    modifier = Modifier.size(14.dp),
                     tint = detailColor,
                 )
             }
@@ -1030,7 +1008,7 @@ private fun ToolMediaBlock(
         media.forEach { item ->
             val image = item.toImagePart()
             if (image != null) {
-                Column(Modifier.testTag(TOOL_MEDIA_IMAGE_TAG)) {
+                Column {
                     HistoryImageThumbnail(
                         image = image,
                         loadImageBytes = loadImageBytes,
@@ -1069,11 +1047,6 @@ private fun ToolMediaBlock(
         }
     }
 }
-
-/** Test tag of one tool-result image's container (thumbnail + name caption): a
- * thumbnail still loading or failed has no description of its own, so no user-visible
- * semantics identifies it. Shared with the instrumented tests (ticket 185). */
-internal const val TOOL_MEDIA_IMAGE_TAG = "toolMediaImage"
 
 /** Where an `agent_call` spawn row's tap navigates (ticket 157): the spawn's own deep
  * link — the sub-agent page for a foreground spawn (the 045 link, learned from

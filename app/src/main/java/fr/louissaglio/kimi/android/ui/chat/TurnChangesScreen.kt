@@ -40,7 +40,7 @@ import fr.louissaglio.kimi.android.ui.theme.successColor
 
 /** Stateful entry point of the turn file-changes screen (ticket 149): collects the
  * ViewModel and hands the state to the stateless [TurnChangesScreen] — the
- * FileContent route/screen split, so tests drive the body without Hilt. */
+ * FileContent route/screen split. */
 @Composable
 fun TurnChangesRoute(
     onNavigateBack: () -> Unit,

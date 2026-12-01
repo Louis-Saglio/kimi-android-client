@@ -196,9 +196,6 @@ class SessionSocket @Inject constructor(
         }
     }
 
-    /** True while [sessionId]'s state is held for a left session (tests). */
-    internal fun isRetained(sessionId: String): Boolean = synchronized(released) { sessionId in released }
-
     /** A read of a left session's state makes it the most recently used one. */
     private fun touch(sessionId: String) {
         synchronized(released) { if (released.remove(sessionId)) released.add(sessionId) }

@@ -82,9 +82,8 @@ internal class ChatAttachments(
         }
     }
 
-    /** Handles one store read: stages the chip or surfaces why nothing was staged.
-     * Called by [onPicked] and directly by unit tests (no android.net.Uri on the JVM). */
-    suspend fun onRead(result: AttachmentStore.ReadResult) {
+    /** Handles one store read: stages the chip or surfaces why nothing was staged. */
+    private suspend fun onRead(result: AttachmentStore.ReadResult) {
         when (result) {
             is AttachmentStore.ReadResult.Ok -> {
                 val picked = result.picked

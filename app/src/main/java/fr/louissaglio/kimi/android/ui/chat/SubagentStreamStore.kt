@@ -372,8 +372,6 @@ class SubagentStreamStore @Inject constructor(
          * timeline-bound transcript frame routes through it. */
         val coalescer = DeltaCoalescer(
             windowMillis = streamCoalesceWindowMillis,
-            // Deferred like the store's scope: JVM tests run with window = 0 (no flush
-            // job ever launches) and have no Main dispatcher to reference.
             scope = { scope },
             applyDelta = timeline::apply,
             applyEvent = { event ->
@@ -441,9 +439,7 @@ class SubagentStreamStore @Inject constructor(
         }
     }
 
-    // Lazy: JVM unit tests run with window = 0, which never launches a flush job, and
-    // have no Main dispatcher to reference.
-    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // sessionId → subagentId → record.
     private val records = mutableMapOf<String, MutableMap<String, SubagentRecord>>()
@@ -586,10 +582,6 @@ class SubagentStreamStore @Inject constructor(
         }
     }
 
-    /** The session's keep-alive collection, for tests (joining it in tearDown keeps a
-     * leaked socket coroutine from touching Main after resetMain — ticket 049). */
-    internal fun keepAliveJob(sessionId: String): CoroutineJob? = keepAliveJobs[sessionId]
-
     /** The live funnel: every sub-agent-scoped socket event reaches the record here,
      * plus the main-owned task frames (a spawn's record is its `task` frame —
      * ticket 182). */
@@ -674,8 +666,8 @@ class SubagentStreamStore @Inject constructor(
         resultText: String?,
         rowStatus: ToolStatus,
         // [AGENT_SWARM_TOOL_NAME] takes the swarm branch above, anything else the
-        // plain-`Agent` path below. Defaults to `Agent`: the callers mining
-        // plain-Agent history (TranscriptColdStart, most tests) pass nothing.
+        // plain-`Agent` path below. Defaults to `Agent`: TranscriptColdStart, mining
+        // plain-Agent history, passes nothing.
         toolName: String = AGENT_TOOL_NAME,
     ) {
         if (toolName == AGENT_SWARM_TOOL_NAME) {

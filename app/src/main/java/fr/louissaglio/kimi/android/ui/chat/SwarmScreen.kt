@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -66,21 +65,13 @@ import kotlinx.coroutines.launch
  * from the snapshot after process death).
  */
 @HiltViewModel
-class SwarmViewModel internal constructor(
+class SwarmViewModel @Inject constructor(
     private val subagentStore: SubagentStreamStore,
     private val chatRepository: ChatRepository,
-    private val routeArgs: Swarm,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    // Production entry point (Hilt): the destination's SavedStateHandle is decoded
-    // from the typed route (ticket 083). Tests call the primary constructor with
-    // the route object directly (toRoute needs a real android.os.Bundle).
-    @Inject
-    constructor(
-        subagentStore: SubagentStreamStore,
-        chatRepository: ChatRepository,
-        savedStateHandle: SavedStateHandle,
-    ) : this(subagentStore, chatRepository, savedStateHandle.toRoute<Swarm>())
+    private val routeArgs: Swarm = savedStateHandle.toRoute()
 
     private val sessionId: String = routeArgs.sessionId
     private val toolCallId: String = routeArgs.toolCallId
@@ -242,8 +233,7 @@ internal fun SwarmContent(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .testTag("swarmSummaryStrip"),
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                     ) {
                         Text(
                             text = progress.countsLine,
@@ -323,7 +313,6 @@ private fun SwarmMemberRow(
             IconButton(
                 onClick = onStop,
                 enabled = !stopping,
-                modifier = Modifier.testTag("stopMember:${member.id}"),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Close,

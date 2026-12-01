@@ -63,22 +63,13 @@ import kotlinx.coroutines.launch
  * task controls are not wired — no ticket owns them yet).
  */
 @HiltViewModel
-class JobDetailViewModel internal constructor(
+class JobDetailViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val subagentStore: SubagentStreamStore,
-    routeArgs: JobDetail,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    // Production entry point (Hilt): the destination's SavedStateHandle is decoded
-    // from the typed route (ticket 083). Local unit tests call the primary
-    // constructor with the route object directly (the SubagentViewModel pattern) —
-    // toRoute's decode path needs a real android.os.Bundle.
-    @Inject
-    constructor(
-        chatRepository: ChatRepository,
-        subagentStore: SubagentStreamStore,
-        savedStateHandle: SavedStateHandle,
-    ) : this(chatRepository, subagentStore, savedStateHandle.toRoute<JobDetail>())
+    private val routeArgs: JobDetail = savedStateHandle.toRoute()
 
     private val sessionId: String = routeArgs.sessionId
     private val taskId: String = routeArgs.taskId

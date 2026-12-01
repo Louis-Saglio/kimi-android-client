@@ -27,15 +27,10 @@ import kotlinx.coroutines.launch
  *   structure, not at call sites — ticket 062 proved it gets forgotten (the main
  *   chat's REST refetch path missed the flush its socket twin had).
  *
- * With window = 0 every delta publishes on arrival (the pre-conflation behavior).
  *
  * All methods are confined to the Main dispatcher: the owners' socket collects, the
  * flush loop, and the lifecycle/REST callers all run on — or are called from —
  * Main, keeping the state machine single-threaded.
- *
- * [scope] is a provider, not a value: SubagentStreamStore's JVM unit tests run with
- * window = 0 (no flush job ever launches) and have no Main dispatcher to reference,
- * so the provider must only be invoked when a burst actually opens.
  */
 internal class DeltaCoalescer(
     private val windowMillis: Long,

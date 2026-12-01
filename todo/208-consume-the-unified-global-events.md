@@ -7,7 +7,7 @@
 ## Context
 
 The session list keeps its rows live through its own socket
-(`OkHttpSessionListSocket`), which is cut off on 2.8.1 in two ways.
+(`SessionListSocket`), which is cut off on 2.8.1 in two ways.
 
 **Heartbeat (2.6.0).** The server sends a bare `{"type":"ping"}` every 10 s
 and closes a connection silent for 20 s. The socket answers only a ping with
@@ -39,7 +39,7 @@ former ticket 204).
 
 ## Description
 
-In `OkHttpSessionListSocket` and `data/sessions/SessionDtos.kt`:
+In `SessionListSocket` and `data/sessions/SessionDtos.kt`:
 
 - Answer every `{"type":"ping"}` with `{"type":"pong"}`. Delete the nonce
   parsing, `pongFrame(nonce)`, the `server_hello` case and

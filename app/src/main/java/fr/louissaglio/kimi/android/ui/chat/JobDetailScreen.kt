@@ -168,10 +168,9 @@ private fun JobDetailContent(uiState: JobDetailViewModel.UiState) {
  * is the harness's 600 s fallback — and a determinate bar fills toward the budget,
  * state-driven by the 1 s ticker (no infinite animation; the fraction coerces to
  * 0..1, a job can outlive a stale default). A live-recorded timeout reads
- * "timed out after <budget-or-elapsed>" in place of "failed" (outcome `timed_out`).
- * Internal for the semantics tests. */
+ * "timed out after <budget-or-elapsed>" in place of "failed" (outcome `timed_out`). */
 @Composable
-internal fun JobStatusLine(uiState: JobDetailViewModel.UiState, now: Instant) {
+private fun JobStatusLine(uiState: JobDetailViewModel.UiState, now: Instant) {
     val status = uiState.status ?: return
     val label = when (status) {
         Job.Status.Running -> "running"
@@ -262,10 +261,9 @@ private fun JobSection(title: String, modifier: Modifier = Modifier, content: @C
  * spinner stands in for the block — the rest of the shell already renders from the
  * route-seeded state. A watch error (ticket 180) reads "Output unavailable: …" above
  * the fallback block. In store-backed mode (ticket 098) an explicit placeholder
- * replaces the block: no output channel is wired for a sub-agent-owned task.
- * Internal for the semantics tests. */
+ * replaces the block: no output channel is wired for a sub-agent-owned task. */
 @Composable
-internal fun JobOutputBlock(uiState: JobDetailViewModel.UiState, modifier: Modifier = Modifier) {
+private fun JobOutputBlock(uiState: JobDetailViewModel.UiState, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val blockModifier = Modifier.weight(1f).fillMaxWidth()
         if (uiState.storeBacked) {

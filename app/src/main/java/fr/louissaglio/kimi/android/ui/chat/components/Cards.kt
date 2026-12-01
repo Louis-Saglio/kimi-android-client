@@ -33,14 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
 import fr.louissaglio.kimi.android.data.chat.PendingQuestion
-
-internal const val APPROVAL_PLAN_TAG = "approval_plan"
 
 /** The plan body's cap: about a dozen lines of Markdown on a portrait phone. The
  * effective cap is [PLAN_HEIGHT_FRACTION] of the window height the keyboard leaves
@@ -140,8 +137,7 @@ private fun ApprovalCardBody(
                         modifier = Modifier
                             .heightIn(max = planMaxHeight())
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                            .testTag(APPROVAL_PLAN_TAG),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         MarkdownBody(plan)
                     }

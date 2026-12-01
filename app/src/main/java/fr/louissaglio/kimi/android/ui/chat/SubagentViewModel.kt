@@ -16,7 +16,6 @@ import fr.louissaglio.kimi.android.di.DefaultDispatcher
 import fr.louissaglio.kimi.android.navigation.Subagent
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,39 +36,17 @@ import kotlinx.coroutines.launch
  * the store on every cursor replay.
  */
 @HiltViewModel
-class SubagentViewModel internal constructor(
+class SubagentViewModel @Inject constructor(
     private val subagentStore: SubagentStreamStore,
     private val chatRepository: ChatRepository,
     private val settingsRepository: SettingsRepository,
-    private val routeArgs: Subagent,
-    // Default mirrors the DI value for direct construction in tests.
+    savedStateHandle: SavedStateHandle,
     @DefaultDispatcher
-    private val decodeDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    // A fresh cache per directly constructed (test) ViewModel; Hilt shares the singleton.
-    private val imageBytesCache: ImageBytesCache = ImageBytesCache(),
+    private val decodeDispatcher: CoroutineDispatcher,
+    private val imageBytesCache: ImageBytesCache,
 ) : ViewModel() {
 
-    // Production entry point (Hilt): the destination's SavedStateHandle is decoded
-    // from the typed route (ticket 083). Local unit tests call the primary
-    // constructor with the route object directly instead — toRoute's decode path
-    // needs a real android.os.Bundle, and the JVM android.jar in local tests is a
-    // stub that silently decodes every argument to null.
-    @Inject
-    constructor(
-        subagentStore: SubagentStreamStore,
-        chatRepository: ChatRepository,
-        settingsRepository: SettingsRepository,
-        savedStateHandle: SavedStateHandle,
-        @DefaultDispatcher decodeDispatcher: CoroutineDispatcher,
-        imageBytesCache: ImageBytesCache,
-    ) : this(
-        subagentStore,
-        chatRepository,
-        settingsRepository,
-        savedStateHandle.toRoute<Subagent>(),
-        decodeDispatcher,
-        imageBytesCache,
-    )
+    private val routeArgs: Subagent = savedStateHandle.toRoute()
 
     private val sessionId: String = routeArgs.sessionId
     private val subagentId: String = routeArgs.subagentId

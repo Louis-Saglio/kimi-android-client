@@ -10,13 +10,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import fr.louissaglio.kimi.android.data.attachments.AndroidAttachmentStore
-import fr.louissaglio.kimi.android.data.attachments.AttachmentStore
 import fr.louissaglio.kimi.android.data.network.ApiClient
 import fr.louissaglio.kimi.android.data.network.BearerTokenInterceptor
-import fr.louissaglio.kimi.android.data.sessions.OkHttpSessionListSocket
 import fr.louissaglio.kimi.android.data.sessions.SessionListCache
-import fr.louissaglio.kimi.android.data.sessions.SessionListSocket
 import fr.louissaglio.kimi.android.data.sessions.UnreadSessionsStore
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import java.io.File
@@ -34,7 +30,7 @@ import okhttp3.OkHttpClient
 @Retention(AnnotationRetention.BINARY)
 annotation class ApplicationScope
 
-/** `Dispatchers.Main.immediate`, injected so JVM tests can swap it. */
+/** `Dispatchers.Main.immediate`. */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class MainImmediateDispatcher
@@ -87,16 +83,7 @@ object AppModule {
     @Singleton
     fun provideApiClient(client: OkHttpClient, json: Json): ApiClient = ApiClient(client, json)
 
-    @Provides
-    @Singleton
-    fun provideAttachmentStore(impl: AndroidAttachmentStore): AttachmentStore = impl
-
-    @Provides
-    @Singleton
-    fun provideSessionListSocket(impl: OkHttpSessionListSocket): SessionListSocket = impl
-
-    /** The cache dir is handed over ready-made so the cache stays plain-JVM testable;
-     * filesDir, not cacheDir — the cached list is user-visible state (ticket 111). */
+    /** filesDir, not cacheDir — the cached list is user-visible state (ticket 111). */
     @Provides
     @Singleton
     fun provideSessionListCache(@ApplicationContext context: Context, json: Json): SessionListCache =
