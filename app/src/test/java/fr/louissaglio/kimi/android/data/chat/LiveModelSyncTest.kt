@@ -6,7 +6,6 @@ import fr.louissaglio.kimi.android.data.settings.ServerSettings
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -17,6 +16,7 @@ import org.junit.Test
  * repo). Pins the contract the chip depends on: the models catalog resolves the bound
  * ids to display names. (The binding itself rides the socket's `agent` frame since
  * server 2.5.0 — ticket 177 — covered by SessionSocketTest/ChatViewModelTest.)
+ * Asserts only what holds on any server, never one server's configured models.
  */
 class LiveModelSyncTest {
 
@@ -38,7 +38,9 @@ class LiveModelSyncTest {
     fun `catalog resolves the bound ids and the server default`() = runBlocking {
         assumeLive()
         val models = modelsRepository.models(settings()).getOrThrow()
-        assertTrue(models.any { it.model == "deepseek/deepseek-v4-pro" && it.displayName.isNotBlank() })
-        assertEquals("Kimi Platform/kimi-k3", modelsRepository.defaultModel(settings()))
+        assertTrue("the catalog is empty", models.isNotEmpty())
+        assertTrue(models.all { it.displayName.isNotBlank() })
+        val default = modelsRepository.defaultModel(settings())
+        assertTrue("default model $default is not in the catalog", models.any { it.model == default })
     }
 }
