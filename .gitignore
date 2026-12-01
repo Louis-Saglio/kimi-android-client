@@ -14,7 +14,7 @@ pids
 # Machine-specific, never committed (AGENTS.md, "Public repo hygiene")
 app/google-services.json
 AGENTS.local.md
-scripts/*.local.*
+e2e/local.env
 
 # Build outputs copied around for releases
 *.apk

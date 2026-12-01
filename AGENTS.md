@@ -10,15 +10,13 @@ the `kimi` binary.
 The app only ever runs against the LATEST server version: never keep
 compatibility shims for older server APIs (legacy event shapes, removed error
 codes, superseded fields). When the server drops something, drop it here too —
-`docs/server-api.md` always describes the current version, and the nightly
-drift check keeps the two in sync.
+`docs/server-api.md` always describes the current version.
 
 ## Machine-specific setup: `AGENTS.local.md`
 
 This repository is public. Everything tied to one machine — where the APKs to
-try are published, the e2e runner host, the Firebase project and its
-credentials, the server's hostnames — lives in `AGENTS.local.md`, which is
-gitignored. Read it at the start of every session when it exists; when it does
+try are published, the Firebase project and its credentials, the server's
+hostnames — lives in `AGENTS.local.md`, which is gitignored. Read it at the start of every session when it exists; when it does
 not, the steps it describes do not apply.
 
 ## Public repo hygiene
@@ -26,7 +24,7 @@ not, the steps it describes do not apply.
 Never commit anything machine- or user-specific:
 
 - `app/google-services.json`, `local.properties`, `AGENTS.local.md` and
-  `scripts/*.local.*` are gitignored — keep them that way. Without
+  `e2e/local.env` are gitignored — keep them that way. Without
   `google-services.json` the build simply leaves Firebase Crashlytics out.
 - Commits, docs and tickets carry no personal hostnames, IP addresses,
   credentials or home paths: use placeholders such as `agent.example.com` and
@@ -44,29 +42,25 @@ deterministic and cost nothing. `e2e/versions.env` pins the server version the
 app supports and the testkit commit; `e2e/setup.sh` installs both into a cache
 outside the repo. Scenario rules are in `docs/conventions.md` (Tests).
 
-Run the suite through `scripts/run-e2e.sh` and the `kimi-android-uitest`
-runner, which boots a headless emulator, serializes runs and collects reports —
-never hand-roll an emulator session for the suite. The script reads
-`KIMI_E2E_HOST` (ssh destination of the runner host, or `local` when the runner
-is on this machine) and `KIMI_E2E_RUNNER` (runner path) from the environment or
-from `scripts/e2e.local.env`. In local mode it starts the bench for the run and
-builds the two APKs incrementally in this checkout before handing them to the
-runner; with `--ref` or a remote runner host, the runner builds from a fresh
-copy and the bench must already be running there (`e2e/bench.sh`).
+Run it with `e2e/run.py`. It waits for a free slot (one run per machine, and
+only while the machine's load and free RAM allow it), starts the bench, builds
+the app and test APKs, boots a headless emulator from a clean snapshot and runs
+the scenarios. Its settings (SDK path, thresholds, ports, GPU mode) have
+defaults and can be overridden in the environment or in the gitignored
+`e2e/local.env`; `e2e/run.py --help` lists them. Never hand-roll an emulator
+session for the suite.
 
 ```bash
-scripts/run-e2e.sh                      # current working tree, uncommitted changes included
-scripts/run-e2e.sh --class <FQCN>       # one class (comma-separated for several)
-scripts/run-e2e.sh --ref <branch|sha>   # clean checkout of a ref
-KIMI_SERVER_VERSION=2.8.1 scripts/run-e2e.sh   # try another server version (local mode)
+e2e/run.py                               # this checkout, uncommitted changes included
+e2e/run.py --class <FQCN>[#method]       # some scenarios (comma-separated)
+e2e/run.py --ref <branch|sha>            # a clean build of a commit
+KIMI_SERVER_VERSION=2.8.1 e2e/run.py     # try another server version
 ```
 
 The last stdout line is `RESULT=pass|fail|infra-error REPORT_DIR=<path>`; exit
-codes are 0 pass, 1 test/build failure, 2 infra error, 3 busy or low resources.
-The runner serializes runs and waits for load ≤ 8 and 10 GB free RAM, so it may
-sit idle while its host is busy. Reports (JUnit XML, `summary.json`, logcat,
-Gradle and emulator logs) live in `REPORT_DIR` on the runner host; pull one with
-`ssh "$KIMI_E2E_HOST" 'tar -C <REPORT_DIR> -cz .' | tar xz`.
+codes are 0 pass, 1 test or build failure, 2 infra error, 3 machine busy.
+`REPORT_DIR` holds `summary.json`, `run.log`, `instrument.txt`, `logcat.txt`,
+`gradle.log`, `bench.log`, `emulator.log` and, on failure, `final-screen.png`.
 
 ## Web client source reference
 
@@ -87,5 +81,3 @@ deleted).
   (data layer, chat feature collaborators, streaming, sync).
 - `docs/crashlytics.md` — querying Crashlytics issues and stack traces from
   the command line, and closing verified-fixed issues.
-- `docs/server-drift.md` — the nightly server update + protocol drift check
-  automation in `scripts/`.
