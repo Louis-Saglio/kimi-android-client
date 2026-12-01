@@ -26,40 +26,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Background-bash job screen: one task's information. There is no REST task read: the
- * status, timestamps, description and command come from the task's `task` frames, the
- * session socket's latest state ([ChatRepository.observeTask], recorded from every
- * `task.list`/`task` frame and control reply whichever collection feeds the session).
+ * The server has no REST read for a task: its state comes only from the socket's task
+ * frames. The budget arrives as a route argument because no frame carries it.
  *
- * The Output section streams the task's output with `task.watch`, no polling. While
- * the screen is started (ON_START..ON_STOP) and the session socket has an open
- * connection, ONE watch is sent per connection (`tail_bytes` [TAIL_BYTES]; once output
- * is held, `since_offset` = the UTF-8 byte end of it, so a reconnect or a re-entry
- * neither loses nor duplicates output). Every `task.output` chunk is appended at its
- * byte offset into a bounded [TaskOutputTail] (duplicates ignored, gaps shown as a
- * marker). ON_STOP sends `task.unwatch`; so does the task's end, once the watch's
- * first chunk (the final tail of an already-ended task) arrived: an ended task keeps
- * its last output and is never re-watched. A watch error (`40406` unknown task,
- * `50003` output unreadable) ends the watching: the Output section shows the error
- * and falls back to the task frame's `result_summary`/`error`, like a task without
- * any streamed output.
- *
- * The timeout budget and the timed-out flag arrive as route arguments (resolved from
- * the chat's state at navigation time): no frame exposes the budget. The description
- * and command arrive the same way (the tapped row already carries the call input),
- * seeding the title and the Command section before any frame; a frame's non-blank
- * description/command overwrite them (the server's `Bash: <command>…` when the agent
- * set none). ON_START/ON_STOP also register the page with the socket gate's session
- * page count (the sub-agent page mechanism): the session socket stays collected while
- * this screen is on top, so the task frames keep coming.
- *
- * TWO data modes, split on the route's `ownerAgentId`. null/"main" is the
- * frame-backed mode above, with Stop (`task.stop`). Anything else is the store-backed
- * mode: a sub-agent-owned task. Its status/startedAt/completedAt/timedOut come from
- * the owning record's jobs in [SubagentStreamStore] (fed by the child's task frames,
- * healed by transcript task origins), the Output section shows an explicit
- * unavailable placeholder, and Stop is hidden (the sub-agent page's own task controls
- * are not wired).
+ * One `task.watch` per connection; a re-watch resumes at the held tail's byte end, so
+ * a reconnect neither loses nor duplicates output. An ended task is never re-watched.
  */
 @HiltViewModel
 class JobDetailViewModel @Inject constructor(
@@ -73,17 +44,14 @@ class JobDetailViewModel @Inject constructor(
     private val sessionId: String = routeArgs.sessionId
     private val taskId: String = routeArgs.taskId
 
-    /** Non-null and not the main agent: the task is sub-agent-owned (store-backed mode). */
     private val ownerAgentId: String? = routeArgs.ownerAgentId
+
+    /** A sub-agent-owned task: its status comes from [SubagentStreamStore], with no
+     * output and no Stop. */
     private val storeBacked = ownerAgentId != null && ownerAgentId != MAIN_AGENT_ID
 
-    /** [status] null = no task state seen yet. [budgetSeconds]/[budgetIsDefault]/
-     * [timedOut] are seeded from the route arguments: the effective kill budget (null =
-     * no budget UI), whether it is the harness's 600 s default (labeled), and whether
-     * the task ended `timed_out` (a frame sets it too). [description]/[command] are
-     * seeded from the route arguments as well (the tapped row's call input) so the
-     * title and the Command section render before any frame; a frame overwrites both
-     * when it carries them. */
+    /** [status] is null until a task state is seen; [budgetSeconds] null means no
+     * budget UI. */
     data class UiState(
         val taskId: String,
         val description: String? = null,
@@ -91,19 +59,12 @@ class JobDetailViewModel @Inject constructor(
         val startedAt: Instant? = null,
         val completedAt: Instant? = null,
         val command: String? = null,
-        /** The streamed output tail, else the ended task frame's
-         * `result_summary`/`error`; null = nothing to show. */
         val output: String? = null,
-        /** The watch's error reply (`40406`/`50003`), shown above the fallback. */
         val outputError: String? = null,
         val budgetSeconds: Int? = null,
         val budgetIsDefault: Boolean = false,
         val timedOut: Boolean = false,
-        /** Store-backed mode: the task is sub-agent-owned; status comes from the
-         * SubagentStreamStore's records; no output tail and no Stop. */
         val storeBacked: Boolean = false,
-        /** True while a `task.watch` waits for its first chunk with no output held
-         * yet (the Output section's placeholder). */
         val isLoading: Boolean = false,
     )
 
@@ -120,38 +81,32 @@ class JobDetailViewModel @Inject constructor(
             ),
         )
 
-    /** One-shot snackbars (the ChatViewModel.Effect pattern). */
     sealed interface Effect {
         val message: String
 
-        /** The Stop request failed — the job is presumably still running. */
         data class StopFailed(override val message: String) : Effect
     }
 
     private val _effects = Channel<Effect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
 
-    // The output watch: main-thread state, mutated from viewModelScope.
+    // Main-thread state, mutated from viewModelScope.
     private var tail = TaskOutputTail()
     private var task: TaskState? = null
     private var started = false
     private var connectionId: Long? = null
 
-    /** The connection the live watch was sent on; null = no watch. A newer
-     * [connectionId] means the watch died with its connection. */
+    /** Null means no live watch. */
     private var watchedOn: Long? = null
 
-    /** Bumped per watch so a stale reply (an unwatched or superseded watch) is ignored. */
+    /** Bumped per watch so a stale reply is ignored. */
     private var watchGeneration = 0
 
-    /** The current watch's first chunk arrived (an ended task's final tail is in). */
     private var tailArrived = false
 
-    /** No more watching: the ended task's output is complete, or the server refused. */
+    /** The ended task's output is complete, or the server refused the watch. */
     private var watchDone = false
 
-    /** Unanswered watches re-sent on the current connection; reset by a reply or a new
-     * connection. */
     private var watchRetries = 0
 
     init {
@@ -164,13 +119,6 @@ class JobDetailViewModel @Inject constructor(
         }
     }
 
-    /** Store-backed mode: the owning record's jobs are the ONLY status channel, fed by
-     * the child's task frames while the screen's socket-gate registration keeps the
-     * session socket collected, and healed on a cold open by the transcript's `task`
-     * turn origins (the sub-agent page's transcript fetch rides the same store). The
-     * seeded title/command/budget stay the route's; a screen whose task has neither a
-     * frame nor a fetched transcript page yet shows those seeds with an empty status
-     * line. */
     private fun collectStoreJob() {
         val owner = ownerAgentId ?: return
         viewModelScope.launch {
@@ -188,10 +136,8 @@ class JobDetailViewModel @Inject constructor(
         }
     }
 
-    /** Frame-backed mode: every state the socket records for the main agent's task
-     * replaces the screen's task fields. A task this process never saw a frame for (it
-     * ended before the subscription: ended tasks are never re-listed) keeps the route
-     * seeds with an empty status line. */
+    /** A task that ended before the subscription never gets a frame: the server does
+     * not re-list ended tasks. */
     private fun collectTaskFrames() {
         viewModelScope.launch {
             chatRepository.observeTask(sessionId, MAIN_AGENT_ID, taskId).filterNotNull().collect { task ->
@@ -202,7 +148,7 @@ class JobDetailViewModel @Inject constructor(
         }
     }
 
-    /** Subscribed UNDISPATCHED, before any watch can be sent: the tail chunk that
+    /** Undispatched, so it subscribes before any watch is sent: the tail chunk that
      * follows the watch reply must find this collector. */
     private fun collectTaskOutput() {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -241,13 +187,9 @@ class JobDetailViewModel @Inject constructor(
         timedOut = timedOut || task.outcome == TaskOutcome.TimedOut,
     )
 
-    /** The streamed tail once it holds text, else the ended frame's summary/error. */
     private fun outputText(task: TaskState? = this.task): String? =
         tail.render().ifEmpty { null } ?: task?.resultSummary ?: task?.error
 
-    /** Sends `task.watch` when the screen is started, a connection is open and it has
-     * no live watch yet. The first watch asks for the last [TAIL_BYTES]; a re-watch
-     * resumes at the held tail's byte end. */
     private fun startWatch() {
         val connection = connectionId
         if (!started || watchDone || connection == null || watchedOn == connection) return
@@ -267,21 +209,19 @@ class JobDetailViewModel @Inject constructor(
                         watchDone = true
                         uiState.update { it.copy(isLoading = false, outputError = error.toUserMessage()) }
                     }
-                    // No reply while the connection stayed open (the socket's control
-                    // timeout): no new connection id will re-watch, so re-send here.
+                    // A control timeout on an open connection: no new connection will
+                    // re-watch, so re-send here.
                     connectionId == connection && watchRetries < MAX_WATCH_RETRIES -> {
                         watchRetries++
                         startWatch()
                     }
-                    // The connection dropped mid-request: the next one re-watches.
                     else -> uiState.update { it.copy(isLoading = false) }
                 }
             }
         }
     }
 
-    /** An ended task streams nothing more: once the watch's first chunk is in (the
-     * final tail), stop it for good. */
+    /** An ended task's first chunk is its final tail. */
     private fun finishEndedWatch() {
         if (task?.isRunning != false || watchedOn == null || !tailArrived) return
         stopWatch()
@@ -296,9 +236,6 @@ class JobDetailViewModel @Inject constructor(
         uiState.update { it.copy(isLoading = false) }
     }
 
-    /** Wired to ON_START. Holds the chat's socket gate open (the sub-agent page
-     * mechanism): the task frames keep arriving while this screen is on top. In
-     * frame-backed mode it also (re-)starts the output watch. */
     fun onScreenStarted() {
         subagentStore.pageOpened(sessionId)
         if (storeBacked) return
@@ -306,7 +243,7 @@ class JobDetailViewModel @Inject constructor(
         startWatch()
     }
 
-    /** Wired to ON_STOP: `task.unwatch` first, while the connection is still held. */
+    /** Unwatches first, while the connection is still held. */
     fun onScreenStopped() {
         if (!storeBacked) {
             started = false
@@ -319,10 +256,7 @@ class JobDetailViewModel @Inject constructor(
         stopWatch()
     }
 
-    /** Stops the running job with the flat `task.stop` control. No optimistic flip: the
-     * ended state (the reply's, then the `task` frame) reaches this screen through the
-     * socket's task record. An error reply or a dropped socket snackbars. Never in
-     * store-backed mode (the UI hides Stop there). */
+    /** No optimistic flip: the ended state arrives through the socket's task record. */
     fun onStop() {
         if (storeBacked || uiState.value.status != Job.Status.Running) return
         viewModelScope.launch {
@@ -332,11 +266,9 @@ class JobDetailViewModel @Inject constructor(
     }
 
     internal companion object {
-        /** The size of the first chunk a watch asks for. */
         const val TAIL_BYTES = 32 * 1024
 
-        /** Re-sends of an unanswered watch per connection (each one waited the
-         * socket's full control timeout first). */
+        /** Per connection; each re-send follows a full control timeout. */
         const val MAX_WATCH_RETRIES = 3
     }
 }

@@ -6,11 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Chain-link glyph (Material Icons "link", Apache-2.0 path data) marking `FetchURL`
- * tool rows. `Icon` tints it via `LocalContentColor`, so the fill is
- * black.
- */
+/** Material Icons "link", Apache-2.0 path data. */
 val LinkIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Link",

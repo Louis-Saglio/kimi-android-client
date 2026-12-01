@@ -6,11 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Globe glyph (Material Icons "public", Apache-2.0 path data) marking `WebSearch`
- * tool rows. `Icon` tints it via `LocalContentColor`, so the fill is
- * black.
- */
+/** Material Icons "public", Apache-2.0 path data. */
 val GlobeIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Globe",

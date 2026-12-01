@@ -36,17 +36,8 @@ import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.delay
 
-/**
- * The collapsed jobs widget, pinned by [TodoJobsDock] next to Todos (above the chat
- * composer, and at the sub-agent page's bottom bar): the finished/total background-task
- * count (`Jobs · 2/4`; finished = completed, cancelled, or failed, the same
- * done/total polarity as Todos). The caller keeps it visible whenever the session has
- * any background task, running or terminal: the sheet is the session's job history and
- * this pill is its only entry point (a deliberate divergence from the web dock, whose
- * pills vanish at zero). Same look as TodosSummaryRow (surfaceContainerHigh, 48.dp
- * target, merged semantics). Terminal jobs don't tick here; the sheet owns the elapsed
- * times.
- */
+/** Stays visible while the session has any job, even with none running: unlike the web
+ * dock, this pill is the only entry to the job history. */
 @Composable
 internal fun JobsSummaryRow(
     jobs: List<Job>,
@@ -79,17 +70,9 @@ internal fun JobsSummaryRow(
     }
 }
 
-/**
- * The jobs sheet: every background task of the session, running first (oldest first),
- * then terminal (newest first), with its kind badge, plain-English status, and ticking
- * elapsed time (startedAt → endedAt ?: now). Running rows get a trailing Stop button
- * (`task.stop`) when [onCancel] is non-null (null = read-only sheet: the sub-agent
- * page's own task controls are not wired); tapping a sub-agent row opens its page,
- * tapping a bash row opens its job screen when [onOpenJob] is non-null (null = the row
- * is not tappable). The sub-agent tap reports the whole [Job]: a transcript-healed job
- * carries no agentId, so the caller resolves it from the timeline when the job itself
- * doesn't; a frame-fed one carries the frame's `child_agent_id`.
- */
+/** A null [onCancel] makes the sheet read-only; a null [onOpenJob] leaves bash rows
+ * untappable. [onOpenSubagent] gets the whole [Job] because a job may lack an agentId
+ * the caller must resolve ([subagentIdForTask]). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun JobsSheet(
@@ -99,8 +82,6 @@ internal fun JobsSheet(
     onOpenJob: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    // The ticking clock: ticks only while the sheet is open; the collapsed pill never
-    // ticks (count only, no per-job time).
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -134,12 +115,8 @@ internal fun JobsSheet(
 
 private val TASK_ID_PREFIX = "task_id:"
 
-/** Resolves a background sub-agent job's page id from the timeline ([TodoJobsDock]'s
- * jobs-sheet tap navigation) when the job carries no agentId (a transcript-healed job
- * has no `child_agent_id`): the spawning `Agent` row's result stub carries a
- * `task_id: <taskId>` line and the row is linked to its sub-agent
- * ([ChatItem.ToolActivity.subagentId]). Null when the row is not among the loaded
- * history pages: the tap is then a no-op. */
+/** For a job with no agentId (healed from a transcript): the spawning `Agent` row's
+ * result carries a `task_id: <taskId>` line. Null when that row is not loaded. */
 internal fun subagentIdForTask(items: List<ChatItem>?, taskId: String): String? =
     items?.filterIsInstance<ChatItem.ToolGroup>()
         ?.flatMap { it.tools }
@@ -150,12 +127,6 @@ internal fun subagentIdForTask(items: List<ChatItem>?, taskId: String): String? 
         }
         ?.subagentId
 
-/** One sheet row: description over a "badge · status · elapsed" secondary line, and a
- * trailing Stop for running rows when [onCancel] is non-null. No status glyph: the
- * plain-English status on the secondary line carries it. Sub-agent rows are tappable
- * (the page navigation; the whole [Job] is reported so the caller can resolve a healed
- * row's missing agentId); bash rows are tappable when [onOpenJob] is non-null (the job
- * screen). */
 @Composable
 private fun JobRow(
     job: Job,
@@ -177,11 +148,7 @@ private fun JobRow(
             Job.Status.Cancelled -> "cancelled"
         }
     }
-    // Null on a transcript-healed job: the task origin carries no timestamps, so the
-    // row shows the bare status, never a fake elapsed.
     val elapsed = job.startedAt?.let { formatElapsed(Duration.between(it, job.endedAt ?: now)) }
-    // A live-recorded timeout reads "timed out after <elapsed>" in error color
-    // (outcome `timed_out`, which the status collapses to Failed).
     val statusText = when {
         job.timedOut && elapsed != null -> "timed out after $elapsed"
         job.timedOut -> "timed out"

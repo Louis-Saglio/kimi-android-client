@@ -18,20 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.data.chat.Todo
 
-/**
- * The todos + jobs pills and their sheets, shared by the chat screen (above the
- * composer) and the read-only sub-agent page (its bottom bar): the
- * AnimatedVisibility pill row, the sheet-open state, and the sheets themselves
- * ([TodosSummaryRow]/[JobsSummaryRow], [TodosSheet]/[JobsSheet]). The caller only
- * supplies the data and the navigation/cancel intents.
- *
- * [items] (the caller's timeline rows) resolve a transcript-healed sub-agent job's
- * missing agentId when its sheet row is tapped (see [subagentIdForTask]); an
- * unresolvable tap is a no-op and keeps the sheet open. [onOpenJob] and [onCancelJob]
- * are optional: null hides the affordance. The sub-agent page wires [onOpenJob] too
- * (the job screen's store-backed mode covers sub-agent-owned tasks) but keeps
- * [onCancelJob] null: its own task controls are not wired.
- */
+/** A null [onOpenJob] or [onCancelJob] hides that action. */
 @Composable
 internal fun TodoJobsDock(
     todos: List<Todo>?,
@@ -44,9 +31,8 @@ internal fun TodoJobsDock(
 ) {
     var showTodos by rememberSaveable { mutableStateOf(false) }
     var showJobs by rememberSaveable { mutableStateOf(false) }
-    // The agent's todo list and the background-jobs counter share one row. The jobs
-    // pill is sticky: visible whenever there is ANY background task, running or
-    // terminal — the sheet is the job history, and the pill is its only entry point.
+    // Terminal jobs keep the pill visible: the sheet is the job history and the pill
+    // its only entry point.
     val todosVisible = !todos.isNullOrEmpty()
     val jobsVisible = jobs.isNotEmpty()
     AnimatedVisibility(
@@ -73,26 +59,20 @@ internal fun TodoJobsDock(
             }
         }
     }
-    // Re-derived from the state at open time: a clearing TodoList call while the sheet
-    // is up simply closes it (there is nothing left to show). The open flag resets on
-    // that transition too — otherwise the next non-empty list would pop the sheet back
-    // with no tap.
+    // Without this reset the next non-empty list would reopen the sheet with no tap.
     LaunchedEffect(todos.isNullOrEmpty()) {
         if (todos.isNullOrEmpty()) showTodos = false
     }
     if (showTodos && !todos.isNullOrEmpty()) {
         TodosSheet(todos = todos, onDismiss = { showTodos = false })
     }
-    // The jobs sheet stays open while jobs flip terminal — recently finished jobs
-    // linger in the list by design. A row tap closes it before navigating.
     if (showJobs && jobs.isNotEmpty()) {
         JobsSheet(
             jobs = jobs,
             onCancel = onCancelJob,
             onOpenSubagent = { job ->
-                // A transcript-healed sub-agent job carries no agentId (the origin
-                // has no child_agent_id): the spawning `Agent` row's result stub links
-                // task id to sub-agent id, so the timeline fills the gap.
+                // A job healed from the transcript has no agentId; the spawning
+                // `Agent` row links its task id to the sub-agent.
                 val agentId = job.agentId ?: subagentIdForTask(items, job.taskId)
                 if (agentId != null) {
                     showJobs = false

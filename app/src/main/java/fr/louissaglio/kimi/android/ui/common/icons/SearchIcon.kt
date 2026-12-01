@@ -6,11 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Magnifier glyph (Material Icons "search", Apache-2.0 path data) marking the
- * lookup/search tool rows (`Glob`, `Grep`). `Icon` tints it via
- * `LocalContentColor`, so the fill is black.
- */
+/** Material Icons "search", Apache-2.0 path data. */
 val SearchIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Search",

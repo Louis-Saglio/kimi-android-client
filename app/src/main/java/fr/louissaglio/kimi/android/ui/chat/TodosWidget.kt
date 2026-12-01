@@ -30,13 +30,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.data.chat.Todo
 
-/**
- * The collapsed todo widget, pinned by [TodoJobsDock] above the chat composer and at
- * the sub-agent page's bottom bar: count only, deliberately not the in-progress task
- * title. Reads as attached to the composer via surfaceContainerHigh, like the
- * approval/question cards. Wraps its content instead of filling the width: it shares
- * the dock's row with the jobs pill.
- */
+/** Shows the count only, deliberately not the in-progress task's title. Wraps its
+ * content: it shares the dock's row with the jobs pill. */
 @Composable
 internal fun TodosSummaryRow(
     todos: List<Todo>,
@@ -69,9 +64,7 @@ internal fun TodosSummaryRow(
     }
 }
 
-/** Read-only detail sheet for the todo widget: same transient-detail
- * pattern as the question wizard and the model picker. No toggling or reordering —
- * the list is agent-owned. */
+/** Read-only: the list belongs to the agent. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TodosSheet(
@@ -106,9 +99,7 @@ internal fun TodosSheet(
     }
 }
 
-/** Status glyph for a sheet row: a checked circle for done, a dotted ring for
- * in-progress, a plain ring for pending — drawn, since material-icons-core has no
- * half-filled circle. The description feeds the merged row semantics. */
+/** Drawn: material-icons-core has no half-filled circle. */
 @Composable
 private fun TodoStatusIcon(status: Todo.Status) {
     when (status) {

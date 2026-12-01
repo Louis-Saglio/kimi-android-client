@@ -8,39 +8,23 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * A resolved (answered or dismissed) `AskUserQuestion` call, rebuilt locally from
- * the tool row's own strings, with no server round-trip:
- *
- * - the call args (`input`): `{"questions":[{"question","header","options":
- *   [{"label","description"}],"multi_select":false}]}` — the tool schema carries
- *   NO ids (option order is the wire order) and no `allow_other`;
- * - the tool result (`output`): `{"answers":{"<question text>":"<option label or
- *   free text>"}}`, or `{"answers":{},"note":"..."}` when dismissed (shapes per
- *   docs/server-api.md, Questions).
- *
- * Answer values resolve to options by label match; anything unmatched is the free-text
- * ("Other") answer. Single-select items (`multi_select: false`) match the whole string.
- * Multi-select items come back flattened as labels joined with `", "`
- * (`"Red, Blue"`, free text appended the same way for `multi_with_other`): the value is
- * split on `", "`, segments matching an option label mark it selected, unmatched
- * segments rejoin as the Other text.
+ * A resolved `AskUserQuestion` call, rebuilt from the tool row's input and output
+ * (docs/server-api.md → Questions). The tool's arguments carry no ids and no
+ * `allow_other`; answers map to options by label, and what matches none is the free text.
  */
 data class ResolvedQuestion(
     val toolCallId: String,
     val items: List<Item>,
-    /** The dismissal note ("User dismissed the question without answering."); null when answered. */
+    /** Null when answered. */
     val note: String? = null,
 ) {
     data class Item(
         val header: String,
         val text: String,
         val options: List<Option>,
-        /** True when the item was asked multi-select; absent in the input = false. */
         val multiSelect: Boolean,
-        /** The matched option labels of the answer, in answer order; empty when none matched. */
         val selectedLabels: List<String>,
-        /** The free-text answer (the unmatched `", "`-joined segments for a multi item);
-         * null when every segment matched an option. */
+        /** Null when the whole answer matched options. */
         val otherText: String?,
     )
 
@@ -49,10 +33,8 @@ data class ResolvedQuestion(
     val dismissed: Boolean get() = note != null
 }
 
-/** The read-only card reuses the live `QuestionCard`: this adapts a
- * [ResolvedQuestion] to the card's model — synthesized item/option ids in the
- * server's own `q_<i>` / `opt_<i>_<o>` convention, and the card's draft maps
- * prefilled with the given answers. */
+/** Feeds the live `QuestionCard` in read-only mode; the synthesized ids follow the
+ * server's `q_<i>` / `opt_<i>_<o>` convention. */
 data class ResolvedQuestionCardModel(
     val question: PendingQuestion,
     val selections: Map<String, Set<String>>,
@@ -96,9 +78,7 @@ object ResolvedQuestionParser {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Parses a resolved row's [input]/[output]; null when either string does not
-     * carry the expected shape (the row tap then no-ops — e.g. background-question
-     * plain-text results or error outputs). */
+    /** Null on any other shape, such as a plain-text or error output. */
     fun parse(toolCallId: String, input: String, output: String): ResolvedQuestion? {
         val inputObject = runCatching { json.parseToJsonElement(input).jsonObject }.getOrNull() ?: return null
         val questions = (inputObject["questions"] as? JsonArray) ?: return null
@@ -118,14 +98,11 @@ object ResolvedQuestionParser {
                     description = option["description"]?.jsonPrimitive?.contentOrNull,
                 )
             } ?: return null
-            // The answer key is the question text, falling back to the synthesized
-            // q_<index> id (same as the web client's askUserToolParse).
             val value = answers[text]?.jsonPrimitive?.contentOrNull
                 ?: answers["q_${questions.indexOf(element)}"]?.jsonPrimitive?.contentOrNull
             if (multiSelect) {
-                // Multi answers come back flattened: labels joined with ", ", the
-                // multi_with_other free text appended the same way. Segments
-                // matching an option label select it; the rest rejoins as Other.
+                // The server flattens a multi answer to labels joined with ", ", the free
+                // text appended the same way.
                 val segments = value?.split(", ")?.filter { it.isNotEmpty() }.orEmpty()
                 val (matched, unmatched) = segments.partition { s -> options.any { it.label == s } }
                 ResolvedQuestion.Item(

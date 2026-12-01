@@ -1,11 +1,7 @@
 package fr.louissaglio.kimi.android.data.chat
 
-/**
- * A file uploaded to `POST /api/v1/files` (docs/server-api.md, Files), referenced by
- * id in a prompt's `content` items. [mediaType] is the server-sniffed MIME type: it
- * decides the prompt part kind — an image MIME type becomes an `image` part, anything
- * else a `file` part.
- */
+/** [mediaType] is sniffed by the server; it decides whether a prompt sends the file as an
+ * `image` or a `file` part. */
 data class FileMeta(
     val id: String,
     val name: String,
@@ -15,8 +11,7 @@ data class FileMeta(
     val isImage: Boolean get() = mediaType.startsWith("image/")
 }
 
-/** The bytes of `GET /api/v1/files/{id}`: attachment chips and image
- * viewers fetch their content on demand. [mediaType] is the response Content-Type. */
+/** [mediaType] is the response Content-Type. */
 data class FileDownload(
     val bytes: ByteArray,
     val mediaType: String,

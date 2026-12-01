@@ -15,10 +15,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
-/** Models/config REST (`GET /api/v1/models`, `GET`/`POST /api/v1/config`) with the
- * per-server-URL caches the send path and the Settings "Models" section read.
- * A cache entry lives until the server URL changes or a global
- * `event.config.changed`/`event.model_catalog.changed` frame drops it. */
+/** Caches live until the server URL changes or [invalidate]; fetch failures are not
+ * cached. */
 @Singleton
 class ModelsRepository @Inject constructor(
     private val api: ApiClient,
@@ -29,12 +27,6 @@ class ModelsRepository @Inject constructor(
     @Volatile
     private var cachedConfig: Pair<String, ServerConfig>? = null
 
-    /**
-     * The models the server offers (`GET /api/v1/models`), for the chat screen's model
-     * picker and the Settings default-model dialog. Cached per server URL exactly like
-     * [config] (a settings change refetches); fetch failures are not cached, so the
-     * next open retries.
-     */
     suspend fun models(settings: ServerSettings): Result<List<ServerModel>> {
         val baseUrl = api.baseUrl(settings)
         cachedModels?.let { if (it.first == baseUrl) return Result.success(it.second) }
@@ -43,11 +35,6 @@ class ModelsRepository @Inject constructor(
         return result
     }
 
-    /**
-     * The server-wide config projection (`GET /api/v1/config`): default model, default
-     * thinking effort, default permission mode and providers. Cached per server URL like
-     * [models]; fetch failures are not cached.
-     */
     suspend fun config(settings: ServerSettings): Result<ServerConfig> {
         val baseUrl = api.baseUrl(settings)
         cachedConfig?.let { if (it.first == baseUrl) return Result.success(it.second) }
@@ -56,20 +43,11 @@ class ModelsRepository @Inject constructor(
         return result
     }
 
-    /**
-     * The model to send with prompts. The server does not fall back to its
-     * `default_model` for sessions with an empty `agent_config.model` (the turn fails
-     * with `model.not_configured`), so the app passes the server default explicitly.
-     * Reads the [config] cache; on a fetch failure the prompt goes out without a model.
-     */
+    /** The server does not fall back to its `default_model` for a session without a
+     * model (the turn fails with `model.not_configured`), so prompts carry it. */
     suspend fun defaultModel(settings: ServerSettings): String? =
         config(settings).getOrNull()?.defaultModel
 
-    /**
-     * Sets the server-wide default model (`POST /api/v1/config`, snake_case body).
-     * On success the cached config is patched so subsequent
-     * reads serve the new value without a refetch.
-     */
     suspend fun setDefaultModel(settings: ServerSettings, model: String): Result<Unit> {
         val result = api.post(settings, "/api/v1/config", api.jsonBody { put("default_model", model) }) { body ->
             api.json.decodeFromString<Envelope<JsonObject>>(body).toAckResult()
@@ -78,8 +56,7 @@ class ModelsRepository @Inject constructor(
         return result
     }
 
-    /** Sets the server-wide default permission mode (the wire value:
-     * manual/yolo/auto); same contract as [setDefaultModel]. */
+    /** [mode] is the wire value: manual, yolo or auto. */
     suspend fun setDefaultPermissionMode(settings: ServerSettings, mode: String): Result<Unit> {
         val result = api.post(settings, "/api/v1/config", api.jsonBody { put("default_permission_mode", mode) }) { body ->
             api.json.decodeFromString<Envelope<JsonObject>>(body).toAckResult()
@@ -88,7 +65,6 @@ class ModelsRepository @Inject constructor(
         return result
     }
 
-    /** Sets the server-wide default thinking effort; same contract as [setDefaultModel]. */
     suspend fun setDefaultEffort(settings: ServerSettings, effort: String): Result<Unit> {
         val body = api.jsonBody { putJsonObject("thinking") { put("effort", effort) } }
         val result = api.post(settings, "/api/v1/config", body) { responseBody ->
@@ -98,30 +74,18 @@ class ModelsRepository @Inject constructor(
         return result
     }
 
-    /**
-     * The cached `support_efforts` of [model], or null when the models list is not
-     * cached for this server or the model has no effort levels. The cache is read,
-     * never populated here: the send path must not block on a models fetch.
-     */
+    /** Reads the cache only: the send path must not block on a models fetch. */
     fun cachedSupportEfforts(settings: ServerSettings, model: String?): List<String>? {
         val models = cachedModels?.takeIf { it.first == api.baseUrl(settings) }?.second ?: return null
         return models.firstOrNull { it.model == model }?.supportEfforts
     }
 
-    /**
-     * The `model_switch_confirm` cloud policy: fetched fresh on
-     * every chat model-data load (the server re-reads the cloud value per request,
-     * so the app keeps no TTL). A null config (unregistered name,
-     * absent cloud value) means no gate.
-     */
+    /** Not cached: the server re-reads the cloud value per request. Null means no
+     * confirmation gate. */
     suspend fun modelSwitchConfirm(settings: ServerSettings): Result<SwitchConfirm?> =
         fetchClientConfig(settings, "model_switch_confirm") { it.toSwitchConfirm() }
 
-    /**
-     * The `effort_switch_confirm` cloud policy: effort
-     * descriptions plus the optional change-confirmation rules. Same fresh-fetch,
-     * null-means-no-policy contract as [modelSwitchConfirm].
-     */
+    /** Not cached, like [modelSwitchConfirm]. Null means no policy. */
     suspend fun effortSwitchConfig(settings: ServerSettings): Result<EffortSwitchConfig?> =
         fetchClientConfig(settings, "effort_switch_confirm") { it.toEffortSwitchConfig() }
 
@@ -135,27 +99,19 @@ class ModelsRepository @Inject constructor(
                 .map { data -> data?.config?.let(map) }
         }
 
-    /** Applies [patch] to the cached config of [settings]' server only; an empty or
-     * other-server cache is left alone — the next [config] read refetches anyway. */
     private fun patchCachedConfig(settings: ServerSettings, patch: (ServerConfig) -> ServerConfig) {
         val baseUrl = api.baseUrl(settings)
         cachedConfig?.let { if (it.first == baseUrl) cachedConfig = it.first to patch(it.second) }
     }
 
-    /**
-     * Drops the caches (models list + config projection) of [settings]' server, so the
-     * next read refetches. Called on the global `event.config.changed` /
-     * `event.model_catalog.changed` frames (docs/server-api.md): the catalog and config
-     * drift under any client's writes, and the frames' payloads are not applied —
-     * invalidation only.
-     */
+    /** Called on the `event.config.changed` and `event.model_catalog.changed` frames,
+     * whose payloads are not applied. */
     fun invalidate(settings: ServerSettings) {
         val baseUrl = api.baseUrl(settings)
         cachedModels?.let { if (it.first == baseUrl) cachedModels = null }
         cachedConfig?.let { if (it.first == baseUrl) cachedConfig = null }
     }
 
-    /** GET /api/v1/models → `data.items` (docs/server-api.md). */
     private suspend fun fetchModels(settings: ServerSettings): Result<List<ServerModel>> =
         api.get(settings, "/api/v1/models") { body ->
             api.json.decodeFromString<Envelope<ModelListData>>(body).toResult().map { data ->
@@ -163,7 +119,7 @@ class ModelsRepository @Inject constructor(
             }
         }
 
-    /** GET /api/v1/config → `data` (null when the server serves a data-less success). */
+    /** The server may answer success without `data`. */
     private suspend fun fetchConfig(settings: ServerSettings): Result<ServerConfig> =
         api.get(settings, "/api/v1/config") { body ->
             api.json.decodeFromString<Envelope<ConfigData>>(body).toNullableResult().map { data ->
@@ -197,8 +153,6 @@ class ModelsRepository @Inject constructor(
             ModelUpgrade(
                 model = dto.model,
                 migrationMarkdown = dto.migrationMarkdown,
-                // Tolerated as absent: a malformed date is the same non-guidance as none.
-                // The schema says ISO instant; a date-only stamp degrades to UTC midnight.
                 retirementAt = dto.retirementAt?.let { raw ->
                     runCatching { Instant.parse(raw) }.getOrNull()
                         ?: runCatching { LocalDate.parse(raw).atStartOfDay(ZoneOffset.UTC).toInstant() }.getOrNull()

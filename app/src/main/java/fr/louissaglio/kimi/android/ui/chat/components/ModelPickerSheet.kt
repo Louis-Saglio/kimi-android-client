@@ -39,49 +39,28 @@ import fr.louissaglio.kimi.android.ui.common.formatTokenCount
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-/** Model picker bottom sheet: every server model, grouped
- * by provider — one collapsible section per distinct [ServerModel.provider] headed by the
- * raw provider id, the server's ordering kept inside each group. The sheet opens compact:
- * only the group holding the effective model starts expanded (fallback: the server
- * default's group, then the first); headers toggle the groups, and the expansion state is
- * saveable so it survives dismissal within the visit. A row shows the display name, a
- * "Default" badge on the server-wide default and a check on the effective one (the
- * session's choice, else the default); models sharing a display name across providers get
- * their model id appended to the subtitle ("1M context · kimi-code/k3-256k") so the rows
- * stay distinguishable. The thinking effort sits pinned below the groups as
- * one compact row — a "Thinking" label plus one segment per supported effort, like the
- * web picker — hidden entirely for models without `support_efforts`; the selected segment
- * is the EFFECTIVE effort (the stored choice, else the model's `default_effort`). A tap
- * persists but keeps the sheet open: model and effort are settable in one visit and
- * the effort row visibly follows a model change; dismissal is by scrim/swipe. Settings
- * reuses the sheet to edit the SERVER default: there `currentModelId` is the server
- * default and `serverDefaultModel` is null — the check alone marks the current value, the
- * "Default" badge would be noise. */
+/** A tap keeps the sheet open, so model and effort can be set in one visit. Settings
+ * reuses the sheet to edit the server default: it passes that default as
+ * [currentModelId] and a null [serverDefaultModel], so no "Default" badge shows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ModelPickerSheet(
     availableModels: List<ServerModel>,
-    /** The effective model: the session's choice, else the server default. */
+    /** The session's choice, else the server default. */
     currentModelId: String?,
     serverDefaultModel: String?,
     supportedEfforts: List<String>,
     selectedEffort: String?,
-    /** The current model's server default effort, used when nothing is stored. */
     defaultEffort: String?,
-    /** The active effort's English description (managed provider only,
-     * already gated by the caller); null renders nothing. */
+    /** Already gated by the caller (managed provider only). */
     effortDescription: String? = null,
     onModelSelected: (String) -> Unit,
     onEffortSelected: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // The upgrade guide is a read-only read of catalog metadata: opening
-    // it never selects a model or touches the stored/session preference.
     var upgradeGuide by remember { mutableStateOf<ServerModel?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
-            // Display names can collide across providers: colliding names get the model id
-            // in the subtitle.
             val collidingNames = availableModels.groupingBy { it.displayName }.eachCount()
             // groupBy keeps encounter order: providers and their models stay server-ordered.
             val groups = availableModels.groupBy { it.provider }
@@ -124,8 +103,8 @@ internal fun ModelPickerSheet(
                                 onClick = { onModelSelected(model.model) },
                             )
                             if (upgrade != null) {
-                                // Outside the check row on purpose: the row tap selects
-                                // the model, the guide is a read-only detour.
+                                // Outside the check row: opening the guide never selects
+                                // the model.
                                 TextButton(
                                     onClick = { upgradeGuide = model },
                                     modifier = Modifier.padding(start = 16.dp),
@@ -144,8 +123,6 @@ internal fun ModelPickerSheet(
                     effectiveEffort = selectedEffort ?: defaultEffort,
                     onEffortSelected = onEffortSelected,
                 )
-                // The cloud's English description of the active effort:
-                // the three bare labels carry no hint of what `max` costs otherwise.
                 if (effortDescription != null) {
                     Text(
                         text = effortDescription,
@@ -166,7 +143,6 @@ internal fun ModelPickerSheet(
     }
 }
 
-/** Collapsible header of a provider group, with a chevron marking the expansion state. */
 @Composable
 private fun ProviderGroupHeader(provider: String, expanded: Boolean, onToggle: () -> Unit) {
     Row(
@@ -194,8 +170,6 @@ private fun ProviderGroupHeader(provider: String, expanded: Boolean, onToggle: (
     }
 }
 
-/** One-row thinking-effort picker, web-picker style: label left, one segment per effort
- * right; the selected segment is the effective effort. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ThinkingEffortRow(
@@ -221,7 +195,7 @@ private fun ThinkingEffortRow(
                     selected = effort == effectiveEffort,
                     onClick = { onEffortSelected(effort) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = supportedEfforts.size),
-                    // No check glyph: the highlight alone marks the selection, like the web picker.
+                    // No check glyph, like the web picker.
                     icon = {},
                 ) {
                     Text(effort)
@@ -231,12 +205,10 @@ private fun ThinkingEffortRow(
     }
 }
 
-/** Context window for the picker rows: "1M context", "262.1k context". */
 private fun formatContextSize(size: Long): String =
     if (size >= 1_000) "${formatTokenCount(size)} context" else "$size tokens"
 
-/** The upgrade's retirement day: "1 Dec 2026" (UTC — the server's stamp is an
- * absolute instant). */
+/** UTC: the server's stamp is an absolute instant. */
 private val retirementFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("d MMM yyyy").withZone(ZoneOffset.UTC)
 

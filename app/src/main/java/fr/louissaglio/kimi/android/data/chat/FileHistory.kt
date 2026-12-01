@@ -10,26 +10,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.Serializable
 
-/**
- * The turn file-history routes (docs/server-api.md, Turn file history): per-turn
- * snapshots of the files the agent touched. `turn_id` is the main agent's 0-based turn
- * index, the transcript routes' `ordinal` numbering (there is no second id). The changes
- * list carries only `changes` and `recorded`; a turn with nothing recorded answers
- * `{"changes":[],"recorded":false}`. The content route returns one file's snapshot at
- * one phase, `{"content":{version, content?, binary?} | null}`; a null `content` object
- * means the file did not exist at that phase (an added file's start, a deleted file's
- * end). The only declared error is 40401
- * (unknown session), which surfaces as the typed [fr.louissaglio.kimi.android.data.DataError.Api]
- * through the [ApiClient] scaffold like any envelope error.
- */
+/** docs/server-api.md → Turn file history. `turn_id` is the main agent's 0-based turn
+ * index, the transcript's `ordinal`. */
 @Singleton
 class FileHistoryApi @Inject constructor(
     private val api: ApiClient,
 ) {
-    /**
-     * Fetches one turn's changed files
-     * (`GET /api/v1/sessions/{id}/file-history/changes?turn_id=N`).
-     */
     suspend fun getChanges(settings: ServerSettings, sessionId: String, turnId: Int): Result<TurnFileChanges> =
         api.get(settings, "/api/v1/sessions/$sessionId/file-history/changes?turn_id=$turnId") { body ->
             api.json.decodeFromString<Envelope<FileChangesData>>(body).toResult().map { data ->
@@ -40,14 +26,7 @@ class FileHistoryApi @Inject constructor(
             }
         }
 
-    /**
-     * Fetches one file's snapshot at one phase of a turn
-     * (`GET /api/v1/sessions/{id}/file-history/content?turn_id=N&path=<p>&phase=
-     * "start"|"end"`). [path] is a server-local absolute path and rides
-     * URL-encoded as the query param. A null result means the file did not exist at
-     * that phase; a present snapshot with [FileContent.content] null and
-     * [FileContent.binary] true is a binary file (no text to render).
-     */
+    /** A null result means the file did not exist at that phase. */
     suspend fun getContent(
         settings: ServerSettings,
         sessionId: String,
@@ -83,16 +62,15 @@ class FileHistoryApi @Inject constructor(
     )
 }
 
-/** One turn's file changes. [recorded] false means the server kept no snapshot for
- * the turn — the list is then empty and the screen shows its empty state. */
+/** [recorded] false means the server kept no snapshot for the turn; the list is then
+ * empty. */
 data class TurnFileChanges(
     val changes: List<FileChange>,
     val recorded: Boolean,
 )
 
-/** One changed file of a turn. [additions]/[deletions] are the turn's line deltas.
- * [binary]/[oversize] rows have no comparable content — the list shows a note and
- * never opens the before/after viewer for them. */
+/** [binary] and [oversize] files have no comparable content: the before/after viewer
+ * never opens for them. */
 data class FileChange(
     val path: String,
     val status: Status,
@@ -101,8 +79,7 @@ data class FileChange(
     val binary: Boolean = false,
     val oversize: Boolean = false,
 ) {
-    /** The wire vocabulary is closed ("added"/"modified"/"deleted"); an unknown
-     * value reads as [Other] instead of failing the whole page. */
+    /** An unknown wire value reads as [Other] instead of failing the whole page. */
     enum class Status { Added, Modified, Deleted, Other }
 }
 
@@ -122,15 +99,10 @@ data class FileChangeDto(
     val oversize: Boolean = false,
 )
 
-/** The content route's phase vocabulary: [Start] is the file as the
- * turn found it (the viewer's Before tab), [End] as the turn left it (After). */
+/** [Start] is the file as the turn found it, [End] as the turn left it. */
 enum class FilePhase(val wire: String) { Start("start"), End("end") }
 
-/** One file's snapshot at one phase of a turn. [version] is the
- * file-history snapshot version — a debugging aid, displayed nowhere. [content] is
- * the file's text verbatim; it is absent when [binary] is true (a binary snapshot
- * carries no text). A file that did not exist at the phase never reaches this type:
- * the wire's null `content` maps to a null result. */
+/** [version] is a debugging aid, displayed nowhere. [content] is null when [binary]. */
 data class FileContent(
     val version: Int,
     val content: String?,

@@ -1,22 +1,16 @@
 package fr.louissaglio.kimi.android.data.sessions
 
 /**
- * Disambiguated workspace labels for the session list: each cwd is
- * labeled by its last path segment; while another cwd in the set produces the same
- * label, that cwd's next parent segment is prepended until the labels differ
- * (`/home/a/app` vs `/home/b/app` → `a/app` / `b/app`). A label depends on the whole
- * set, so it cannot live on [Session]. Null and segmentless cwds (`/`) get no label
- * and are absent from the result; identical cwds share one label. The grouped view
- * reuses this for its group headers.
+ * Labels each cwd by its last path segment, prepending parent segments while another cwd
+ * has the same label (`/home/a/app` and `/home/b/app` give `a/app` and `b/app`). A label
+ * depends on the whole set. Null cwds and `/` are absent from the result.
  */
 fun workspaceLabelsFor(cwds: Collection<String?>): Map<String, String> {
-    // Leaf-first path segments per distinct cwd; trailing slashes and empty segments
-    // go away here, so "/x/app/" and "/x/app" label identically.
+    // Leaf-first; "/x/app/" and "/x/app" get the same segments.
     val tails = cwds.filterNotNull().distinct().mapNotNull { cwd ->
         val segments = cwd.trimEnd('/').split('/').filter(String::isNotEmpty)
         if (segments.isEmpty()) null else cwd to segments.asReversed()
     }.toMap()
-    // How many trailing segments each label currently shows.
     val depths = tails.mapValuesTo(HashMap()) { 1 }
     while (true) {
         val colliding = tails.keys
@@ -24,9 +18,8 @@ fun workspaceLabelsFor(cwds: Collection<String?>): Map<String, String> {
             .values.filter { it.size > 1 }
             .flatten()
         if (colliding.isEmpty()) break
-        // Only colliding cwds extend, so non-colliding labels stay minimal. A cwd at
-        // full depth cannot extend; when nothing in a collision can, the paths are
-        // the same modulo leading slashes and the loop would never end.
+        // When no colliding cwd can extend, the paths differ only by repeated slashes and
+        // the loop would never end.
         var extended = false
         for (cwd in colliding) {
             if (depths.getValue(cwd) < tails.getValue(cwd).size) {

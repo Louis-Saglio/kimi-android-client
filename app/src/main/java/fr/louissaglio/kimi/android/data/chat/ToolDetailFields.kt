@@ -4,13 +4,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/**
- * The generic key/value detail table of a tool call: every top-level argument of the
- * call's raw `args` object as one label/value row, in wire order. It has no per-tool
- * knowledge. Strings render raw and one-lined (like [ToolPreview.oneLine]),
- * numbers/booleans literal, nulls are dropped, and nested objects/arrays render as
- * compact one-line JSON.
- */
+/** One row per top-level argument of a tool call, in wire order, with no per-tool
+ * knowledge. */
 object ToolDetailFields {
 
     data class Field(val label: String, val value: String)

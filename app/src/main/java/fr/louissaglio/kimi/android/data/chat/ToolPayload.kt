@@ -8,40 +8,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
-/**
- * A tool call's typed payload: the parsed, per-tool model of the call's raw `args`,
- * derived next to them (ChatTimeline, first-writer-wins like `args` itself). The
- * generic key/value table (ToolDetailFields) stays the fallback for everything
- * without a typed payload; a row whose payload parsed gets the rich treatment
- * instead:
- * - [Edit]: the `+a −b` stat chip and the diff screen;
- * - [Read]/[Write]: the range/size chips and the file content screen;
- * - [Bash]: the terminal-styled inline expansion (the first payload-typed expanded
- *   row — the others navigate away);
- * - [Glob]/[WebSearch]/[FetchUrl]: the read-only lookup rows — they keep the inline
- *   expansion like [Bash], with the result rendered per tool (counted path list,
- *   markdown, verbatim content) instead of the generic args table;
- * - [Grep]: the same inline expansion with the result parsed per `output_mode`
- *   ([GrepResultParser]);
- * - the cron/task-control calls: [CronCreate] keeps the inline expansion (the
- *   scheduled prompt in full — the result is `key: value` prose on the wire, not
- *   JSON, so it renders verbatim; docs/server-api.md), [CronDelete] stays a lean
- *   generic row, and [TaskOutput]/[TaskStop]/[WaitFor] link their row to the job
- *   screen via the carried `task_id` (the background-Bash treatment — linked rows
- *   never expand inline); [TaskList] and a task-less [WaitFor] keep the generic
- *   expansion;
- * - the meta calls: lean tuned rows, nothing navigates away. [Skill] previews the
- *   invocation, [ReadMedia] carries the crop badge's dimensions, [ExitPlanMode] the
- *   expansion's option chips, [CreateGoal] the objective preview, [UpdateGoal] the
- *   status badge, [SetGoalBudget] the budget preview. `GetGoal`/`EnterPlanMode` have
- *   no payload by design — their rows stay fully generic;
- * - [AgentSwarm]: no row chrome of its own — its `items`-derived expected total and
- *   description serve the swarm card's aggregate.
- */
+/** A tool call's `args` parsed per tool. A call without a payload renders the generic
+ * table ([ToolDetailFields]); `GetGoal` and `EnterPlanMode` have none by design. */
 sealed interface ToolPayload {
 
-    /** The Edit call's four inputs, diffed client-side (old vs new, line level) —
-     * no file fetch, no surrounding-context reconstruction. */
+    /** Diffed client-side, old against new: no file fetch, no surrounding context. */
     data class Edit(
         val path: String,
         val oldString: String,
@@ -49,18 +20,15 @@ sealed interface ToolPayload {
         val replaceAll: Boolean,
     ) : ToolPayload
 
-    /** The Read call's inputs. [offset]/[limit] are the wire's
-     * `line_offset`/`n_lines`; both null for a full-file read. The screen's content
-     * is the call's OUTPUT, not anything here — the payload carries no file text. */
+    /** [offset] and [limit] are the wire's `line_offset` and `n_lines`; both null for a
+     * full-file read. The file text shown is the call's output. */
     data class Read(
         val path: String,
         val offset: Int?,
         val limit: Int?,
     ) : ToolPayload {
 
-        /** The row's range chip ("lines 40–139"), or null when neither argument
-         * restricts the read — a full-file read gets no chip. The numbers are the
-         * wire's own (1-based as sent); an offset-only read is open-ended. */
+        /** The wire's own numbers, 1-based as sent. */
         val rangeLabel: String?
             get() = when {
                 offset != null && limit != null -> "lines $offset–${offset + limit - 1}"
@@ -70,28 +38,22 @@ sealed interface ToolPayload {
             }
     }
 
-    /** The Write call's inputs; [append] is the `mode: "append"` flag —
-     * overwrite is the default and shows no badge. */
+    /** [append] is `mode: "append"`; overwrite is the default. */
     data class Write(
         val path: String,
         val content: String,
         val append: Boolean,
     ) : ToolPayload {
 
-        /** The row chip's line count: `content.lines().size` — a
-         * trailing newline's empty tail counts, as the expression does. */
+        /** A trailing newline's empty tail counts as a line. */
         val lineCount: Int get() = content.lines().size
 
-        /** The row chip's byte size — UTF-8, the wire's encoding. */
+        /** UTF-8, the wire's encoding. */
         val byteSize: Long get() = content.toByteArray().size.toLong()
     }
 
-    /** The Bash call's inputs. [command] is required — a call without
-     * one keeps the generic expansion. [description]/[cwd] are null when unset or
-     * blank (neither earns UI space then). [timeoutSeconds]/[timeoutDisabled] are the
-     * input's timeout knobs, the same [bashTimeoutOf] derivation as the row's budget
-     * fields — the payload carries them for completeness; the expanded
-     * row's chips read the row's fields. */
+    /** [description] and [cwd] are null when blank. The expanded row's chips read the
+     * row's own timeout fields, not [timeoutSeconds]/[timeoutDisabled]. */
     data class Bash(
         val command: String,
         val description: String?,
@@ -100,30 +62,20 @@ sealed interface ToolPayload {
         val timeoutDisabled: Boolean,
     ) : ToolPayload
 
-    /** The Glob call's inputs. [pattern] is required — a call without
-     * one keeps the generic expansion. [path] (the scope override) is null when unset
-     * or blank; [includeIgnored] is the wire's `include_ignored` flag (default false). */
+    /** [path] is null when blank. */
     data class Glob(
         val pattern: String,
         val path: String?,
         val includeIgnored: Boolean,
     ) : ToolPayload
 
-    /** The WebSearch call's input — the [query] is prose, rendered as
-     * prose on the row (no monospace). */
     data class WebSearch(val query: String) : ToolPayload
 
-    /** The FetchURL call's input; the row reformats [url] host-first
-     * itself, the expansion shows it in full. */
     data class FetchUrl(val url: String) : ToolPayload
 
-    /** The Grep call's inputs. [pattern] is required — a call without
-     * one keeps the generic expansion. [path]/[glob] are null when unset or blank;
-     * the row's scope chip prefers [path]. [outputMode] is the wire's `output_mode`
-     * string, kept as a string: a drifted value still gets the rich row, only the
-     * result parse falls back to verbatim. [contextBefore]/[contextAfter] are the
-     * wire's `-B`/`-A` knobs — `-C` sets both and wins over them. head_limit/offset/`-n`
-     * never earn UI space, so the payload does not carry them at all. */
+    /** [path] and [glob] are null when blank. [outputMode] stays a string so that an
+     * unknown value still gets the rich row; only the result parse falls back to verbatim.
+     * head_limit, offset and `-n` are left out: they never show. */
     data class Grep(
         val pattern: String,
         val path: String?,
@@ -137,9 +89,6 @@ sealed interface ToolPayload {
         val type: String?,
     ) : ToolPayload {
 
-        /** The expansion's context chips: `±N` when the before/after context is
-         * symmetric, a `+N`/`-N` pair when asymmetric; empty when no context was
-         * asked. */
         val contextChips: List<String>
             get() {
                 val before = contextBefore ?: 0
@@ -153,86 +102,51 @@ sealed interface ToolPayload {
                 }
             }
 
-        /** True when any expansion-chip knob is non-default — the chips row and
-         * the row's expandability rule both read it. */
         val hasNonDefaultKnobs: Boolean
             get() = caseInsensitive || contextChips.isNotEmpty() || multiline || includeIgnored || type != null
     }
 
-    /** The CronCreate call's inputs. [cron] is the 5-field expression
-     * (the row's monospace preview); [prompt] the scheduled prompt, shown in full on
-     * expansion. [recurring] is the wire flag — true by default, so a `false`
-     * one-shot earns the row's "one-shot" badge. The call's RESULT stays unparsed:
-     * it is `key: value` prose on the wire (docs/server-api.md), not JSON. */
+    /** The call's result is `key: value` prose, not JSON, so it stays unparsed. */
     data class CronCreate(
         val cron: String,
         val prompt: String,
         val recurring: Boolean,
     ) : ToolPayload
 
-    /** The CronDelete call's input — [id] is the row's preview; the
-     * row keeps the generic expansion. */
     data class CronDelete(val id: String) : ToolPayload
 
-    /** The TaskOutput call's input: [taskId] links the row to the job
-     * screen — the background-Bash row treatment (trailing chevron, no inline
-     * expansion). */
     data class TaskOutput(val taskId: String) : ToolPayload
 
-    /** The TaskStop call's input — the same job-screen link as
-     * [TaskOutput]. */
     data class TaskStop(val taskId: String) : ToolPayload
 
-    /** The WaitFor call's input: [taskId] is null for a wait-any call —
-     * only a task-linked row gets the job-screen chevron; a wait-any row keeps the
-     * generic expansion. */
+    /** [taskId] is null for a wait-any call. */
     data class WaitFor(val taskId: String?) : ToolPayload
 
-    /** The TaskList call's inputs, with the wire defaults
-     * (`active_only` true, no limit) — parsed for completeness; the row keeps the
-     * generic expansion. */
     data class TaskList(val activeOnly: Boolean, val limit: Int?) : ToolPayload
 
-    /** The Skill call's inputs. [skill] is required — a call without
-     * one keeps the generic expansion. [args] is the optional argument string,
-     * null when unset or blank; the row preview (ToolPreview) appends it to the
-     * skill name. The expansion stays the generic key/value table. */
+    /** [args] is null when blank. */
     data class Skill(val skill: String, val args: String?) : ToolPayload
 
-    /** The ReadMediaFile call's inputs. [path] is required.
-     * [regionWidth]/[regionHeight] are the crop's dimensions — the parser is
-     * all-or-nothing, so both are null for a half-specified `region` (no badge).
-     * The row keeps the inline generic expansion. */
+    /** Both region dimensions are null unless the call gave both. */
     data class ReadMedia(
         val path: String,
         val regionWidth: Int?,
         val regionHeight: Int?,
     ) : ToolPayload {
 
-        /** The row's crop badge ("crop 100×200"), null without a full region. */
         val cropLabel: String?
             get() = if (regionWidth != null && regionHeight != null) "crop ${regionWidth}×${regionHeight}" else null
     }
 
-    /** The ExitPlanMode call's options: [optionLabels] render as chips
-     * above the generic args table in the expansion. Empty for a plain plan
-     * approval (the wire's `options` is optional); an entry without a string
-     * label is dropped. */
+    /** Empty for a plain plan approval. */
     data class ExitPlanMode(val optionLabels: List<String>) : ToolPayload
 
-    /** The CreateGoal call's inputs. [objective] is required (the
-     * row's preview); [completionCriterion] is null when unset or blank and stays
-     * in the generic expansion (as does the `replace` flag, never carried). */
+    /** [completionCriterion] is null when blank. */
     data class CreateGoal(val objective: String, val completionCriterion: String?) : ToolPayload
 
-    /** The UpdateGoal call's input: [status] renders as the row's
-     * small badge instead of a preview. Kept as a string (like the Grep
-     * `output_mode`): a drifted value still earns the badge, only the color falls
-     * back to neutral. */
+    /** [status] stays a string so that an unknown value still gets a neutral badge. */
     data class UpdateGoal(val status: String) : ToolPayload {
 
-        /** The badge's color role — the wire's three statuses map to success /
-         * error / primary. */
         enum class BadgeColor { SUCCESS, ERROR, PRIMARY, NEUTRAL }
 
         val badgeColor: BadgeColor
@@ -244,22 +158,15 @@ sealed interface ToolPayload {
             }
     }
 
-    /** The SetGoalBudget call's inputs: the row previews
-     * "[value] [unit]" ("30 minutes" — ToolPreview). The wire's `value` is a
-     * positive number, fractional allowed (1.5 hours). */
+    /** [value] may be fractional (1.5 hours). */
     data class SetGoalBudget(val value: Double, val unit: String) : ToolPayload
 
-    /** The AgentSwarm call's inputs. [description] is the swarm's own
-     * label (null when unset or blank). [expectedTotal] is the member count the
-     * call will fan out — the `items` array's size, or the `resume_agent_ids`
-     * map's size when only resumes are present — letting the swarm card show
-     * totals before all members have spawned; null when neither key parses. */
+    /** [expectedTotal] lets the swarm card show totals before every member has spawned;
+     * null when the call carries neither `items` nor `resume_agent_ids`. */
     data class AgentSwarm(val description: String?, val expectedTotal: Int?) : ToolPayload
 }
 
-/** The payload parser: one variant per known tool, null for anything else —
- * unknown tool, absent args, or a call missing one of its required keys (an
- * unparseable row keeps the generic expansion). */
+/** Null for an unknown tool or a call missing a required key. */
 object ToolPayloads {
 
     private const val EDIT_TOOL_NAME = "Edit"
@@ -310,8 +217,7 @@ object ToolPayloads {
 
     private fun editOf(args: JsonObject?): ToolPayload.Edit? {
         if (args == null) return null
-        // Empty old/new strings are legitimate (pure insertion/deletion) — only a
-        // missing or non-string key rejects the payload.
+        // Empty strings are legitimate: a pure insertion or deletion.
         val path = args.stringOf("path") ?: return null
         val oldString = args.stringOf("old_string") ?: return null
         val newString = args.stringOf("new_string") ?: return null
@@ -327,8 +233,7 @@ object ToolPayloads {
     private fun writeOf(args: JsonObject?): ToolPayload.Write? {
         if (args == null) return null
         val path = args.stringOf("path") ?: return null
-        // Empty content is legitimate (writing an empty file) — like Edit's empty
-        // strings, only a missing or non-string key rejects the payload.
+        // Empty content is legitimate: an empty file.
         val content = args.stringOf("content") ?: return null
         val append = (args["mode"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull == "append"
         return ToolPayload.Write(path, content, append)
@@ -360,8 +265,7 @@ object ToolPayloads {
     private fun grepOf(args: JsonObject?): ToolPayload.Grep? {
         if (args == null) return null
         val pattern = args.stringOf("pattern") ?: return null
-        // `-C` fills both context sides and takes precedence over `-A`/`-B` (the
-        // tool's rg arg building).
+        // The tool lets `-C` win over `-A` and `-B`.
         val context = args.intOf("-C")
         return ToolPayload.Grep(
             pattern,
@@ -416,7 +320,6 @@ object ToolPayloads {
 
     private fun waitForOf(args: JsonObject?): ToolPayload.WaitFor? {
         if (args == null) return null
-        // A wait-any call (no task_id) still parses — the row decides on the id.
         return ToolPayload.WaitFor(args.stringOf("task_id"))
     }
 
@@ -437,8 +340,6 @@ object ToolPayloads {
     private fun readMediaOf(args: JsonObject?): ToolPayload.ReadMedia? {
         if (args == null) return null
         val path = args.stringOf("path") ?: return null
-        // The crop badge needs both dimensions — a half-specified region parses
-        // as no region at all (all-or-nothing, so the payload's invariant holds).
         val region = args["region"] as? JsonObject
         val width = region?.intOf("width")
         val height = region?.intOf("height")
@@ -452,7 +353,6 @@ object ToolPayloads {
 
     private fun exitPlanModeOf(args: JsonObject?): ToolPayload.ExitPlanMode? {
         if (args == null) return null
-        // `options` is optional on the wire — a plain plan approval carries none.
         val labels = (args["options"] as? JsonArray)
             ?.mapNotNull { (it as? JsonObject)?.stringOf("label") }
             ?: emptyList()
@@ -480,7 +380,6 @@ object ToolPayloads {
 
     private fun agentSwarmOf(args: JsonObject?): ToolPayload.AgentSwarm? {
         if (args == null) return null
-        // `items` wins when present; a resumes-only call sizes its map instead.
         val expectedTotal = (args["items"] as? JsonArray)?.size
             ?: (args["resume_agent_ids"] as? JsonObject)?.size
         val description = args.stringOf("description")?.takeIf { it.isNotBlank() }
@@ -497,13 +396,10 @@ object ToolPayloads {
     private fun JsonObject.doubleOf(key: String): Double? =
         (this[key] as? JsonPrimitive)?.doubleOrNull
 
-    /** A wire boolean flag: a string "true" is not the flag (the Edit
-     * `replace_all` rule). */
+    /** A string "true" is not the flag. */
     private fun JsonObject.flagOf(key: String): Boolean =
         (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: false
 
-    /** The flags whose wire default is TRUE (`recurring`,
-     * `active_only`): absent means true, a string "false" is not the flag. */
     private fun JsonObject.trueByDefaultFlagOf(key: String): Boolean =
         (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: true
 }

@@ -60,8 +60,7 @@ fun SettingsScreen(
                 SettingsViewModel.Effect.SettingsSaved ->
                     snackbarHostState.showSnackbar("Settings saved")
                 is SettingsViewModel.Effect.ConfigWriteFailed -> {
-                    // The picker sheet is modal: dismiss it first or the snackbar
-                    // hides behind its scrim.
+                    // The modal sheet's scrim would hide the snackbar.
                     openSheet = null
                     snackbarHostState.showSnackbar(effect.message)
                 }
@@ -84,7 +83,6 @@ fun SettingsScreen(
     )
 }
 
-/** The picker sheet currently open over the server-config rows, if any. */
 private enum class Sheet { Model, Permission }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,8 +114,6 @@ private fun SettingsContent(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-        // Stored settings land asynchronously: nothing renders until they arrive, so the
-        // fields never flash the defaults over the user's values.
         if (!uiState.isLoaded) return@Scaffold
         Column(
             modifier = Modifier
@@ -187,12 +183,7 @@ private fun SettingsContent(
     }
 }
 
-/** The server-wide model settings: a single "Default model" row opening the chat's
- * model-picker sheet (the check is the server default here, so no "Default" badge), the
- * "Default permission" row opening the chat's permission sheet the same way, then the
- * read-only providers under their own header. A pick writes through the ViewModel; the
- * sheet's check moves on success and stays put on failure (the failure also dismisses
- * the sheet for the snackbar). */
+/** The model sheet shows no "Default" badge: its check is the server default here. */
 @Composable
 private fun ServerConfigSections(
     uiState: SettingsViewModel.UiState,
@@ -258,8 +249,7 @@ private fun SectionHeader(text: String) {
     )
 }
 
-/** One settings row: label over current value, then the optional supporting text; a
- * null [onClick] makes it read-only. */
+/** A null [onClick] makes the row read-only. */
 @Composable
 private fun SettingsRow(
     title: String,

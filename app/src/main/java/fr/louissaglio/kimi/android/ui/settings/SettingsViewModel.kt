@@ -29,44 +29,32 @@ class SettingsViewModel @Inject constructor(
     data class UiState(
         val serverUrl: String = ServerSettings.DEFAULT_SERVER_URL,
         val token: String = "",
-        // False until the stored settings land: the screen renders nothing before that,
-        // so the fields never flash the defaults over the user's values.
+        // The screen renders nothing until then, so the fields never flash the defaults.
         val isLoaded: Boolean = false,
         val isTestingConnection: Boolean = false,
         val testResult: TestResult? = null,
-        // The server-wide config; null until the fetch lands and after a failure: the
-        // Models section only renders on a successful read, the same degradation rule as
-        // the chat's model chip.
+        // Null until the fetch lands and after a failure: the Models section then hides.
         val serverConfig: ServerConfig? = null,
         val availableModels: List<ServerModel> = emptyList(),
     ) {
-        /** The catalog entry of the server default model, when the models fetch landed. */
         val currentDefaultModel: ServerModel?
             get() = availableModels.firstOrNull { it.model == serverConfig?.defaultModel }
 
-        /** Row value for the default model: its display name when the catalog knows
-         * the id, else the raw id. */
         val defaultModelLabel: String?
             get() = serverConfig?.defaultModel?.let { id ->
                 availableModels.firstOrNull { it.model == id }?.displayName?.ifBlank { null } ?: id
             }
 
-        /** The picker sheet's effort options — the default model's `support_efforts`;
-         * empty hides the effort section entirely (models without effort levels expose
-         * no effort UI, same rule as the chat picker). */
+        /** Empty hides the effort section. */
         val effortOptions: List<String>
             get() = currentDefaultModel?.supportEfforts.orEmpty()
 
-        /** The single row's value: "K3 · high"; the effort joins only when the model
-         * has effort levels and the server reports one. */
         val defaultModelSummary: String?
             get() = defaultModelLabel?.let { label ->
                 val effort = serverConfig?.defaultEffort
                 if (effortOptions.isNotEmpty() && effort != null) "$label · $effort" else label
             }
 
-        /** Row value for the default permission mode: the upstream label for a known
-         * wire value, the raw wire value for one this app does not know. */
         val defaultPermissionLabel: String?
             get() = serverConfig?.defaultPermissionMode?.let { wire ->
                 PermissionMode.fromWire(wire)?.label ?: wire
@@ -113,8 +101,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.save(fieldSettings())
             _effects.send(Effect.SettingsSaved)
-            // The saved server may differ: re-read its config so the Models section
-            // never shows the previous server's values.
+            // The saved server may be another one.
             loadServerConfig(fieldSettings())
         }
     }
@@ -148,8 +135,7 @@ class SettingsViewModel @Inject constructor(
         )
     }
 
-    /** Server-wide config write: the row only moves on success; a failed write leaves
-     * the shown values untouched and surfaces the snackbar. */
+    /** Not optimistic: the shown value changes only once the server accepted the write. */
     private fun applyConfigWrite(
         write: suspend () -> Result<Unit>,
         apply: (ServerConfig) -> ServerConfig,

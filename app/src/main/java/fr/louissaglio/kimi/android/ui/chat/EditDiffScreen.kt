@@ -57,18 +57,7 @@ import fr.louissaglio.kimi.android.ui.common.EmptyState
 import fr.louissaglio.kimi.android.ui.theme.diffColors
 import fr.louissaglio.kimi.android.ui.theme.successColor
 
-/**
- * The Edit call's unified diff screen: the title row carries the filename and the
- * "+a −b" line stats, the full path goes underneath, and the body is the line-level
- * diff of the call's old/new strings: removed lines on an error-tinted container with
- * a "−" gutter, added lines on a success-tinted container with "+", monospace
- * throughout. A line never wraps: past the viewport width the list scrolls
- * horizontally instead. Runs of unchanged context beyond
- * [EditDiffs.COLLAPSE_THRESHOLD] fold into a tappable "N unchanged lines" expander.
- * An edit with identical old/new shows "No changes". The content is staged in the
- * [ToolContentStore] by the navigating row tap; a store miss (process death with this
- * screen on top) renders the missing-content state, with back as the way out.
- */
+/** A null payload is a [ToolContentStore] miss: the process died with this screen on top. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditDiffScreen(
@@ -130,7 +119,6 @@ fun EditDiffScreen(
             )
         },
     ) { innerPadding ->
-        // Body width capped and centered on large screens.
         Box(
             Modifier.fillMaxSize().padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
@@ -148,9 +136,8 @@ fun EditDiffScreen(
 private fun DiffContent(diff: EditDiffs.Model) {
     val animationsEnabled = rememberAnimationsEnabled()
     val diffColors = MaterialTheme.diffColors
-    // One horizontal scroll for the whole list: lines never wrap, so a line longer
-    // than the viewport widens the scroll range instead. Every row is at least the
-    // viewport wide so a short line's tint still spans the screen.
+    // Lines never wrap; every row is at least the viewport wide so a short line's tint
+    // still spans the screen.
     val hScroll = rememberScrollState()
     BoxWithConstraints(Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
         val minRowWidth = maxWidth
@@ -158,8 +145,7 @@ private fun DiffContent(diff: EditDiffs.Model) {
             modifier = Modifier.fillMaxWidth().horizontalScroll(hScroll),
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
-            // Static content (only the expanders toggle): positional keys are fine, and
-            // each Collapsed row's rememberSaveable rides the item key.
+            // The rows never change, so positional keys are fine.
             items(diff.rows.size) { index ->
                 when (val row = diff.rows[index]) {
                     is EditDiffs.Row.Added ->
@@ -175,10 +161,6 @@ private fun DiffContent(diff: EditDiffs.Model) {
     }
 }
 
-/** One diff line: a fixed-width gutter glyph (−/+/blank) ahead of the monospace
- * content, the removed/added rows tinted by their [container]. The content never
- * wraps: the list's shared horizontal scroll takes over past the viewport; [minWidth]
- * keeps a short line's tint spanning the screen. */
 @Composable
 private fun DiffLineRow(gutter: String, text: String, container: Color?, content: Color, minWidth: Dp) {
     Row(
@@ -205,9 +187,6 @@ private fun DiffLineRow(gutter: String, text: String, container: Color?, content
     }
 }
 
-/** The folded run of unchanged context: one row reading "N unchanged lines"; tapping
- * it reveals the lines in place (rememberSaveable: the state survives scroll-out and
- * recomposition). The reveal animation honors the system's reduced-motion setting. */
 @Composable
 private fun CollapsedContextRow(row: EditDiffs.Row.Collapsed, animationsEnabled: Boolean, minWidth: Dp) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -251,9 +230,6 @@ private fun CollapsedContextRow(row: EditDiffs.Row.Collapsed, animationsEnabled:
     }
 }
 
-/** The store-miss state (process death with this screen on top): Back is the only
- * action, since there is nothing to retry; re-tapping the chat row re-stages the
- * payload. */
 @Composable
 private fun MissingContentState(onNavigateBack: () -> Unit) {
     Column(
@@ -272,8 +248,6 @@ private fun MissingContentState(onNavigateBack: () -> Unit) {
     }
 }
 
-/** Reduced motion: the system animator scale at 0 (the accessibility/developer
- * toggle) swaps the expander reveal for an instant swap. */
 @Composable
 private fun rememberAnimationsEnabled(): Boolean {
     val context = LocalContext.current

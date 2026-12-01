@@ -19,33 +19,24 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-/**
- * The one scaffold every REST call of the data layer goes through: base-URL
- * resolution, request execution on the IO dispatcher, and the error boundary —
- * invalid URLs, transport failures, HTTP statuses and decode failures all come
- * back as [Result.failure] of [DataError], so each endpoint is a few lines of
- * actual business. Deliberately dumb: no caching, no retries, no framework.
- */
+/** Every REST call goes through here; every failure comes back as a [DataError].
+ * Deliberately no caching and no retries. */
 class ApiClient(
     private val client: OkHttpClient,
     val json: Json,
 ) {
-    /** The server URL every endpoint resolves its path against (surrounding
-     * whitespace and trailing slashes trimmed). */
     fun baseUrl(settings: ServerSettings): String = settings.serverUrl.trim().trimEnd('/')
 
-    /** A JSON POST body; every JSON endpoint of the server posts an object. */
+    /** Every JSON endpoint of the server takes an object. */
     fun jsonBody(build: JsonObjectBuilder.() -> Unit): RequestBody =
         buildJsonObject(build).toString().toRequestBody(JSON_MEDIA_TYPE)
 
-    /** GETs [path] and parses the successful response's body string. */
     suspend fun <T> get(settings: ServerSettings, path: String, parse: (String) -> Result<T>): Result<T> =
         when (val request = request(settings, path)) {
             null -> Result.failure(DataError.InvalidUrl)
             else -> execute(request, parse)
         }
 
-    /** POSTs [body] to [path] and parses the successful response's body string. */
     suspend fun <T> post(
         settings: ServerSettings,
         path: String,
@@ -57,14 +48,14 @@ class ApiClient(
             else -> execute(request, parse)
         }
 
-    /** GETs [path] and reads the successful response directly (binary downloads). */
+    /** For binary downloads. */
     suspend fun <T> getResponse(settings: ServerSettings, path: String, read: (Response) -> Result<T>): Result<T> =
         when (val request = request(settings, path)) {
             null -> Result.failure(DataError.InvalidUrl)
             else -> executeResponse(request, read)
         }
 
-    /** The request for [path] against the trimmed server URL; null = invalid URL. */
+    /** Null for an invalid URL. */
     fun request(settings: ServerSettings, path: String, body: RequestBody? = null): Request? = try {
         Request.Builder()
             .url(baseUrl(settings) + path)
@@ -74,20 +65,12 @@ class ApiClient(
         null
     }
 
-    /** Executes a ready-built [request] and parses the successful body string. */
     suspend fun <T> execute(request: Request, parse: (String) -> Result<T>): Result<T> =
         executeResponse(request) { response -> parse(response.body?.string().orEmpty()) }
 
-    /**
-     * The core: executes [request] on the IO dispatcher and maps failures to
-     * [DataError] — 401 → Auth, other non-2xx → Http, IOException → Network, and a
-     * [SerializationException] out of [read] → MalformedResponse.
-     *
-     * `execute()` blocks and ignores coroutine cancellation, so a cancelled GET aborts
-     * its call: the caller stops at once instead of at OkHttp's read timeout (a cold
-     * start whose sibling read failed, a forgotten fetch). A write is left to finish —
-     * aborting a POST mid-flight could drop a prompt the server half-received.
-     */
+    /** `execute()` blocks and ignores coroutine cancellation, so a cancelled GET aborts
+     * its call instead of waiting for the read timeout. A POST is left to finish: aborting
+     * it could drop a prompt the server half-received. */
     suspend fun <T> executeResponse(request: Request, read: (Response) -> Result<T>): Result<T> =
         withContext(Dispatchers.IO) {
             val call = client.newCall(request)

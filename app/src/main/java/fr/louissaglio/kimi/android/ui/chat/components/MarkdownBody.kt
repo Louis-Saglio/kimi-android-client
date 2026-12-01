@@ -30,23 +30,13 @@ import com.mikepenz.markdown.model.rememberStreamingMarkdownState
 import kotlinx.coroutines.runBlocking
 
 /**
- * Message-body markdown, themed for web parity: inline code as monospace on a
- * rounded chip, fenced code as monospace on a darker inset surface (horizontally
- * scrollable, built into the library's `MarkdownCode`), heading scale capped so a
- * `#`/`##` does not fill the screen, accent-colored underlined links.
- *
- * Streaming cost: the renderer's `StreamingMarkdownState` parses INCREMENTALLY —
- * stable blocks parse once, only the still-growing tail re-parses per append. The
- * timeline publishes full text snapshots, the state is append-only, so
- * [StreamingMarkdownFeed] classifies each snapshot as append/no-op/reset (message
- * swap in this slot, history replace) and the state is re-seeded via the
- * [generation] key on reset. The `DeltaCoalescer` 100 ms window bounds
- * recomposition/layout churn per emission, not parse cost.
+ * The streaming state is append-only and parses only the growing tail, while the
+ * timeline publishes full text snapshots: [StreamingMarkdownFeed] turns each snapshot
+ * into an append, and a reset (another message in this slot) re-keys the state.
  */
 @Composable
 internal fun MarkdownBody(text: String, modifier: Modifier = Modifier) {
-    // Alpha-black so chips/code surfaces read as a subtle darkening of whatever
-    // bubble they sit in — a fixed dark color would be a hard near-black blob.
+    // Alpha-black darkens whatever bubble the code sits in; a fixed color would not.
     val codeSurface = Color.Black.copy(alpha = 0.3f)
     var generation by remember { mutableIntStateOf(0) }
     val feed = remember(generation) { StreamingMarkdownFeed() }
@@ -55,18 +45,14 @@ internal fun MarkdownBody(text: String, modifier: Modifier = Modifier) {
     }
     val state = key(generation) { rememberStreamingMarkdownState() }
     if (feed.fed.isEmpty() && text.isNotEmpty()) {
-        // Fresh state: seed synchronously in composition (the first-frame
-        // contract — MessageList's bottom pin measures real row heights, a
-        // zero-height first frame would detach it). One full parse of the initial
-        // content.
+        // Seeded synchronously: a zero-height first frame would detach MessageList's
+        // bottom pin.
         runBlocking { state.append(text) }
         feed.markFed(text)
     }
     val latestText by rememberUpdatedState(text)
     LaunchedEffect(state) {
-        // Streaming appends: sequential (never cancelled mid-append), latest-wins
-        // (snapshotFlow conflates; skipped snapshots are prefixes of the latest).
-        // No-op once the synchronous seed has fed the current text.
+        // Conflating is safe: a skipped snapshot is a prefix of the latest one.
         snapshotFlow { latestText }.collect { target ->
             when (val action = feed.classify(target)) {
                 is StreamingMarkdownFeed.Action.Append -> {
@@ -105,12 +91,10 @@ internal fun MarkdownBody(text: String, modifier: Modifier = Modifier) {
             ),
         ),
         padding = markdownPadding(indentList = 16.dp),
-        // Chat markdown treats a single \n as a line break; the GFM-correct
-        // EOL-as-space default reads as mangled line breaks in assistant messages.
+        // A single \n is a line break in chat; the GFM default mangles assistant messages.
         annotator = markdownAnnotator(config = markdownAnnotatorConfig(eolAsNewLine = true)),
-        // A fresh ExtendedSpans per text node, as the library intends: the class
-        // holds per-node draw state, so a shared instance scrambles chip positions
-        // across paragraphs.
+        // ExtendedSpans holds per-node draw state: a shared instance scrambles chip
+        // positions across paragraphs.
         extendedSpans = markdownExtendedSpans(
             extendedSpans = { ExtendedSpans(RoundedCornerSpanPainter()) },
         ),

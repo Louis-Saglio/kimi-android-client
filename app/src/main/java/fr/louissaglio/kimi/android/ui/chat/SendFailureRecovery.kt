@@ -10,36 +10,21 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Cross-process occupancy errors (see docs/server-api.md). */
 private const val SESSION_OCCUPIED_CODE = 40931
 private const val SESSION_STALE_CODE = 40932
 
-/**
- * What a refused send does next. The composer draft and attachments are never touched
- * here, and no path resubmits the prompt: the user's explicit Retry is always the
- * resubmission.
- *
- * - 40931 `SESSION_OCCUPIED`: explain the conflict, naming the holder's
- *   `clientDisplayName` when the envelope carries it (fallback: the server's own
- *   message). Never reload, never take over automatically; the second consecutive
- *   answer offers the takeover.
- * - 40932 `SESSION_STALE`: reload the session, rebuild the chat with [resync], then
- *   tell the user to retry. A failed step reports itself and keeps the draft.
- * - Anything else is [ChatViewModel.Effect.SendFailed], the Retry snackbar.
- */
+/** No path here resubmits the prompt or touches the draft: the user's Retry is the
+ * resubmission. */
 internal class SendFailureRecovery(
     private val scope: () -> CoroutineScope,
     private val sessionsRepository: SessionsRepository,
     private val settingsRepository: SettingsRepository,
     private val sessionId: String,
-    /** Rebuilds the chat from the server after a `:reload`. */
     private val resync: suspend () -> Result<Unit>,
     private val sendEffect: suspend (ChatViewModel.Effect) -> Unit,
 ) {
 
-    /** Consecutive 40931 answers on the composer's send path: only the SECOND one
-     * offers the takeover, so the count resets on a successful send, on any other
-     * failure, and after a takeover. */
+    /** Only the second consecutive 40931 answer offers the takeover. */
     private var occupiedFailureStreak = 0
 
     private var takeoverInFlight = false
@@ -71,11 +56,7 @@ internal class SendFailureRecovery(
         }
     }
 
-    /**
-     * The explicit takeover: one `sessions/{id}:takeover` POST, never a prompt
-     * POST. Success only clears the lock; the user decides when to retry. Failure is
-     * surfaced and the draft stays put.
-     */
+    /** Success only clears the lock; the user decides when to retry. */
     fun onTakeOver() {
         if (takeoverInFlight) return
         takeoverInFlight = true
@@ -101,8 +82,6 @@ internal class SendFailureRecovery(
         }
     }
 
-    /** "This session is in use by Kimi Code CLI." — the holder's display name from
-     * the 40931 `details.holder`, else the server's own sentence. */
     private fun occupiedMessage(error: DataError.Api): String {
         val holder = error.details
             ?.get("holder")
@@ -118,9 +97,6 @@ internal class SendFailureRecovery(
         }
     }
 
-    /** The 40932 recovery: one `:reload`, then one [resync]. The prompt is
-     * NOT resubmitted; a failure at either step reports itself and the draft stays in
-     * the composer. */
     private suspend fun recoverStaleSession() {
         sessionsRepository.reloadSession(settingsRepository.current(), sessionId)
             .onFailure { error ->

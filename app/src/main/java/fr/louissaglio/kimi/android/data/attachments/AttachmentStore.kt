@@ -12,18 +12,12 @@ import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Platform attachment I/O behind the chat screen: reads picked
- * content Uris into upload-ready bytes and persists downloaded bytes as FileProvider
- * Uris other apps can open.
- */
 @Singleton
 class AttachmentStore @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
 
-    /** Reads a picked content Uri, at most [MAX_PICK_BYTES] of bytes. Blocking: call
-     * off the main thread. */
+    /** Blocking: call off the main thread. */
     fun read(uri: Uri): ReadResult {
         val resolver = context.contentResolver
         var name: String? = null
@@ -42,20 +36,17 @@ class AttachmentStore @Inject constructor(
         }
     }
 
-    /** Writes downloaded bytes to the cache dir and returns a FileProvider content Uri
-     * other apps may read; null on any failure. Blocking. */
+    /** Blocking. */
     fun writeToCache(name: String, bytes: ByteArray): Uri? = runCatching {
         val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
         val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "attachment" }
         val file = File(dir, safeName).apply { writeBytes(bytes) }
-        // The authority and the cache path match the manifest provider and
+        // The authority and the cache path must match the manifest provider and
         // res/xml/file_paths.xml.
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }.getOrNull()
 
-    /** One picked document resolved to upload-ready bytes. The display
-     * name/size come from the provider's OpenableColumns, the MIME type from the
-     * ContentResolver (the server re-sniffs it from the bytes anyway). */
+    /** The server re-sniffs [mimeType] from the bytes anyway. */
     class Picked(
         val name: String,
         val sizeBytes: Long,
@@ -66,24 +57,20 @@ class AttachmentStore @Inject constructor(
     sealed interface ReadResult {
         data class Ok(val picked: Picked) : ReadResult
 
-        /** The file is over [MAX_PICK_BYTES]; nothing was staged. */
         data class TooLarge(val name: String) : ReadResult
 
         data class Unreadable(val name: String) : ReadResult
     }
 
     companion object {
-        /** Pick-time size cap: the APP's own guard rail, not the server's (the server
-         * has no upload cap: docs/server-api.md, Files). 256 MiB sits comfortably above
-         * realistic phone picks while keeping a multi-GB video from being copied into
-         * the cache and held in UiState memory. */
+        /** The app's own cap; the server has none. It keeps a multi-GB video out of the
+         * cache and of UiState memory. */
         const val MAX_PICK_BYTES = 256L * 1024 * 1024
     }
 }
 
-/** The pick-read pipeline minus its ContentResolver plumbing:
- * [advertisedSize] is the provider's OpenableColumns.SIZE hint (-1 when omitted —
- * providers lie, so the capped stream read stays the real guard). */
+/** [advertisedSize] is -1 when the provider omits it. Providers lie, so the capped
+ * stream read is the real guard. */
 private fun readPicked(
     displayName: String,
     advertisedSize: Long,
@@ -91,7 +78,6 @@ private fun readPicked(
     openStream: () -> InputStream?,
 ): AttachmentStore.ReadResult {
     val max = AttachmentStore.MAX_PICK_BYTES
-    // The advertised size is a hint only: the stream read below is capped too.
     if (advertisedSize > max) return AttachmentStore.ReadResult.TooLarge(displayName)
     val stream = runCatching { openStream() }.getOrNull()
         ?: return AttachmentStore.ReadResult.Unreadable(displayName)
@@ -109,17 +95,12 @@ private fun readPicked(
     }
 }
 
-/** Outcome of a capped stream read: overflow reaches the caller
- * apart from I/O failure — the first maps to TooLarge, the second to
- * Unreadable. */
 private sealed interface CappedRead {
     class Ok(val bytes: ByteArray) : CappedRead
     data object Overflow : CappedRead
     data object Failed : CappedRead
 }
 
-/** Reads the whole stream, giving up ([CappedRead.Overflow]) as soon as it
- * exceeds [max] bytes; [CappedRead.Failed] when the stream breaks mid-read. */
 private fun InputStream.readCapped(max: Long): CappedRead {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)

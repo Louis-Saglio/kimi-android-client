@@ -38,12 +38,11 @@ class SettingsRepository @Inject constructor(
             )
         }
 
-    // Hot snapshot for the synchronous OkHttp interceptor; always current after DataStore loads.
+    // Holds the defaults until DataStore's first read.
     val settings: StateFlow<ServerSettings> =
         settingsFlow.stateIn(applicationScope, SharingStarted.Eagerly, ServerSettings())
 
-    // Unlike settings.value, this suspends until the first disk read, so callers never
-    // see defaults in place of stored values.
+    // Unlike settings.value, never returns the defaults in place of stored values.
     suspend fun current(): ServerSettings = settingsFlow.first()
 
     suspend fun save(settings: ServerSettings) {
@@ -57,10 +56,6 @@ class SettingsRepository @Inject constructor(
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
         .map { prefs -> prefs[Keys.SESSION_LIST_GROUPED] ?: false }
 
-    /**
-     * The persisted flat/grouped toggle of the session list; flat is the default.
-     * Suspends until the first disk read, like [current].
-     */
     suspend fun isSessionListGrouped(): Boolean = sessionListGroupedFlow.first()
 
     suspend fun setSessionListGrouped(grouped: Boolean) {

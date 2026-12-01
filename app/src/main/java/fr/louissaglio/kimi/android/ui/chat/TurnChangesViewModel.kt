@@ -16,12 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * One turn's file-changes list: a plain one-shot fetch of
- * `GET .../file-history/changes?turn_id=N` — the data is committed history, so
- * there is no poll and no socket interest (unlike the job screen). A turn with
- * nothing recorded (`recorded: false`, changes empty) renders the empty state.
- */
+/** A turn's changes are committed history: fetched once, never polled. */
 @HiltViewModel
 class TurnChangesViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
@@ -34,7 +29,7 @@ class TurnChangesViewModel @Inject constructor(
     private val sessionId: String = routeArgs.sessionId
     val turnId: Int = routeArgs.turnId
 
-    /** [changes] null = nothing fetched yet (loading, or failed). */
+    /** [changes] is null until a fetch succeeds. */
     data class UiState(
         val turnId: Int,
         val changes: List<FileChange>? = null,
@@ -56,7 +51,6 @@ class TurnChangesViewModel @Inject constructor(
         }
     }
 
-    /** Retry of the failed fetch (the error state is the whole screen). */
     fun onRetry() {
         uiState.update { it.copy(changes = null, error = null) }
         fetch()

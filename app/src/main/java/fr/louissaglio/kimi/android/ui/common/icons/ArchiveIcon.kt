@@ -6,11 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * Archive-box glyph (Material Symbols "archive", Apache-2.0 path data) for the
- * long-press session dialog's Archive action. `Icon` tints it via
- * `LocalContentColor`, so the fill is black.
- */
+/** Material Symbols "archive", Apache-2.0 path data. */
 val ArchiveIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "Archive",

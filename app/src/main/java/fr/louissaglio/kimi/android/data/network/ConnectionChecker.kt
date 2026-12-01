@@ -49,7 +49,6 @@ class ConnectionChecker @Inject constructor(
         else -> Result.Unreachable(message ?: javaClass.simpleName)
     }
 
-    // Auth already passed at the HTTP layer; the envelope only surfaces server-level error codes.
     private fun parseEnvelope(body: String): Result {
         val envelope = runCatching { json.decodeFromString<Envelope<JsonObject>>(body) }
             .onFailure { Log.w(TAG, "Unparseable /api/v1/meta envelope; treating as success", it) }

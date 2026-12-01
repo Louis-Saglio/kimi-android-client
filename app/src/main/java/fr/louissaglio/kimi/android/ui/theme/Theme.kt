@@ -9,9 +9,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Static brand scheme — dynamic color is deliberately not used: this app is a
-// companion to one specific service, so Material You wallpaper tinting would
-// defeat brand parity with the web client.
+// Dynamic color is deliberately off: wallpaper tinting would break brand parity with
+// the web client.
 private val kimiLightColorScheme = lightColorScheme(
     primary = KimiBlueLightPrimary,
     primaryContainer = KimiBlueLightContainer,
@@ -25,23 +24,19 @@ private val kimiDarkColorScheme = darkColorScheme(
     onPrimaryContainer = KimiBlueDarkOnContainer,
 )
 
-// M3 has no success role; expose one as a theme extension for ✓-style glyphs.
+// M3 has no success or warning role.
 val LocalSuccessColor = staticCompositionLocalOf { KimiSuccessLight }
 
 val MaterialTheme.successColor: Color
     @Composable
     get() = LocalSuccessColor.current
 
-// Same extension for the transient-warning amber: the swarm card's suspended segment
-// and chip.
 val LocalWarningColor = staticCompositionLocalOf { KimiWarningLight }
 
 val MaterialTheme.warningColor: Color
     @Composable
     get() = LocalWarningColor.current
 
-/** The diff row palettes: one container/content pair per direction,
- * same CompositionLocal extension pattern as [LocalSuccessColor]. */
 class DiffColors(
     val addedContainer: Color,
     val addedContent: Color,

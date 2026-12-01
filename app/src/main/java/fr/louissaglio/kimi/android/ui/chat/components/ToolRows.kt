@@ -77,10 +77,6 @@ import fr.louissaglio.kimi.android.ui.theme.diffColors
 import fr.louissaglio.kimi.android.ui.theme.successColor
 import fr.louissaglio.kimi.android.ui.theme.warningColor
 
-/** Tool-status glyph for the group header and the rows: spinner
- * while running, green check on success, red cross on error. [runningDescription]
- * feeds the spinner's semantics ("Tool running" for a row, "Tools running" for a
- * group header). */
 @Composable
 private fun ToolStatusIcon(status: ToolStatus, runningDescription: String, modifier: Modifier = Modifier) {
     when (status) {
@@ -88,7 +84,6 @@ private fun ToolStatusIcon(status: ToolStatus, runningDescription: String, modif
             modifier = modifier.semantics { contentDescription = runningDescription },
             strokeWidth = 1.5.dp,
         )
-        // No success slot in the M3 scheme: a literal green, readable on both themes.
         ToolStatus.Done -> Text(
             text = "✓",
             style = MaterialTheme.typography.labelMedium,
@@ -102,14 +97,6 @@ private fun ToolStatusIcon(status: ToolStatus, runningDescription: String, modif
     }
 }
 
-/** A run of consecutive tool calls as one card, mirroring the web
- * client's collapsed group: a header with the aggregate status — spinner while any
- * call runs, error mark if any failed, success check when all are done — then the
- * rows themselves, each keeping its own expand/collapse.
- *
- * M3 outlined card, matching the web's "lighter fill + thin grey border": the fill is
- * `surfaceContainerLow` (a step above the chat background in both themes), the border
- * the default 1dp `outlineVariant` hairline — no elevation, the chat surface is flat. */
 @Composable
 internal fun ToolGroupCard(
     group: ChatItem.ToolGroup,
@@ -120,7 +107,6 @@ internal fun ToolGroupCard(
     onOpenFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
     swarmMembers: Map<String, List<SubagentStreamStore.SubagentState>> = emptyMap(),
     onOpenSwarm: (String) -> Unit = {},
-    /** The spawn row's "Next step" Continue (the composer prefill). */
     onContinueSubagent: (String) -> Unit = {},
     onImageClick: (ChatMessage.Part.Image) -> Unit = {},
     loadImageBytes: suspend (ChatMessage.Part.Image) -> ByteArray? = { null },
@@ -157,7 +143,6 @@ internal fun ToolGroupCard(
                 )
             }
             group.tools.forEachIndexed { index, tool ->
-                // 1dp outlineVariant hairline between rows, like the web's row separators.
                 if (index > 0) HorizontalDivider()
                 ToolRow(
                     tool, onOpenSubagent, onOpenJob, onQuestionRowTapped, onOpenEditDiff, onOpenFileContent, swarmMembers,
@@ -168,16 +153,6 @@ internal fun ToolGroupCard(
     }
 }
 
-/** The swarm card: a linked `AgentSwarm` call's
- * compact affordance, replacing its generic row while at least one member link
- * exists. The group-card idiom (outlined, `surfaceContainerLow`). Below the
- * header row (sparkles glyph, "Swarm", the description arg, the member count,
- * chevron): the aggregate status chip and "{done}/{total}" count, the segmented
- * phase bar and the subtitle ("{N} in progress" while running, the settled counts
- * afterwards), plus the shared model line when every member runs the same
- * model/effort. A failed member — or the call's own error — tints the border
- * danger, mirroring the web. The whole card is one tap target opening the roster
- * screen. */
 @Composable
 private fun SwarmCard(
     activity: ChatItem.ToolActivity,
@@ -197,7 +172,6 @@ private fun SwarmCard(
         SwarmAggregateStatus.Cancelled -> SubagentStatus.Cancelled to "Cancelled"
         SwarmAggregateStatus.Completed -> SubagentStatus.Completed to "Completed"
     }
-    // The web tints danger on a tool error or any member failure.
     val danger = progress.status == SwarmAggregateStatus.Failed || activity.status == ToolStatus.Error
     OutlinedCard(
         modifier = Modifier
@@ -214,7 +188,6 @@ private fun SwarmCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // M3: the whole card is the tap target, at least 48dp tall.
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -288,11 +261,6 @@ private fun SwarmCard(
     }
 }
 
-/** The card's segmented phase bar: one weighted segment per present
- * phase in phase order (queued grey, working primary, suspended warning amber,
- * completed success green, failed error, cancelled grey — the web's colors), the
- * not-yet-spawned remainder as the track so the bar fills as members spawn. One
- * contentDescription summarizes the counts. */
 @Composable
 private fun SwarmPhaseBar(progress: SwarmProgress) {
     val segments = buildList {
@@ -346,111 +314,10 @@ private fun SwarmPhaseBar(progress: SwarmProgress) {
 
 private data class SwarmBarSegment(val color: Color, val count: Int)
 
-/** Web-style compact tool row: leading tool icon, name, one-line
- * monospace preview of the input with end-ellipsis, and the status as a glyph —
- * spinner while running, green check on success, red cross on error.
- *
- * Tapping a row that has details expands it (chevron rotates, as on the web):
- * the call's arguments as a key/value table (ToolDetailFields; the
- * pretty-printed JSON input string only when the call carried no object args), then
- * the result output — monospace, preformatted, in a capped-height region that scrolls
- * internally so a huge test log does not tunnel the timeline. Error output sits on an
- * error-tinted surface. The top-anchored chat list keeps the tapped header in place,
- * so the details unfold downward.
- *
- * An `Agent` row linked to its sub-agent never expands: the sub-agent
- * page already shows everything the details would, so tapping the row navigates to
- * that page, as does the trailing open button (chevron-right, own tap target).
- *
- * An `AgentSwarm` row with at least one linked member is replaced
- * wholesale by the swarm card (status chip, "{done}/{total}", the segmented phase
- * bar, subtitle) over one tap target opening the roster screen; with zero links
- * (cold history before the mining lands) the generic row below renders.
- *
- * A background `Bash` row linked to its job ([ChatItem.ToolActivity.bashTaskId])
- * behaves the same way: its result is only the `task_id:` stub — the command's real
- * output lives on the job screen, so tapping the row or its trailing "Open job"
- * chevron navigates there instead of expanding.
- *
- * `AskUserQuestion` rows never expand either and show no chevron:
- * the raw JSON is superseded by the card UI. The tap is forwarded as
- * [onQuestionRowTapped] with the row's id (= tool call id = question id), input and
- * output — the collaborator decides: the pending row toggles the live card, a
- * resolved row opens/closes its read-only view.
- *
- * An `Edit` row with a parsed payload never expands either: the pencil
- * icon, the trailing `+a −b` stat chip (the diff's line counts by delta type) and an
- * "All" badge on a replace_all call sketch the edit's shape, and the tap — row or
- * trailing open button — navigates to the diff screen. An Edit call whose args did
- * not parse keeps the generic expansion.
- *
- * `Read`/`Write` rows with a parsed payload behave the same way: the
- * document icon, a Read's `lines a–b` chip (only when line_offset/n_lines restrict
- * the read) or a Write's `N lines · size` chip (and an "append" badge for
- * `mode: append`), and the tap — row or trailing open button — navigates to the
- * file content screen with the call's output as the snapshot. An unparseable
- * Read/Write call keeps the generic expansion.
- *
- * A `Bash` row with a parsed payload KEEPS its inline expansion, but the generic
- * key/value table is replaced by
- * a terminal-styled layout: the call's `description` as a caption, the command in a
- * `$ `-prompted block, and a chips row (cwd, timeout) that only shows non-default
- * knobs. An output ending with the harness's `Command failed with exit code: N`
- * trailer renders stripped, the code lifted into an `exit N` error chip.
- *
- * The read-only lookup rows keep the inline expansion too:
- * `Glob` (magnifier glyph, monospace `pattern` preview) expands to its scope chips
- * (path, include_ignored — non-default only) and a "N matches" header over the
- * path list, the server's truncation marker lifted into a chip ([GlobOutputs]);
- * `WebSearch` (globe glyph, prose `query` preview) expands to the result text
- * through the chat markdown renderer; `FetchURL` (link glyph, host-first shortened
- * URL preview — [hostFirstUrl]) expands to the full selectable URL, the fetch note
- * as a caption when it parses ([FetchUrlOutputs]) and the content verbatim. An
- * unparseable call of any of the three keeps the generic expansion.
- *
- * A `Grep` row with a parsed payload keeps the inline expansion too:
- * the magnifier glyph (the Glob row's), a slash-delimited monospace `/pattern/`
- * preview and a trailing scope chip (the `path`, or the `glob` when no path is
- * set). The expansion shows the non-default filter knobs as chips (ignore case,
- * ±N/+N/-N context, multiline, include hidden, type — never head_limit/offset/-n)
- * and the result parsed per `output_mode` ([GrepResultParser]): per-file match
- * groups, the plain path list, or the count-badge rows. Any line failing the
- * mode's grammar renders the WHOLE output verbatim.
- *
- * The cron rows carry the clock glyph: a parsed `CronCreate` keeps
- * the inline expansion — the scheduled prompt in full replaces the generic args
- * table and the result renders verbatim (its wire shape is `key: value` prose,
- * not JSON — docs/server-api.md) — with the cron expression as the monospace
- * preview and a "one-shot" badge on `recurring: false`. A parsed `CronDelete`
- * stays a lean row (id preview, generic expansion); `CronList` (no payload — a
- * call carries no args, so the row is name-keyed) previews "list schedules" and
- * renders its multi-record output verbatim.
- *
- * A task-control row whose parsed payload carries a `task_id` (`TaskOutput`,
- * `TaskStop`, `WaitFor` when set) behaves like a background-linked
- * Bash row: the tap or the trailing "Open job" chevron navigates to the job
- * screen, and the row never expands inline. A wait-any `WaitFor` (no task_id)
- * and `TaskList` keep the generic expansion.
- *
- * An `Agent` row witnessed with the `agent_call` display
- * (docs/server-api.md, Sub-agents) renders as the dedicated spawn row instead:
- * the title "{agent_name} sub-agent", the prompt as a two-line prose preview and
- * a "Background" badge on a background spawn. It never expands — the tap and the
- * trailing chevron follow the spawn's kind: a foreground spawn opens the
- * sub-agent page, a background one the job screen (the result's
- * `task_id: agent-…` head).
- *
- * The meta tools are lean tuned rows — nothing navigates away and
- * the generic key/value table stays (only `ExitPlanMode` adds its option labels
- * as a chips row above it). `Skill` previews the invocation (name + args —
- * ToolPreview), `ReadMediaFile` carries the image glyph ([ImageIcon]) and a
- * `crop W×H` badge when the region parsed, `ExitPlanMode` previews the fixed
- * "Plan ready for review" label (prose, the CronList label's recipe), `CreateGoal`
- * previews the objective, `UpdateGoal` shows no preview — the parsed status is a
- * small badge instead (success/error/primary per the payload's badgeColor, the
- * AA-checked container/content pairs), and `SetGoalBudget` previews "30 minutes"
- * (ToolPreview). `GetGoal`/`EnterPlanMode` carry no payload at all — default row.
- */
+/** A row that opens another screen (sub-agent page, job, diff, file) never expands: that
+ * screen shows more than the details would. A background Bash row's result is only the
+ * `task_id:` stub; its output lives on the job screen. An `AskUserQuestion` row never
+ * expands either: the question card replaces its raw JSON. */
 @Composable
 internal fun ToolRow(
     activity: ChatItem.ToolActivity,
@@ -461,8 +328,6 @@ internal fun ToolRow(
     onOpenFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
     swarmMembers: Map<String, List<SubagentStreamStore.SubagentState>> = emptyMap(),
     onOpenSwarm: (String) -> Unit = {},
-    /** The spawn row's "Next step" Continue — invoked with the
-     * composer prefill (the hint's suggested `Agent(resume=…)` call text). */
     onContinueSubagent: (String) -> Unit = {},
     onImageClick: (ChatMessage.Part.Image) -> Unit = {},
     loadImageBytes: suspend (ChatMessage.Part.Image) -> ByteArray? = { null },
@@ -472,15 +337,9 @@ internal fun ToolRow(
         SwarmCard(activity, swarmMemberList, onOpenSwarm)
         return
     }
-    // An `Agent` spawn witnessed with its `agent_call` display renders
-    // as the dedicated spawn row — title, prompt preview, badge, deep-link tap.
     activity.agentCall?.let { agentCall ->
         Column(Modifier.fillMaxWidth()) {
             AgentSpawnRow(activity, agentCall, onOpenSubagent, onOpenJob)
-            // A settled spawn whose result carried continuation copy
-            // shows the "Next step" section under the row — the copy verbatim plus
-            // the Continue action that pre-fills the composer with the hint's
-            // suggested `Agent(resume=…)` call.
             if (activity.resumeHint != null || activity.nextStep != null) {
                 AgentNextStepSection(
                     nextStep = activity.nextStep,
@@ -509,10 +368,9 @@ internal fun ToolRow(
     val lookupPayload = globPayload ?: webSearchPayload ?: fetchUrlPayload ?: grepPayload
     val cronCreatePayload = activity.payload as? ToolPayload.CronCreate
     val cronDeletePayload = activity.payload as? ToolPayload.CronDelete
-    // CronList carries no args, so no payload exists — the row is name-keyed.
+    // CronList carries no args, so it has no payload.
     val isCronListRow = activity.name == "CronList"
-    // A task-control row links to the job screen by its payload's
-    // task_id — the exact background-Bash treatment (a wait-any WaitFor has none).
+    // A wait-any WaitFor has no task_id.
     val linkedTaskControlId = when (val payload = activity.payload) {
         is ToolPayload.TaskOutput -> payload.taskId
         is ToolPayload.TaskStop -> payload.taskId
@@ -520,32 +378,22 @@ internal fun ToolRow(
         else -> null
     }
     val linkedJobTaskId = linkedBashTaskId ?: linkedTaskControlId
-    // The meta rows' structured bits (icon, badges, option chips) read
-    // the parsed payload; Skill/CreateGoal/SetGoalBudget are ToolPreview-only and
-    // need no row local.
     val readMediaPayload = activity.payload as? ToolPayload.ReadMedia
     val exitPlanPayload = activity.payload as? ToolPayload.ExitPlanMode
     val updateGoalPayload = activity.payload as? ToolPayload.UpdateGoal
-    // The chip counts come from the diff itself (delta types), not a line split.
     val editDiff = remember(editPayload) { editPayload?.let { EditDiffs.of(it.oldString, it.newString) } }
     val detailFields = remember(activity.args) { ToolDetailFields.of(activity.args) }
-    // A parsed Bash row's output with the harness's exit-code trailer
-    // lifted out (null for every other row — their output renders verbatim).
     val bashOutput = remember(bashPayload, activity.output) {
         if (bashPayload != null) BashOutputs.of(activity.output) else null
     }
-    // The lookup rows' parsed outputs. Glob's rich list is success-only
-    // (an error output is a status sentence — it renders verbatim on the error
-    // surface); null parses mean "render verbatim".
+    // Glob and Grep parse successes only: an error output is tool prose. A null parse
+    // renders the output verbatim.
     val globOutput = remember(globPayload, activity.output, activity.status) {
         if (globPayload != null && activity.status != ToolStatus.Error) GlobOutputs.of(activity.output) else null
     }
     val fetchUrlOutput = remember(fetchUrlPayload, activity.output) {
         if (fetchUrlPayload != null) FetchUrlOutputs.of(activity.output) else null
     }
-    // The Grep row's output parsed per its output_mode. Success-only
-    // like Glob (an error output is tool prose — it renders verbatim on the error
-    // surface); a null parse means "render the whole output verbatim".
     val grepResult = remember(grepPayload, activity.output, activity.status) {
         if (grepPayload != null && activity.status != ToolStatus.Error) {
             GrepResultParser.of(activity.output, grepPayload.outputMode)
@@ -553,10 +401,10 @@ internal fun ToolRow(
             null
         }
     }
-    // A parsed lookup row's details exclude the generic args table, so the
-    // row is expandable only when its rich expansion has something to show.
+    // A parsed lookup row shows no args table, so it expands only when its own
+    // details have something to show.
     val lookupExpandable = when {
-        fetchUrlPayload != null -> true // the full URL always renders
+        fetchUrlPayload != null -> true
         globPayload != null -> activity.output.isNotBlank() || globPayload.path != null || globPayload.includeIgnored
         webSearchPayload != null -> activity.output.isNotBlank()
         grepPayload != null -> activity.output.isNotBlank() || grepPayload.hasNonDefaultKnobs
@@ -564,8 +412,6 @@ internal fun ToolRow(
     }
     val expandable = !isQuestionRow && editPayload == null && filePayload == null && linkedSubagentId == null &&
         linkedJobTaskId == null &&
-        // A result carrying media always expands — even with no text,
-        // the images/videos are the row's details.
         (lookupExpandable || cronCreatePayload != null || activity.media.isNotEmpty() || (lookupPayload == null &&
             (detailFields.isNotEmpty() || activity.input.isNotBlank() || activity.output.isNotBlank())))
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -573,7 +419,6 @@ internal fun ToolRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // M3: the whole row is the tap target, at least 48dp tall.
                 .heightIn(min = 48.dp)
                 .clickable(
                     enabled = expandable || linkedSubagentId != null || linkedJobTaskId != null ||
@@ -589,14 +434,7 @@ internal fun ToolRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Terminal glyph for shell calls (material-icons-core has no terminal icon),
-            // a pencil for parsed Edit calls, a document for parsed
-            // Read/Write calls, the lookup glyphs for parsed
-            // Glob/WebSearch/FetchURL calls and Grep calls (the Glob row's
-            // magnifier), the clock for cron calls (CronCreate/CronDelete by
-            // payload, CronList by name: it carries no args), the image glyph for
-            // parsed ReadMediaFile calls (the one meta row with a bespoke glyph),
-            // a generic tool icon otherwise.
+            // A text glyph: material-icons-core has no terminal icon.
             if (activity.name == "Bash") {
                 Text(
                     text = ">_",
@@ -622,14 +460,6 @@ internal fun ToolRow(
                     tint = detailColor,
                 )
             }
-            // A parsed FetchURL row leads with the host: the URL's
-            // identifying part on a narrow row; the full URL is the expansion's.
-            // A parsed Grep row carries its pattern slash-delimited.
-            // CronList has no identifying argument (no args at all) — its preview
-            // is a fixed label. A parsed ExitPlanMode row
-            // previews the fixed "Plan ready for review" label (the CronList
-            // recipe); an UpdateGoal row shows NO preview — the status badge
-            // replaces it.
             val rowPreview = when {
                 fetchUrlPayload != null -> hostFirstUrl(fetchUrlPayload.url)
                 grepPayload != null -> "/${ToolPreview.oneLine(grepPayload.pattern)}/"
@@ -648,10 +478,6 @@ internal fun ToolRow(
                     text = rowPreview,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium,
-                    // The WebSearch query is prose, and CronList's
-                    // preview is a fixed label — as is ExitPlanMode's.
-                    // Every other preview is a machine string and
-                    // stays monospace.
                     fontFamily = if (webSearchPayload != null || isCronListRow || exitPlanPayload != null) {
                         null
                     } else {
@@ -665,8 +491,6 @@ internal fun ToolRow(
                 Spacer(Modifier.weight(1f))
             }
             if (editPayload != null && editPayload.replaceAll) {
-                // The replace_all flag: the one badge case, matching the
-                // sub-agent status chip's shape.
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
                     Text(
                         text = "All",
@@ -676,7 +500,6 @@ internal fun ToolRow(
                 }
             }
             if (writePayload != null && writePayload.append) {
-                // The `mode: append` flag, the "All" badge's shape.
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
                     Text(
                         text = "append",
@@ -686,7 +509,6 @@ internal fun ToolRow(
                 }
             }
             if (cronCreatePayload != null && !cronCreatePayload.recurring) {
-                // The `recurring: false` flag, the "All" badge's shape.
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
                     Text(
                         text = "one-shot",
@@ -696,8 +518,6 @@ internal fun ToolRow(
                 }
             }
             readMediaPayload?.cropLabel?.let { label ->
-                // The region crop, the "All" badge's shape — absent
-                // without a full region (the parser is all-or-nothing).
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
                     Text(
                         text = label,
@@ -707,11 +527,8 @@ internal fun ToolRow(
                 }
             }
             updateGoalPayload?.let { payload ->
-                // The goal status badge replaces the row's preview. The
-                // status colors ride as the badge's CONTENT on their
-                // AA-checked container pairs: the diff palettes (whose content
-                // colors ARE successColor / the scheme's error) and the primary
-                // pair; a drifted status gets the neutral badge every flag uses.
+                // The diff palettes are reused for their contrast-checked
+                // container/content pairs.
                 val (container, content) = when (payload.badgeColor) {
                     ToolPayload.UpdateGoal.BadgeColor.SUCCESS ->
                         MaterialTheme.diffColors.addedContainer to MaterialTheme.diffColors.addedContent
@@ -761,9 +578,6 @@ internal fun ToolRow(
                     color = detailColor,
                 )
             }
-            // The Grep row's scope chip: the `path`, or the `glob` when
-            // no path is set — the Read range chip's recipe (plain text, no pill),
-            // weight-bounded so a long path ellipsizes instead of crowding the row.
             (grepPayload?.path ?: grepPayload?.glob)?.let { scope ->
                 Text(
                     text = scope,
@@ -789,10 +603,8 @@ internal fun ToolRow(
                 )
             }
             if (linkedSubagentId != null) {
-                // Bare clickable Icon, not an IconButton (same for the three open
-                // chevrons below): the button's 40dp touch-target padding would
-                // inset the glyph from the row edge, misaligning it with the
-                // expand chevron. The whole row navigates on tap anyway.
+                // A bare clickable Icon, here and below: an IconButton's touch-target
+                // padding would misalign the glyph with the expand chevron.
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Open sub-agent",
@@ -803,8 +615,6 @@ internal fun ToolRow(
                 )
             }
             if (editPayload != null) {
-                // Same open affordance as the linked rows above: the row tap already
-                // navigates, this chevron is the explicit target.
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Open diff",
@@ -815,7 +625,6 @@ internal fun ToolRow(
                 )
             }
             if (filePayload != null) {
-                // Same open affordance as the Edit row above.
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Open file",
@@ -826,8 +635,6 @@ internal fun ToolRow(
                 )
             }
             if (linkedJobTaskId != null) {
-                // Background-Bash rows and task-control rows share this one
-                // "Open job" affordance.
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Open job",
@@ -845,7 +652,6 @@ internal fun ToolRow(
             ) {
                 when {
                     bashPayload != null -> {
-                        // The terminal layout replaces the generic args table.
                         bashPayload.description?.let { description ->
                             Text(
                                 text = description,
@@ -859,14 +665,10 @@ internal fun ToolRow(
                     globPayload != null -> GlobChipsRow(globPayload)
                     grepPayload != null -> GrepChipsRow(grepPayload)
                     cronCreatePayload != null -> {
-                        // The scheduled prompt in full replaces the
-                        // generic args table (the table one-lines its values); the
-                        // cron expression is the row's preview, the recurring flag
-                        // the row's badge — nothing else to show.
+                        // The prompt in full: the args table one-lines its values.
                         ToolDetailBlock(text = cronCreatePayload.prompt, color = MaterialTheme.colorScheme.surfaceVariant)
                     }
                     fetchUrlPayload != null -> {
-                        // The full URL (the row shows it host-first).
                         SelectionContainer {
                             Text(
                                 text = fetchUrlPayload.url,
@@ -875,12 +677,9 @@ internal fun ToolRow(
                             )
                         }
                     }
-                    // WebSearch: nothing to add — the query already leads the row.
+                    // The query already leads the row.
                     webSearchPayload != null -> Unit
                     exitPlanPayload != null -> {
-                        // The option labels as a chips row ABOVE the
-                        // generic args table (which stays — the wire's options
-                        // objects render as one compact-JSON value row).
                         if (exitPlanPayload.optionLabels.isNotEmpty()) {
                             ExitPlanOptionsRow(exitPlanPayload.optionLabels)
                         }
@@ -891,8 +690,6 @@ internal fun ToolRow(
                         }
                     }
                     detailFields.isNotEmpty() -> {
-                        // The args table replaces the pretty-printed input JSON; the
-                        // string only remains for calls that carried no object args.
                         ToolArgsTable(detailFields)
                     }
                     activity.input.isNotBlank() ->
@@ -911,8 +708,8 @@ internal fun ToolRow(
                         }
                         webSearchPayload != null -> WebSearchResultBlock(activity.output, color = outputColor)
                         grepPayload != null -> when (val result = grepResult) {
-                            // Any line failing the mode's grammar degrades the WHOLE
-                            // output to verbatim — never a half-parsed mix.
+                            // One line failing the mode's grammar makes the whole output
+                            // verbatim, never a half-parsed mix.
                             null -> ToolDetailBlock(text = activity.output, color = outputColor)
                             is GrepResultParser.Result.Content -> {
                                 GrepContentResults(result, outputColor)
@@ -942,12 +739,10 @@ internal fun ToolRow(
                             ToolDetailBlock(
                                 text = bashOutput?.output ?: activity.output,
                                 color = outputColor,
-                                // Live tool.progress chunks: keep the tail in view.
                                 pinnedToBottom = activity.status == ToolStatus.Running,
                             )
                             bashOutput?.exitCode?.let { code ->
-                                // The lifted trailer: the status glyph already
-                                // turned red via is_error, the chip adds the code.
+                                // is_error already turned the status glyph red.
                                 Surface(color = MaterialTheme.colorScheme.error, shape = MaterialTheme.shapes.small) {
                                     Text(
                                         text = "exit $code",
@@ -969,8 +764,6 @@ internal fun ToolRow(
     }
 }
 
-/** The collapsed row's media indicator: the image glyph, plus the count
- * when the result carries more than one reference. */
 @Composable
 private fun ToolMediaIndicator(media: List<ToolMedia>, tint: Color) {
     val images = media.count { it.kind == ToolMedia.Kind.Image }
@@ -991,11 +784,7 @@ private fun ToolMediaIndicator(media: List<ToolMedia>, tint: Color) {
     }
 }
 
-/** The expanded row's media (a content-part array result): each
- * image renders through the user bubble's session-media thumbnail
- * ([HistoryImageThumbnail]; a tap opens the full-screen viewer),
- * labelled with its `name` when present; a video is a filename chip (`name`, else
- * "video") and is never handed to the image decoder — playback is out of scope. */
+/** A video is only a filename chip: playback is out of scope. */
 @Composable
 private fun ToolMediaBlock(
     media: List<ToolMedia>,
@@ -1028,7 +817,6 @@ private fun ToolMediaBlock(
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = MaterialTheme.shapes.small,
-                    // One description instead of the decorative "▶" glyph's text.
                     modifier = Modifier.clearAndSetSemantics {
                         contentDescription = item.name?.let { "Video $it" } ?: "Video"
                     },
@@ -1046,11 +834,7 @@ private fun ToolMediaBlock(
     }
 }
 
-/** Where an `agent_call` spawn row's tap navigates: the spawn's own deep
- * link — the sub-agent page for a foreground spawn (learned from the spawn task
- * frame's `parent_tool_call_id`), the job screen for a background one (the
- * spawn result's `task_id: agent-…` head). Null while the link is unknown:
- * the row is inert then, like any unlinked row. */
+/** [agentSpawnTap] is null while the spawn's link is unknown; the row is then inert. */
 internal sealed interface AgentSpawnTap {
     data class Subagent(val subagentId: String) : AgentSpawnTap
     data class Job(val taskId: String) : AgentSpawnTap
@@ -1065,20 +849,11 @@ internal fun ChatItem.ToolActivity.agentSpawnTap(): AgentSpawnTap? {
     }
 }
 
-/** The spawn row's composer prefill: the `resume_hint:` block's
- * suggested `Agent(resume="agent-N", prompt="…")` call text (AgentResults),
- * verbatim; null when the result carried no hint or the hint no recognizable
- * call — the "Next step" section's Continue action then never shows. */
+/** The `resume_hint:` block's `Agent(resume=…)` call text, verbatim; null when there is
+ * none, and Continue then never shows. */
 internal fun ChatItem.ToolActivity.agentResumePrefill(): String? =
     resumeHint?.let(::agentResumeCallOf)
 
-/** The `agent_call` spawn row: the dedicated row for an `Agent` spawn
- * witnessed with its typed display — the title names the sub-agent type, the prompt
- * previews in up to two prose lines, and a background spawn earns the "Background"
- * badge (the "one-shot" badge's shape). The row never expands: the tap and the
- * trailing chevron follow [agentSpawnTap] — the sub-agent page for a foreground
- * spawn, the job screen for a background one. The generic tool glyph leads, like
- * every row without a per-tool icon. */
 @Composable
 private fun AgentSpawnRow(
     activity: ChatItem.ToolActivity,
@@ -1091,7 +866,6 @@ private fun AgentSpawnRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            // M3: the whole row is the tap target, at least 48dp tall.
             .heightIn(min = 48.dp)
             .clickable(enabled = tap != null) {
                 when (val target = tap) {
@@ -1119,8 +893,6 @@ private fun AgentSpawnRow(
                 text = agentCall.prompt,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelMedium,
-                // The prompt is prose (the WebSearch query's rule) and
-                // earns a second line — the spawn row exists to make it readable.
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 color = detailColor,
@@ -1129,7 +901,6 @@ private fun AgentSpawnRow(
             Spacer(Modifier.weight(1f))
         }
         if (agentCall.background) {
-            // The background spawn flag, the "one-shot" badge's shape.
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
                 Text(
                     text = "Background",
@@ -1140,8 +911,6 @@ private fun AgentSpawnRow(
         }
         ToolStatusIcon(activity.status, runningDescription = "Tool running", modifier = Modifier.size(12.dp))
         if (tap is AgentSpawnTap.Subagent) {
-            // The linked rows' open affordance (the bare clickable Icon, not an
-            // IconButton): the whole row navigates on tap anyway.
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = "Open sub-agent",
@@ -1152,7 +921,6 @@ private fun AgentSpawnRow(
             )
         }
         if (tap is AgentSpawnTap.Job) {
-            // The background-linked rows' open affordance.
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = "Open job",
@@ -1165,14 +933,8 @@ private fun AgentSpawnRow(
     }
 }
 
-/** The "Next step" section of a settled `Agent` run: the parsed
- * `next_step:`/`resume_hint:` result blocks verbatim (docs/server-api.md,
- * Sub-agents), plus the Continue action that pre-fills the composer with the
- * hint's suggested `Agent(resume=…)` call text — the user reviews and sends,
- * and the server executes it as the next prompt's tool call (no dedicated
- * resume endpoint exists). Rendered by the spawn row (under the row) and the
- * finished sub-agent page (above the dock); absent entirely when the result
- * carried no continuation copy. */
+/** Continue only prefills the composer: no resume endpoint exists, so the server runs
+ * the sent `Agent(resume=…)` call as the next prompt's tool call. */
 @Composable
 internal fun AgentNextStepSection(
     nextStep: String?,
@@ -1206,10 +968,6 @@ internal fun AgentNextStepSection(
     }
 }
 
-/** One preformatted monospace block of the expanded tool row. The height is capped
- * and scrolls internally, so a very long output never stretches the timeline.
- * [pinnedToBottom] (a running tool's live output) re-scrolls to the tail
- * every time the text grows. */
 @Composable
 private fun ToolDetailBlock(text: String, color: Color, pinnedToBottom: Boolean = false) {
     val scrollState = rememberScrollState()
@@ -1233,9 +991,6 @@ private fun ToolDetailBlock(text: String, color: Color, pinnedToBottom: Boolean 
     }
 }
 
-/** The Bash command's terminal block: the dimmed `$ ` prompt prefix and
- * the command, monospace, on a `surfaceContainerHigh` surface — the [ToolDetailBlock]
- * recipe (capped height, internal scroll). */
 @Composable
 private fun BashCommandBlock(command: String) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small) {
@@ -1262,11 +1017,7 @@ private fun BashCommandBlock(command: String) {
     }
 }
 
-/** The Bash row's non-default knobs: cwd (folder glyph + path,
- * monospace) and the timeout chip — `⏱ Ns` for an explicit timeout, "no timeout" for
- * `disable_timeout`, the row's own budget fields so the chips always
- * agree with the job screen's budget display. Nothing renders when everything is
- * default. */
+/** The timeout comes from [activity], not [payload], so it matches the job screen. */
 @Composable
 private fun BashChipsRow(payload: ToolPayload.Bash, activity: ChatItem.ToolActivity) {
     val timeoutSeconds = activity.timeoutSeconds
@@ -1274,8 +1025,6 @@ private fun BashChipsRow(payload: ToolPayload.Bash, activity: ChatItem.ToolActiv
     if (payload.cwd == null && timeoutSeconds == null && !timeoutDisabled) return
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         payload.cwd?.let { cwd ->
-            // Bounded (weight, no fill): a long path ellipsizes instead of pushing
-            // the timeout chip out of the row.
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = MaterialTheme.shapes.small,
@@ -1304,8 +1053,7 @@ private fun BashChipsRow(payload: ToolPayload.Bash, activity: ChatItem.ToolActiv
         if (timeoutSeconds != null || timeoutDisabled) {
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
                 Text(
-                    // An explicit timeout wins over disable_timeout — the
-                    // BashTimeout.effectiveSeconds ordering.
+                    // An explicit timeout wins over disable_timeout, as in BashTimeout.
                     text = if (timeoutSeconds != null) "⏱ ${timeoutSeconds}s" else "no timeout",
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     style = MaterialTheme.typography.labelMedium,
@@ -1315,9 +1063,6 @@ private fun BashChipsRow(payload: ToolPayload.Bash, activity: ChatItem.ToolActiv
     }
 }
 
-/** The ExitPlanMode expansion's option labels: one pill per label —
- * the "All" badge's shape. Sits above the generic args table; nothing renders
- * for a plain plan approval (no options on the wire). */
 @Composable
 private fun ExitPlanOptionsRow(labels: List<String>) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1333,10 +1078,7 @@ private fun ExitPlanOptionsRow(labels: List<String>) {
     }
 }
 
-/** The generic key/value table of a call's arguments: one row per
- * top-level arg — label column in `labelMedium` `onSurfaceVariant`, value column
- * monospace `bodySmall`. No height cap: unlike a raw output dump, the per-arg rows
- * stay short (values are one-lined by ToolDetailFields). */
+/** No height cap: [ToolDetailFields] one-lines every value. */
 @Composable
 private fun ToolArgsTable(fields: List<ToolDetailFields.Field>) {
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small) {
@@ -1366,16 +1108,11 @@ private fun ToolArgsTable(fields: List<ToolDetailFields.Field>) {
     }
 }
 
-/** The Glob row's non-default scope knobs: the `path` override (folder
- * glyph + path, monospace, the Bash cwd chip's recipe) and an "including ignored"
- * chip for `include_ignored: true`. Nothing renders when everything is default. */
 @Composable
 private fun GlobChipsRow(payload: ToolPayload.Glob) {
     if (payload.path == null && !payload.includeIgnored) return
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         payload.path?.let { path ->
-            // Bounded (weight, no fill): a long path ellipsizes instead of pushing
-            // the ignored chip out of the row.
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = MaterialTheme.shapes.small,
@@ -1413,9 +1150,6 @@ private fun GlobChipsRow(payload: ToolPayload.Glob) {
     }
 }
 
-/** The Glob expansion's result header: the match count (the listed
- * lines, blanks dropped) plus the "truncated" chip when the server capped the
- * results ([GlobOutputs] stripped the marker). */
 @Composable
 private fun GlobResultHeader(output: GlobOutputs.Lifted) {
     Row(
@@ -1439,12 +1173,6 @@ private fun GlobResultHeader(output: GlobOutputs.Lifted) {
     }
 }
 
-/** The Grep row's non-default filter knobs: `ignore case` for `-i`,
- * the context chips (`±N` symmetric, `+N`/`-N` per side when asymmetric —
- * [ToolPayload.Grep.contextChips]), `multiline`, `include hidden` for
- * `include_ignored`, and the `type` filter. Nothing renders when everything is
- * default; head_limit/offset/`-n` never earn UI space (not even carried by the
- * payload). */
 @Composable
 private fun GrepChipsRow(payload: ToolPayload.Grep) {
     if (!payload.hasNonDefaultKnobs) return
@@ -1468,9 +1196,7 @@ private fun GrepChip(label: String) {
     }
 }
 
-/** The Grep files-mode result header: the listed-path count — the
- * Glob expansion's "N matches" recipe ([GlobResultHeader], minus the truncation
- * chip: Grep's own notices carry that information, as captions). */
+/** No truncation chip: Grep reports truncation in its notices. */
 @Composable
 private fun GrepFilesHeader(pathCount: Int) {
     Text(
@@ -1480,11 +1206,6 @@ private fun GrepFilesHeader(pathCount: Int) {
     )
 }
 
-/** The Grep content-mode results: per-file groups — a `labelMedium`
- * `onSurfaceVariant` file header above monospace lines, match lines carrying their
- * line number dimmed at the left, context lines dimmed without a number. The `--`
- * separators collapse to plain 4dp spacing. Capped height with internal scroll —
- * the [ToolDetailBlock] recipe. */
 @Composable
 private fun GrepContentResults(result: GrepResultParser.Result.Content, color: Color) {
     Surface(color = color, shape = MaterialTheme.shapes.small) {
@@ -1542,10 +1263,6 @@ private fun GrepContentLine(line: GrepResultParser.ContentLine) {
     }
 }
 
-/** The Grep count-mode results: the server's aggregate summary line
- * when it parsed, then one row per file — the path (monospace, ellipsized) and its
- * match count as a `surfaceVariant` pill. Capped height with internal scroll — the
- * [ToolDetailBlock] recipe. */
 @Composable
 private fun GrepCountResults(result: GrepResultParser.Result.Counts, color: Color) {
     result.summary?.let { summary ->
@@ -1592,10 +1309,6 @@ private fun GrepCountResults(result: GrepResultParser.Result.Counts, color: Colo
     }
 }
 
-/** The tool notices [GrepResultParser] stripped from the output's head/tail
- * — the pagination/truncation/timeout/sensitive-filter reports —
- * kept as dimmed captions below the result block so nothing the server said is
- * lost. Nothing renders when the output carried none. */
 @Composable
 private fun GrepNotices(notices: List<String>) {
     notices.forEach { notice ->
@@ -1607,10 +1320,6 @@ private fun GrepNotices(notices: List<String>) {
     }
 }
 
-/** The WebSearch expansion: the result text through the chat markdown
- * renderer (read-only — the assistant bubble's component), in the [ToolDetailBlock]
- * recipe (capped height, internal scroll) so a long result never tunnels the
- * timeline. */
 @Composable
 private fun WebSearchResultBlock(output: String, color: Color) {
     Surface(color = color, shape = MaterialTheme.shapes.small) {
@@ -1626,10 +1335,7 @@ private fun WebSearchResultBlock(output: String, color: Color) {
     }
 }
 
-/** The FetchURL row's host-first preview: `host[:port]` plus the
- * path's first segment, an ellipsis marking the rest — `example.com/docs/…`. The
- * identifying part of a URL on a narrow row is the host; the full URL lives in the
- * expansion. A URL without a parseable host renders one-lined as-is. */
+/** `example.com/docs/…`: the host, then the path's first segment. */
 internal fun hostFirstUrl(url: String): String {
     val trimmed = url.trim()
     val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return ToolPreview.oneLine(trimmed)

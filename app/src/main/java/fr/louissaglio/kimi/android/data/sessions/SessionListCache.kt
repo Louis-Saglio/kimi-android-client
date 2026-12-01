@@ -8,21 +8,16 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Last-known session list on disk: one JSON file per server, so a
- * cold start renders the previous list immediately instead of the
- * `sessions == null` spinner. The file name is the SHA-256 hex of the server
- * base URL — switching servers in settings never shows the previous server's
- * sessions. The directory lives in filesDir, not cacheDir: the cached list is
- * user-visible app state the system must not reclaim. A corrupt or undecodable
- * file is deleted and treated as absent — no schema versioning, the next
- * refresh rewrites it.
+ * One file per server base URL, so switching servers never shows another server's
+ * sessions. No schema versioning: an undecodable file is deleted and the next refresh
+ * rewrites it.
  */
 class SessionListCache(
     private val dir: File,
     private val json: Json,
 ) {
 
-    /** The decoded entry for [serverKey]; null when absent or unreadable. Blocking. */
+    /** Blocking. */
     fun load(serverKey: String): Entry? {
         val file = fileFor(serverKey)
         if (!file.isFile) return null
@@ -34,8 +29,7 @@ class SessionListCache(
         return entry
     }
 
-    /** Overwrites [serverKey]'s file. Blocking; a failed write is logged, never
-     * thrown — a cache must not break the write-through collection it serves. */
+    /** Blocking. Never throws: a cache failure must not break the collection it serves. */
     fun save(serverKey: String, sessions: List<Session>, hasMore: Boolean) {
         runCatching {
             dir.mkdirs()
@@ -48,7 +42,6 @@ class SessionListCache(
         return File(dir, hash.joinToString("") { "%02x".format(it) } + ".json")
     }
 
-    /** One server's cached list; [sessions] mirror the domain [Session] field for field. */
     data class Entry(
         val sessions: List<Session>,
         val hasMore: Boolean,
@@ -59,8 +52,7 @@ class SessionListCache(
     }
 }
 
-// On-disk shapes. Fields mirror the domain Session; defaults keep older files
-// decodable when a field is added (unknown keys are ignored the other way).
+// Defaults keep older files decodable when a field is added.
 
 @Serializable
 private data class CachedList(
@@ -73,7 +65,7 @@ private data class CachedSession(
     val id: String,
     val title: String? = null,
     val cwd: String? = null,
-    /** Epoch milliseconds — the domain [Instant] is rebuilt from it. */
+    /** Epoch milliseconds. */
     val updatedAt: Long = 0,
     val isRunning: Boolean = false,
     val isAwaitingInteraction: Boolean = false,

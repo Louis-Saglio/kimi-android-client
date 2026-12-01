@@ -30,17 +30,14 @@ import okhttp3.OkHttpClient
 @Retention(AnnotationRetention.BINARY)
 annotation class ApplicationScope
 
-/** `Dispatchers.Main.immediate`. */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class MainImmediateDispatcher
 
-/** `Dispatchers.Default`, for CPU work (decoding) kept off the main thread. */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class DefaultDispatcher
 
-/** Coalescing window for chat streaming deltas (see DeltaCoalescer). */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class StreamCoalesceWindowMillis
@@ -78,18 +75,16 @@ object AppModule {
     @Singleton
     fun provideJson(): Json = Json { ignoreUnknownKeys = true }
 
-    /** The one shared REST scaffold — every repository takes it from the graph. */
     @Provides
     @Singleton
     fun provideApiClient(client: OkHttpClient, json: Json): ApiClient = ApiClient(client, json)
 
-    /** filesDir, not cacheDir — the cached list is user-visible state. */
+    /** filesDir, not cacheDir: the system must not reclaim user-visible state. */
     @Provides
     @Singleton
     fun provideSessionListCache(@ApplicationContext context: Context, json: Json): SessionListCache =
         SessionListCache(File(context.filesDir, "session-list-cache"), json)
 
-    /** Same ready-made-dir split as the session list cache above. */
     @Provides
     @Singleton
     fun provideUnreadSessionsStore(@ApplicationContext context: Context, json: Json): UnreadSessionsStore =
@@ -99,7 +94,6 @@ object AppModule {
     @Singleton
     fun provideOkHttpClient(settingsRepository: SettingsRepository): OkHttpClient =
         OkHttpClient.Builder()
-            // Read per request so saved-settings changes apply without rebuilding the client.
             .addInterceptor(BearerTokenInterceptor { settingsRepository.settings.value })
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

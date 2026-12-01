@@ -2,30 +2,23 @@ package fr.louissaglio.kimi.android.data
 
 import kotlinx.serialization.json.JsonObject
 
-/**
- * Error boundary type for the data layer: repositories map platform exceptions
- * (IOException, SerializationException) and non-zero envelope codes to this type
- * so raw library exceptions never reach ViewModels.
- */
+/** Repositories map library exceptions and non-zero envelope codes to this type, so
+ * raw library exceptions never reach ViewModels. */
 sealed class DataError(message: String, cause: Throwable? = null) : Exception(message, cause) {
     data object InvalidUrl : DataError("Invalid server URL")
     data object Auth : DataError("Authentication failed")
     data class Network(override val cause: Throwable) : DataError("Network error", cause)
     data class Http(val code: Int) : DataError("HTTP $code")
-    /** [details] is the envelope's top-level error field; only the 40931 occupancy holder
-     * is read, every other error leaves it null. */
+    /** [details] is read only for the 40931 occupancy holder; null on every other error. */
     data class Api(val code: Int, val serverMessage: String, val details: JsonObject? = null) :
         DataError("Server error $code: $serverMessage")
     data class MalformedResponse(override val cause: Throwable) : DataError("Malformed server response", cause)
-    /** The session socket's `subscribe_v2` was acked `not_found`: the server does not
-     * know the session (deleted, or another server). */
+    /** `subscribe_v2` was acked `not_found`: deleted, or on another server. */
     data object SessionNotFound : DataError("Session not found")
-    /** The server's global search index is off (its default): every
-     * `POST /api/v1/search` fails this way, so retrying cannot help. */
+    /** The server's search index is off (its default), so retrying cannot help. */
     data object SearchDisabled : DataError("Global search is disabled")
 }
 
-/** The one error → user-facing message mapping, shared by the ViewModels. */
 internal fun Throwable.toUserMessage(): String = when (this) {
     is DataError.InvalidUrl -> "Invalid server URL — check Settings"
     is DataError.Auth -> "Authentication failed — check Settings"

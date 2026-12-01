@@ -38,8 +38,6 @@ import fr.louissaglio.kimi.android.ui.common.LoadingState
 import fr.louissaglio.kimi.android.ui.theme.diffColors
 import fr.louissaglio.kimi.android.ui.theme.successColor
 
-/** Stateful entry point of the turn file-changes screen: collects the ViewModel and
- * hands the state to the stateless [TurnChangesScreen]. */
 @Composable
 fun TurnChangesRoute(
     onNavigateBack: () -> Unit,
@@ -50,15 +48,7 @@ fun TurnChangesRoute(
     TurnChangesScreen(uiState, onNavigateBack, onRetry = viewModel::onRetry, onOpenFile = onOpenFile)
 }
 
-/**
- * One turn's changed files: basename + parent path rows with a status
- * badge (added/modified/deleted) and the `+a −b` line counts of the Edit diff
- * screen's stat idiom. A `binary`/`oversize` row shows a note instead
- * of the counts and is not clickable — there is no comparable content for it. A
- * turn with nothing recorded (`recorded: false` included) shows the empty state.
- * Tapping a normal row reports through [onOpenFile], wired in KimiNavHost to the
- * file's TurnFileContent before/after viewer.
- */
+/** A turn with `recorded: false` shows the empty state too. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TurnChangesScreen(
@@ -90,7 +80,6 @@ internal fun TurnChangesScreen(
             )
         },
     ) { innerPadding ->
-        // Body width capped and centered on large screens (the EditDiffScreen recipe).
         Box(
             Modifier.fillMaxSize().padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
@@ -147,7 +136,6 @@ private fun FileChangeRow(change: FileChange, onOpenFile: (FileChange) -> Unit) 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                // The Edit diff's stat idiom: success/error text, monospace.
                 Text(
                     text = "+${change.additions}",
                     style = MaterialTheme.typography.labelMedium,
@@ -175,9 +163,6 @@ private fun FileChangeRow(change: FileChange, onOpenFile: (FileChange) -> Unit) 
     }
 }
 
-/** The change-status chip (the tool rows' badge idiom): added rides the diff's
- * added container pair, deleted the removed pair, anything else the neutral
- * secondary pair. */
 @Composable
 private fun StatusBadge(status: FileChange.Status) {
     val (container, content, label) = when (status) {

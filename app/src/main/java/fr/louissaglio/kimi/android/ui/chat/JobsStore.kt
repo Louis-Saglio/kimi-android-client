@@ -9,13 +9,8 @@ import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** One background job as the jobs widget renders it: a background sub-agent or shell
- * task, mapped from the task frame by [toBackgroundJob]. [agentId] links a sub-agent
- * job to its page (the frame's `child_agent_id`); null on bash jobs. [timedOut]
- * retains that the terminal cause was the kill budget (outcome `timed_out`, which
- * [status] collapses to Failed). Terminal jobs linger until the session is left, with
- * no eviction. [startedAt] is null when the frame carried none, and on a job healed
- * from a transcript `task` origin: unknown stays unknown instead of a sentinel. */
+/** [agentId] is null on bash jobs. [timedOut] keeps what [status] collapses into
+ * Failed. [startedAt] is null when the server gave none. */
 data class Job(
     val taskId: String,
     val kind: Kind,
@@ -26,29 +21,15 @@ data class Job(
     val agentId: String? = null,
     val timedOut: Boolean = false,
 ) {
-    /** `shell` → [Bash], `subagent` → [Subagent]; `other` tasks are never jobs. */
     enum class Kind { Subagent, Bash }
 
-    /** `running` → [Running]; `ended` + outcome `completed` → [Completed], `killed` →
-     * [Cancelled], `failed`/`timed_out`/`lost` (or a missing outcome) → [Failed]. */
     enum class Status { Running, Completed, Failed, Cancelled }
 
     val isRunning: Boolean get() = status == Status.Running
 }
 
-/**
- * The background-task list behind the composer pill and its sheet. A logic holder, NOT
- * a second state source: [ChatViewModel.UiState.jobs] stays the single state holder.
- * Intents arrive as calls, updates report back through [updateState] and one-shot
- * effects through [sendEffect].
- *
- * Event-driven, no polling and no REST route for tasks: fed by the main agent's
- * `task.list` (every connection's running tasks, before the subscribe ack: the
- * cold-start seed and the reconnect heal, [onListed]) and its full-state `task` frames
- * ([onUpdated]), a task control's replied state included. Only background tasks are
- * jobs ([toBackgroundJob]): a foreground task's tool call is its UI home until
- * `task.background` detaches it.
- */
+/** Holds no state of its own: it updates [ChatViewModel.UiState.jobs]. Only background
+ * tasks are jobs; a foreground task is shown by its tool call. */
 internal class JobsStore(
     private val scope: () -> CoroutineScope,
     private val chatRepository: ChatRepository,
@@ -58,11 +39,9 @@ internal class JobsStore(
     private val sendEffect: suspend (ChatViewModel.Effect) -> Unit,
 ) {
 
-    /** A main-agent `task.list`: authoritative for RUNNING tasks only — merged, never a
-     * replace. Listed jobs upsert; a job still Running here but absent from the list
-     * ended while no connection watched it (the server never re-sends an ended task),
-     * so its outcome is unknown and it is dropped rather than shown as running forever
-     * or with an invented outcome. Terminal jobs from earlier frames stay. */
+    /** `task.list` holds running tasks only, so it merges rather than replaces. A
+     * running job missing from it ended unwatched, and the server never re-sends an
+     * ended task: its outcome is unknown, so it is dropped. */
     fun onListed(tasks: List<TaskState>) {
         val listed = tasks.mapNotNull { it.toBackgroundJob() }
         val listedIds = listed.mapTo(HashSet()) { it.taskId }
@@ -72,20 +51,13 @@ internal class JobsStore(
         }
     }
 
-    /** A main-agent `task` frame: the job's full state, upserted in place (a new job
-     * appends). A non-job frame (`other` kind, a foreground task) changes nothing. */
     fun onUpdated(task: TaskState) {
         val job = task.toBackgroundJob() ?: return
         updateState { current -> current.copy(jobs = upsert(current.jobs, job)) }
     }
 
-    /**
-     * Stops one running job with the flat `task.stop` control (docs/server-api.md →
-     * WebSocket → Control frames). No optimistic flip: the job turns Cancelled when the
-     * ended state lands — the code-0 reply's (`outcome:"killed"`) or the `task` frame
-     * that follows, both through [onUpdated]. An error reply (`40933`, `40406`, …) or
-     * a dropped socket changes nothing and surfaces a snackbar effect.
-     */
+    /** No optimistic flip: the job turns Cancelled when the ended state reaches
+     * [onUpdated]. */
     fun cancel(taskId: String) {
         val job = state().jobs.firstOrNull { it.taskId == taskId } ?: return
         if (!job.isRunning) return
@@ -95,8 +67,7 @@ internal class JobsStore(
         }
     }
 
-    /** Replaces [job]'s entry, keeping its position; the sub-agent page link survives a
-     * later frame that omits it. */
+    /** The sub-agent page link survives a later frame that omits it. */
     private fun upsert(jobs: List<Job>, job: Job): List<Job> {
         val index = jobs.indexOfFirst { it.taskId == job.taskId }
         if (index < 0) return jobs + job
@@ -106,10 +77,8 @@ internal class JobsStore(
     }
 }
 
-/** The task frame → the jobs widget's [Job], or null when the task is no job: an
- * `other`-kind task (e.g. a background question: its card is the UI) or a foreground
- * (`detached:false`) one, whose waiting tool call already renders it. Shared with
- * SubagentStreamStore, whose records hold the sub-agent-owned jobs. */
+/** Null when the task has another UI: an `other`-kind task (e.g. a background question
+ * has its card) or a foreground one, rendered by its waiting tool call. */
 internal fun TaskState.toBackgroundJob(): Job? {
     val kind = when (kind) {
         TaskState.Kind.Shell -> Job.Kind.Bash
@@ -129,10 +98,6 @@ internal fun TaskState.toBackgroundJob(): Job? {
     )
 }
 
-/** An ended task's outcome → the job's terminal status: `killed` → Cancelled,
- * `completed` → Completed, everything else (`failed`, `timed_out`, `lost`, or an
- * outcome this build does not know) → Failed. Shared with SubagentStreamStore, whose
- * transcript task-origin healing maps the origin's outcome through it. */
 internal fun TaskOutcome?.toJobStatus(): Job.Status = when (this) {
     TaskOutcome.Completed -> Job.Status.Completed
     TaskOutcome.Killed -> Job.Status.Cancelled

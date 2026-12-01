@@ -16,23 +16,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Upload bytes of one staged attachment. A plain holder, NOT a data
- * class, on purpose: [PendingAttachment] sits in UiState, and a raw ByteArray field
- * would drag referential array equality into the state's data-class equals (and
- * megabyte content compares into every StateFlow emission). Identity on this holder
- * is the cheap, correct semantics — staged bytes never mutate; chip updates go
- * through `copy(status = …)`, which keeps the same holder reference.
- */
+/** Deliberately not a data class: identity equality keeps megabyte content compares
+ * out of every UiState emission. Staged bytes never mutate. */
 class AttachmentBytes(val value: ByteArray)
 
-/**
- * One attachment staged in the composer. [bytes] are read eagerly at
- * pick time (size-capped, see [AttachmentStore.MAX_PICK_BYTES]) so the chip can
- * render a thumbnail and the send path uploads them unchanged. [status] reflects
- * the upload driven by [ChatAttachments.uploadAll]: Ready → Uploading → (Failed
- * keeps the chip and blocks the send; the snackbar's Retry re-sends).
- */
+/** [bytes] are read at pick time, for the chip's thumbnail and the upload. */
 data class PendingAttachment(
     val localId: String,
     val name: String,
@@ -46,17 +34,7 @@ data class PendingAttachment(
     val isImage: Boolean get() = mimeType.startsWith("image/")
 }
 
-/**
- * The attachments collaborator of ChatViewModel: the
- * pick → upload → remove → open orchestration against [AttachmentStore] and
- * [ChatRepository]. A logic holder, NOT a second state source: ChatViewModel's
- * UiState stays the single state holder — intents arrive as calls, state updates
- * report back through [updateState] and one-shot effects through [sendEffect]
- * (the DeltaCoalescer callback pattern).
- *
- * [scope] is a provider, like the coalescer's: the owning ViewModel passes
- * `{ viewModelScope }`, so launched work dies with the ViewModel.
- */
+/** Holds no state of its own: it updates ChatViewModel's UiState. */
 internal class ChatAttachments(
     private val scope: () -> CoroutineScope,
     private val attachmentStore: AttachmentStore,
@@ -69,10 +47,6 @@ internal class ChatAttachments(
     private val imageBytesCache: ImageBytesCache,
 ) {
 
-    /** Stages picked files as composer chips: the store resolves each
-     * content Uri (size-capped, see [AttachmentStore.MAX_PICK_BYTES]); files that fail
-     * the read surface one [ChatViewModel.Effect.AttachmentPickFailed] each and are
-     * not staged. */
     fun onPicked(uris: List<Uri>) {
         if (uris.isEmpty()) return
         scope().launch {
@@ -82,7 +56,6 @@ internal class ChatAttachments(
         }
     }
 
-    /** Handles one store read: stages the chip or surfaces why nothing was staged. */
     private suspend fun onRead(result: AttachmentStore.ReadResult) {
         when (result) {
             is AttachmentStore.ReadResult.Ok -> {
@@ -108,23 +81,15 @@ internal class ChatAttachments(
         }
     }
 
-    /** Removes a staged chip before the send; the removed file is never uploaded. */
     fun onRemoved(localId: String) {
         updateState { state ->
             state.copy(attachments = state.attachments.filterNot { it.localId == localId })
         }
     }
 
-    /** Bytes of a history image: decoded from the inline base64, or fetched
-     * for a file-referenced source — a `session_media` source goes through
-     * `GET /api/v1/sessions/{id}/media/{file_id}`, a plain file reference through
-     * `GET /api/v1/files/{id}`. Pull-based display data for the thumbnail/full-screen
-     * viewer, hence a call rather than state or an effect. */
     suspend fun imageBytes(image: ChatMessage.Part.Image): ByteArray? =
         resolveImageBytes(chatRepository, settingsRepository, sessionId, image, decodeDispatcher, imageBytesCache)
 
-    /** Downloads a history attachment's bytes, persists them via the store, and emits
-     * [ChatViewModel.Effect.OpenFile] for the screen to hand to another app. */
     fun onOpen(attachment: ChatMessage.Part.Attachment) {
         val fileId = attachment.fileId ?: return
         scope().launch {
@@ -142,19 +107,12 @@ internal class ChatAttachments(
         }
     }
 
-    /** The screen found no viewer for an [ChatViewModel.Effect.OpenFile]
-     * (ActivityNotFoundException). */
+    /** The screen found no app for an [ChatViewModel.Effect.OpenFile]. */
     fun onOpenFailed(name: String) {
         scope().launch { sendEffect(ChatViewModel.Effect.OpenAttachmentFailed("No app can open $name")) }
     }
 
-    /**
-     * Uploads the staged attachments sequentially for one send (`POST /api/v1/files`),
-     * marking each chip Uploading → Ready as it lands. A failed upload marks its chip
-     * Failed, reports [ChatViewModel.Effect.SendFailed] and aborts the send (returns
-     * null): no prompt is posted, and the caller's isSending flag is taken back down
-     * so the composer unblocks — the snackbar's Retry re-sends.
-     */
+    /** Null when an upload failed: the send aborts and no prompt is posted. */
     suspend fun uploadAll(settings: ServerSettings, staged: List<PendingAttachment>): List<FileMeta>? {
         val uploaded = mutableListOf<FileMeta>()
         for (attachment in staged) {
@@ -186,12 +144,7 @@ internal class ChatAttachments(
     }
 }
 
-/** The one image-bytes resolution behind every chat image (history images and
- * tool-result media, for the chat's [ChatAttachments.imageBytes] and the sub-agent
- * page's): the inline base64 decoded, else a `session_media` source fetched through
- * `GET /api/v1/sessions/{id}/media/{file_id}`, a plain file reference through
- * `GET /api/v1/files/{id}`. Fetched bytes go through [cache], so a re-entering
- * thumbnail costs no second download. Null when nothing resolves. */
+/** Shared by the chat and the sub-agent page. Null when nothing resolves. */
 internal suspend fun resolveImageBytes(
     chatRepository: ChatRepository,
     settingsRepository: SettingsRepository,

@@ -1,33 +1,18 @@
 package fr.louissaglio.kimi.android.data.chat
 
-/**
- * The continuation blocks of an `Agent` call's result text (docs/server-api.md,
- * Sub-agents): the trailing `resume_hint:` block (foreground results, background
- * stubs and killed-task notifications) and the `next_step:` block (background stubs
- * only — what happens next automatically). Both are single `key: value` lines at
- * column 0, parsed verbatim like the result's other head fields. A result carrying
- * neither makes every helper yield null.
- */
+/** `docs/server-api.md → Sub-agents`. Only background stubs carry a `next_step:` line;
+ * foreground results, background stubs and killed-task notifications carry
+ * `resume_hint:`. */
 fun agentResumeHintOf(toolName: String, output: String): String? =
     agentResultField(toolName, output, "resume_hint")
 
-/** The `next_step:` block of a background spawn's result stub;
- * null for foreground results and non-`Agent` calls. */
 fun agentNextStepOf(toolName: String, output: String): String? =
     agentResultField(toolName, output, "next_step")
 
-/**
- * The suggested `Agent(resume="agent-N", prompt="…")` call text inside a
- * `resume_hint:` block — the composer prefill payload behind the
- * "Next step" section's Continue action. The user reviews and sends it; the
- * server executes it as the next prompt's tool call (no dedicated resume
- * endpoint exists). Verbatim, ids untranslated; null when the hint carries no
- * recognizable call — the Continue action then never shows.
- */
+/** The server has no resume endpoint: the user sends this call text as a prompt and
+ * the agent runs it. Null when the hint carries no recognizable call. */
 fun agentResumeCallOf(hint: String): String? = RESUME_CALL.find(hint)?.value
 
-/** `key: value` line of an `Agent` result text (the [agentTaskIdOf] gate and
- *  the store's own head-field parse in one); null for other tools. */
 private fun agentResultField(toolName: String, output: String, key: String): String? {
     if (toolName != AGENT_TOOL_NAME) return null
     return output.lineSequence()
@@ -37,7 +22,5 @@ private fun agentResultField(toolName: String, output: String, key: String): Str
         ?.takeIf { it.isNotBlank() }
 }
 
-// The pinned hint shape (docs/server-api.md, Sub-agents): Agent(resume="agent-N",
-// prompt="…"). The prompt parameter is the hint's own suggestion — optional in
-// the parse so a resume-only call still pre-fills.
+// The prompt is optional so a resume-only call still pre-fills.
 private val RESUME_CALL = Regex("""Agent\(resume="[^"]*"(,\s*prompt="[^"]*")?\)""")

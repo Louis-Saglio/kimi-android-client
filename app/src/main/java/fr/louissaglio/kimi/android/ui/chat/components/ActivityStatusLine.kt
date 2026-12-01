@@ -17,13 +17,7 @@ import fr.louissaglio.kimi.android.ui.common.formatElapsed
 import java.time.Duration
 import java.time.Instant
 
-/**
- * The live activity status line directly above the composer: the agent's
- * current phase — "Thinking…", "Running Bash…", "Waiting for approval" — with a small
- * spinner as the leading icon and the phase's elapsed time (`mm:ss`, the shared
- * [formatElapsed]) behind it, state-driven by the caller's 1 s [now] (the JobStatusLine
- * idiom). A null [status] (idle, ended, interrupted, unknown) renders nothing.
- */
+/** [now] ticks every second in the caller; it drives the elapsed time. */
 @Composable
 internal fun ActivityStatusLine(status: ChatViewModel.ActivityStatus?, now: Instant) {
     if (status == null) return
@@ -45,7 +39,6 @@ internal fun ActivityStatusLine(status: ChatViewModel.ActivityStatus?, now: Inst
     }
 }
 
-/** "Running Bash… · 00:12"; a phase without a start shows its bare label. */
 internal fun activityStatusLabel(status: ChatViewModel.ActivityStatus, now: Instant): String {
     val since = status.since ?: return status.text
     return "${status.text} · ${formatElapsed(Duration.between(since, now))}"

@@ -15,11 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/** Full-screen error with a Retry button, shared by the chat and sessions screens.
- * Retry needs no enabled gate: every ViewModel clears the error synchronously on the
- * tap, so this state swaps out in the same frame. [modifier] slots
- * between the fill and the padding: the sessions screen passes a verticalScroll so the
- * otherwise static state reaches pull-to-refresh's nested scroll. */
+/** Retry needs no enabled gate: every ViewModel clears the error synchronously on the
+ * tap. [modifier] sits between the fill and the padding so a verticalScroll can reach
+ * pull-to-refresh's nested scroll. */
 @Composable
 internal fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Column(
@@ -34,7 +32,6 @@ internal fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier
     }
 }
 
-/** Full-screen centered spinner while the first load runs. */
 @Composable
 internal fun LoadingState(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -42,8 +39,6 @@ internal fun LoadingState(modifier: Modifier = Modifier) {
     }
 }
 
-/** Full-screen centered placeholder for an empty list. [supportingText] adds a muted
- * second line under the message (the search screen's disabled-index state). */
 @Composable
 internal fun EmptyState(message: String, modifier: Modifier = Modifier, supportingText: String? = null) {
     Column(

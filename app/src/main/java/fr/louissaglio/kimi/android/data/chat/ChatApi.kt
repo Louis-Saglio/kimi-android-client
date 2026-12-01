@@ -20,22 +20,13 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 
-/**
- * The session REST verbs (docs/server-api.md). Every call goes through the
- * [ApiClient] scaffold, which owns the error boundary: failures come back as
- * [Result.failure] of [DataError].
- */
+/** Failures come back as [Result.failure] of [DataError]. */
 @Singleton
 class ChatApi @Inject constructor(
     private val api: ApiClient,
     private val mapper: ChatMessageMapper,
 ) {
-    /**
-     * Fetches one page of history from `GET /api/v1/sessions/{id}/messages`, mapped to
-     * domain messages oldest-first (the wire order is newest-first — paged responses
-     * too). [beforeId] is sent as the `before_id` cursor to page backwards; null
-     * fetches the newest page.
-     */
+    /** A null [beforeId] fetches the newest page. */
     suspend fun messages(settings: ServerSettings, sessionId: String, beforeId: String? = null): Result<MessagePage> {
         val cursor = beforeId?.let { "&before_id=$it" }.orEmpty()
         return api.get(settings, "/api/v1/sessions/$sessionId/messages?page_size=100$cursor") { body ->
@@ -49,14 +40,8 @@ class ChatApi @Inject constructor(
         }
     }
 
-    /**
-     * Fetches one page of an agent's turn-granular transcript
-     * (`GET /api/v1/sessions/{id}/transcript`, docs/server-api.md, Transcript) — the
-     * history backing of the sub-agent page and the main chat's cold-start read model
-     * (the page's running turn, pending interactions, prompt entities, agent roster and
-     * `seq` watermark). [beforeTurn] = null fetches the newest page; turns come back
-     * ascending within the page and stay so.
-     */
+    /** A null [beforeTurn] fetches the newest page. Turns come back ascending within the
+     * page. */
     suspend fun transcript(
         settings: ServerSettings,
         sessionId: String,
@@ -70,11 +55,6 @@ class ChatApi @Inject constructor(
         }
     }
 
-    /**
-     * Downloads one uploaded file (`GET /api/v1/files/{id}`, docs/server-api.md) —
-     * attachment chips and image viewers fetch their bytes on demand.
-     * The bearer token rides on the shared client.
-     */
     suspend fun downloadFile(settings: ServerSettings, fileId: String): Result<FileDownload> =
         api.getResponse(settings, "/api/v1/files/$fileId") { response ->
             Result.success(
@@ -86,12 +66,8 @@ class ChatApi @Inject constructor(
             )
         }
 
-    /**
-     * Downloads one session-owned media (`GET /api/v1/sessions/{id}/media/{file_id}`,
-     * docs/server-api.md, Files → Session media): the canonical route for
-     * a `session_media` image source. Same binary semantics as [downloadFile]; errors
-     * come back as plain HTTP 404, handled by the [ApiClient] scaffold like any status.
-     */
+    /** The route of a `session_media` image source. Its errors are plain HTTP 404s, not
+     * envelopes. */
     suspend fun downloadSessionMedia(settings: ServerSettings, sessionId: String, fileId: String): Result<FileDownload> =
         api.getResponse(settings, "/api/v1/sessions/$sessionId/media/$fileId") { response ->
             Result.success(
@@ -103,12 +79,8 @@ class ChatApi @Inject constructor(
             )
         }
 
-    /**
-     * Uploads one file (`POST /api/v1/files`, multipart, docs/server-api.md, Files) and
-     * returns its server metadata. The returned [FileMeta.mediaType] is sniffed from the
-     * bytes server-side, so it — not the declared [mediaType] — decides the prompt part
-     * kind in [postPrompt]. One file per request; the caller uploads sequentially.
-     */
+    /** The server sniffs the returned [FileMeta.mediaType] from the bytes, so it, not the
+     * declared [mediaType], decides the prompt part kind in [postPrompt]. */
     suspend fun uploadFile(
         settings: ServerSettings,
         name: String,
@@ -131,17 +103,9 @@ class ChatApi @Inject constructor(
         }
     }
 
-    /** POSTs the prompt and returns its id (queued while busy, running otherwise).
-     * [thinking] is the verified per-prompt effort override (a plain string,
-     * docs/server-api.md); null leaves the field out. [permissionMode] is the
-     * per-prompt permission-mode stamp (manual/yolo/auto): it binds the session for its
-     * remaining turns; null leaves the field out (the session follows the server).
-     * [swarmMode] is the composer's swarm chip, ALWAYS sent: the server applies
-     * `swarm_mode` before enqueueing and an omitted field leaves the session's mode
-     * unchanged, so `false` must be explicit to turn it off. [attachments] become
-     * content items before the text item: an `image` part for image MIME types, a `file`
-     * part otherwise (docs/server-api.md, Prompts). A blank [text] adds no text item — the
-     * caller guarantees text and attachments are not both empty. */
+    /** [permissionMode] binds the session for its remaining turns. [swarmMode] is always
+     * sent: an omitted field leaves the session's mode unchanged, so `false` must be
+     * explicit. The caller guarantees [text] and [attachments] are not both empty. */
     suspend fun postPrompt(
         settings: ServerSettings,
         sessionId: String,
@@ -190,8 +154,7 @@ class ChatApi @Inject constructor(
         }
     }
 
-    /** `POST /api/v1/sessions/{id}/prompts:steer`: injects the queued prompt into the
-     * active turn (docs/server-api.md, Steer). */
+    /** Injects the queued prompt into the active turn. */
     suspend fun postSteer(settings: ServerSettings, sessionId: String, promptId: String): Result<Unit> {
         val body = api.jsonBody {
             putJsonArray("prompt_ids") { add(promptId) }
@@ -201,25 +164,14 @@ class ChatApi @Inject constructor(
         }
     }
 
-    /**
-     * Aborts the running turn (`POST /api/v1/sessions/{id}:abort`, docs/server-api.md).
-     * The ack only confirms the request; the teardown (prompt.aborted → turn.ended)
-     * arrives over the WebSocket, so success carries no payload.
-     */
+    /** The ack only confirms the request; the teardown arrives over the WebSocket. */
     suspend fun abortPrompt(settings: ServerSettings, sessionId: String): Result<Unit> =
         api.post(settings, "/api/v1/sessions/$sessionId:abort", api.jsonBody {}) { body ->
             api.json.decodeFromString<Envelope<JsonObject>>(body).toAckResult()
         }
 
-    /**
-     * Posts the user's decision for one approval interaction
-     * (`POST /api/v1/sessions/{id}/interactions/{interactionId}`, docs/server-api.md →
-     * Interactions) with `{"kind":"approval","decision":"approved"|"rejected"}`.
-     * Success is `code:0` with `data:{outcome, ended_at}`, which only confirms the
-     * decision: the card clears on the `ended` `interaction` frame every subscriber
-     * receives. `40404` (unknown interaction) and `40902` (already ended) are
-     * [fr.louissaglio.kimi.android.data.DataError.Api] failures like any other code.
-     */
+    /** Success only confirms the decision: the card clears on the `ended` `interaction`
+     * frame every subscriber receives. */
     suspend fun postApprovalDecision(
         settings: ServerSettings,
         sessionId: String,
@@ -233,9 +185,6 @@ class ChatApi @Inject constructor(
         return postInteraction(settings, sessionId, approvalId, body)
     }
 
-    /** The one response route of both interaction kinds
-     * (`POST /api/v1/sessions/{id}/interactions/{interactionId}`): any non-zero code is
-     * a [DataError.Api] failure. */
     private suspend fun postInteraction(
         settings: ServerSettings,
         sessionId: String,
@@ -246,16 +195,7 @@ class ChatApi @Inject constructor(
             api.json.decodeFromString<Envelope<JsonObject>>(responseBody).toAckResult()
         }
 
-    /**
-     * Posts the user's answers for one question interaction
-     * (`POST /api/v1/sessions/{id}/interactions/{questionId}`, docs/server-api.md →
-     * Interactions) with `{"kind":"question","answers":{…}}`: keys are the per-question
-     * item ids, values are a discriminated union on `kind` (`single` / `other` /
-     * `multi` / `multi_with_other`, the last two for multi-select items). Success
-     * (`data:{outcome, ended_at}`) only confirms the answers: the card clears on the
-     * `ended` `interaction` frame. `40404` (unknown interaction) and `40902` (already
-     * ended) are [DataError.Api] failures like any other code.
-     */
+    /** `docs/server-api.md → Interactions`. */
     suspend fun answerQuestion(
         settings: ServerSettings,
         sessionId: String,
@@ -293,13 +233,6 @@ class ChatApi @Inject constructor(
         return postInteraction(settings, sessionId, questionId, body)
     }
 
-    /**
-     * Dismisses one pending question interaction
-     * (`POST /api/v1/sessions/{id}/interactions/{questionId}` with
-     * `{"kind":"question","dismissed":true}`, docs/server-api.md → Interactions).
-     * Success is the ordinary `code:0` with `outcome:"dismissed"`; the card
-     * clears on the `ended` `interaction` frame.
-     */
     suspend fun dismissQuestion(
         settings: ServerSettings,
         sessionId: String,
@@ -313,14 +246,7 @@ class ChatApi @Inject constructor(
             },
         )
 
-    /**
-     * Starts a compaction (`POST /api/v1/sessions/{id}:compact`, docs/server-api.md,
-     * Compact). Fire-and-forget: the ack only confirms the request; the progress (the
-     * `compaction` transcript markers, started → completed) arrives over the WebSocket,
-     * so success carries no payload. The non-zero envelope `msg` (40910 empty session /
-     * turn active, 40401 unknown session) rides DataError.Api's serverMessage to the
-     * snackbar unchanged.
-     */
+    /** The ack only confirms the request; the progress arrives over the WebSocket. */
     suspend fun compact(settings: ServerSettings, sessionId: String): Result<Unit> =
         api.post(settings, "/api/v1/sessions/$sessionId:compact", api.jsonBody {}) { body ->
             api.json.decodeFromString<Envelope<JsonObject>>(body).toAckResult()

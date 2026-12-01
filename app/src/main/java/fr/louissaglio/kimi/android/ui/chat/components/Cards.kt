@@ -39,11 +39,8 @@ import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
 import fr.louissaglio.kimi.android.data.chat.PendingQuestion
 
-/** The plan body's cap: about a dozen lines of Markdown on a portrait phone. The
- * effective cap is [PLAN_HEIGHT_FRACTION] of the window height the keyboard leaves,
- * so the card's header and Allow/Deny row stay on screen above the
- * composer in landscape and with the IME up too; [PLAN_MIN_HEIGHT] keeps a few
- * lines readable on the tightest window. */
+/** The plan body is capped to a share of the height the keyboard leaves, so the
+ * Allow/Deny row stays on screen in landscape and with the IME up. */
 private val PLAN_MAX_HEIGHT = 240.dp
 private val PLAN_MIN_HEIGHT = 72.dp
 private const val PLAN_HEIGHT_FRACTION = 0.3f
@@ -59,9 +56,6 @@ private fun planMaxHeight(): Dp {
     return available.coerceIn(PLAN_MIN_HEIGHT, PLAN_MAX_HEIGHT)
 }
 
-/** The head of the approval queue, docked above the composer. A `plan_review` request
- * adds the plan Markdown in a scrollable, height-capped body; every other request shows
- * the tool name and its compact summary only. */
 @Composable
 internal fun ApprovalCard(
     approval: ChatViewModel.PendingApproval,
@@ -103,9 +97,7 @@ private fun ApprovalCardBody(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
-            // Web parity: a sub-agent's request names the asking member —
-            // the record's name/description from the store, or the plain fallback while
-            // the record has not landed (the request can race ahead of the spawn task frame).
+            // [subagentName] is null while the request races ahead of the spawn task frame.
             if (approval.agentId != MAIN_AGENT_ID) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
                     Text(
@@ -124,9 +116,6 @@ private fun ApprovalCardBody(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // An `ExitPlanMode` review shows the plan it asks to approve. The
-            // body scrolls inside a height-capped inset, so a long plan never pushes
-            // Allow/Deny out of the bottom dock.
             approval.plan?.let { plan ->
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -154,20 +143,8 @@ private fun ApprovalCardBody(
     }
 }
 
-/** One item per step, so a multi-item question never grows past the screen. The
- * wizard paginates the items — Back/Next walk them, Submit replaces Next on the last
- * one — and the scrollable, height-capped item area is the safety net for a single
- * item with a long option list.
- *
- * Read-only mode: a resolved question viewed from its timeline row —
- * radios/checkboxes disabled with the given answers checked, the free-text answer in a
- * disabled field, no Dismiss/Submit (Back/Next paginate without gating), the header's
- * button becomes a close (X) and its label states the outcome. [note] carries the
- * dismissal note for dismissed questions.
- *
- * Multi-select items render Checkbox rows toggling the item's selection
- * set; single-select items keep RadioButton rows. Same row layout, labels and
- * descriptions either way. */
+/** [readOnly] shows a resolved question from its timeline row; [note] is non-null only
+ * on a dismissed one. */
 @Composable
 internal fun QuestionCard(
     question: PendingQuestion,
@@ -225,9 +202,7 @@ internal fun QuestionCard(
                         )
                     }
                 } else {
-                    // Minimize hides the card (drafts kept); the pending
-                    // AskUserQuestion tool row in the timeline reopens it. Unlike Dismiss
-                    // this is purely local.
+                    // Purely local, drafts kept: the question's tool row reopens the card.
                     IconButton(onClick = onMinimize) {
                         Icon(
                             imageVector = Icons.Filled.KeyboardArrowDown,
@@ -237,10 +212,6 @@ internal fun QuestionCard(
                     }
                 }
             }
-            // Same badge as the approval card: a
-            // sub-agent's question names the asking member — the record's
-            // name/description from the store, or the plain fallback while the record
-            // has not landed (the request can race ahead of the spawn task frame).
             if (question.agentId != MAIN_AGENT_ID) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
                     Text(
@@ -275,8 +246,8 @@ internal fun QuestionCard(
                             Checkbox(
                                 checked = option.id in selections[item.id].orEmpty(),
                                 onCheckedChange = { toggle() },
-                                // Keep the handler (null drops the toggleable semantics in
-                                // current M3); read-only means disabled, still announced.
+                                // A null handler drops the toggleable semantics in M3;
+                                // disabled is still announced.
                                 enabled = !readOnly,
                             )
                         } else {
@@ -320,7 +291,6 @@ internal fun QuestionCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
                 if (readOnly) {
-                    // Read-only: pagination only — nothing to submit or dismiss.
                     if (step > 0) {
                         OutlinedButton(onClick = onBack) { Text("‹ Back") }
                     }
