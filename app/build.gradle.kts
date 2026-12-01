@@ -34,8 +34,8 @@ android {
     }
 
     testOptions {
-        // android.util.Log calls (data-layer warnings) no-op in local unit tests.
-        unitTests.isReturnDefaultValues = true
+        // The end-to-end suite asserts on settled UI; animations only slow it down.
+        animationsDisabled = true
     }
 
     buildTypes {
@@ -90,12 +90,7 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.crashlytics)
 
-    testImplementation(libs.junit)
-    testImplementation(libs.mockwebserver3)
-    testImplementation(libs.kotlinx.coroutines.test)
-
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-    androidTestImplementation(libs.mockwebserver3)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
