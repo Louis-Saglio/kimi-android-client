@@ -27,7 +27,7 @@ class TurnTest : E2eTest() {
 
     @Test
     fun aToolCallRunsOnceAllowed() {
-        Bench.script(marker, bash("echo $marker-ran"), say("The command ran"))
+        Bench.script(marker, bash("echo $marker-ran-\$((40 + 2))"), say("The command ran"))
         openNewSession()
 
         send("$marker run a command")

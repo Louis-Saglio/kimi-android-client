@@ -60,12 +60,12 @@ and that no app change brings back (all verified on a 2.8.1 bench,
 
 ## Acceptance criteria
 
-- [ ] `e2e/run.py` prints `BENCH_READY server=2.8.1` with no version override.
-- [ ] The nine scenarios listed in Context pass.
-- [ ] `Bench.createSession(prompts = …)` returns only once the session reads
+- [x] `e2e/run.py` prints `BENCH_READY server=2.8.1` with no version override.
+- [x] The nine scenarios listed in Context pass.
+- [x] `Bench.createSession(prompts = …)` returns only once the session reads
       `activity:"idle"`: a scenario that opens the session right after sees
       the whole turn.
-- [ ] The four approval scenarios script a command for which the 2.8.1 server
+- [x] The four approval scenarios script a command for which the 2.8.1 server
       raises an approval (they pass with ticket 198).
 
 ## Out of scope
@@ -79,3 +79,20 @@ and that no app change brings back (all verified on a 2.8.1 bench,
   `e2e/run.py --class <FQCN>` for the area a ticket works on.
 - `docs/server-api.md` → Interactions → Approval flow (read-only Bash), Sessions
   → List (`activity`), Sessions → Create (`workspace_root`).
+
+## Implementation notes
+
+- `e2e/versions.env` pins 2.8.1. A full run prints `BENCH_READY server=2.8.1`
+  and gives the expected picture: 65 scenarios, the nine listed in Context
+  pass, 55 fail, 1 is ignored.
+- `e2e/bench.mts`: `runTurn` returns once the session's `activity` is no longer
+  `"turn"`, not once it reads `"idle"`: a turn that leaves a background job
+  running ends with `activity:"background"`, and waiting for `"idle"` would
+  time out on it. Sessions are created with `workspace_root`.
+- The four approval scenarios script a command with an arithmetic expansion
+  (`echo …-$((40 + 2))`), which the server asks about in `manual` mode.
+  `parallelToolCallsAskOneAfterTheOther` keeps its story; its comment says
+  that both calls wait at once on the server and the app shows one card at a
+  time. They stay red until ticket 198: the chat receives nothing yet.
+- `docs/e2e-coverage.md`: the section about the next server version describes
+  the migration in progress.

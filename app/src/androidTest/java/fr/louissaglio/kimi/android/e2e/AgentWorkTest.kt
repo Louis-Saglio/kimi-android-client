@@ -194,7 +194,7 @@ class AgentWorkTest : E2eTest() {
             call("Agent", "description" to "Asker $marker", "prompt" to "$sub run something"),
             say("The asker finished"),
         )
-        Bench.script(sub, call("Bash", "command" to "echo from-the-sub", "description" to "Sub command $marker"), say("Ran it"))
+        Bench.script(sub, call("Bash", "command" to "echo from-the-sub-\$((40 + 2))", "description" to "Sub command $marker"), say("Ran it"))
         openNewSession() // Always Ask: the sub-agent's command needs approval
 
         send("$marker delegate a command")

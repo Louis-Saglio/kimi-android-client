@@ -70,7 +70,7 @@ class SessionListTest : E2eTest() {
 
     @Test
     fun aSessionWaitingForAnApprovalNeedsAttention() {
-        Bench.script(marker, bash("echo $marker"), say("Done"))
+        Bench.script(marker, bash("echo $marker-\$((40 + 2))"), say("Done"))
         val id = Bench.createSession(title = title)
         refreshList()
         waitForRowInList(title)

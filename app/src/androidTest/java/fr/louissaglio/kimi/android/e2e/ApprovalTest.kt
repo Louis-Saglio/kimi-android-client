@@ -34,22 +34,20 @@ class ApprovalTest : E2eTest() {
         assertFalse("the command ran: $result", result!!.contains(RAN_OUTPUT))
     }
 
-    /** The server asks for parallel calls one after the other, never side by side. */
+    /** Both calls wait for approval at once on the server; the app shows one card at a time. */
     @Test
     fun parallelToolCallsAskOneAfterTheOther() {
-        Bench.script(
-            marker,
-            reply(bash("echo $marker-first"), bash("echo $marker-second")),
-            say("Both commands ran"),
-        )
+        val first = "echo $marker-first-\$((1 + 1))"
+        val second = "echo $marker-second-\$((2 + 2))"
+        Bench.script(marker, reply(bash(first), bash(second)), say("Both commands ran"))
         openNewSession()
 
         send("$marker run two commands")
 
         // A command waiting for approval shows twice: its row and the card.
-        compose.waitUntil(TIMEOUT_MS) { countText("echo $marker-first") == 2 }
+        compose.waitUntil(TIMEOUT_MS) { countText(first) == 2 }
         compose.onNodeWithText("Allow").performClick()
-        compose.waitUntil(TIMEOUT_MS) { countText("echo $marker-second") == 2 }
+        compose.waitUntil(TIMEOUT_MS) { countText(second) == 2 }
         compose.onNodeWithText("Allow").performClick()
         waitForText("Both commands ran")
     }

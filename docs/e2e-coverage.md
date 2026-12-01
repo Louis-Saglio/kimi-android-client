@@ -135,10 +135,10 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 | Running tool output only shows when the tool ends (server 2.5.3 sends it then) | 205 |
 | Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
 
-## Next server version
+## Migration to server 2.8.1
 
-The app is pinned to server 2.5.3; the latest is 2.8.1. Run against 2.8.1 on
-2026-12-01, the unchanged suite passes 9 scenarios out of 65 (55 fail, 1 is
-ignored): the chat receives nothing and several session routes are gone.
-Ticket 222 moves the pin; tickets 198 to 212 each name the scenarios they turn
-green.
+The bench is pinned to server 2.8.1, the latest, while the app still speaks
+the 2.5.3 protocol: the chat receives nothing and several session routes are
+gone. The suite passes 9 scenarios out of 65 (55 fail, 1 is ignored). Each
+failing scenario is named in the acceptance criteria of the ticket in `todo/`
+that turns it green; the statuses above read ✅ again as those tickets land.

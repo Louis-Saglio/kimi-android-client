@@ -232,7 +232,7 @@ async function runTurn(id: string, text: string): Promise<void> {
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     const answered = model.requests().some((r: any) => latestPrompt(r).includes(text) && r.state === 'finished');
-    if (answered && !(await api('GET', `/api/v1/sessions/${id}`)).busy) return;
+    if (answered && (await api('GET', `/api/v1/sessions/${id}`)).activity !== 'turn') return;
     await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error(`the turn of "${text}" did not end`);
@@ -264,7 +264,7 @@ const control = createServer(async (req, res) => {
     } else if (req.method === 'POST' && url.pathname === '/session') {
       const { title, cwd, prompts, permissionMode, planMode } = await bodyOf(req);
       const root = cwd ?? workspace;
-      const session = await api('POST', '/api/v1/sessions', { metadata: { cwd: root }, ...(title ? { title } : {}) });
+      const session = await api('POST', '/api/v1/sessions', { workspace_root: root, ...(title ? { title } : {}) });
       if (permissionMode || planMode) {
         await api('POST', `/api/v1/sessions/${session.id}/profile`, {
           agent_config: { ...(permissionMode ? { permission_mode: permissionMode } : {}), ...(planMode ? { plan_mode: true } : {}) },
