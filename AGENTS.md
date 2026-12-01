@@ -54,6 +54,7 @@ session for the suite.
 e2e/run.py                               # this checkout, uncommitted changes included
 e2e/run.py --class <FQCN>[#method]       # some scenarios (comma-separated)
 e2e/run.py --ref <branch|sha>            # a clean build of a commit
+e2e/run.py --show                        # the emulator in a window, to watch the scenarios
 KIMI_SERVER_VERSION=2.8.1 e2e/run.py     # try another server version
 ```
 

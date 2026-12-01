@@ -233,6 +233,9 @@ def snapshot_key(gpu):
     return f"{version.splitlines()[0] if version else '?'}|{SYSTEM_IMAGE}|{gpu}|{hashlib.sha256(cfg.encode()).hexdigest()[:16]}"
 
 
+SHOW = False  # --show: the emulator in a window on the desktop instead of headless
+
+
 def boot_emulator(gpu=None):
     if not os.access("/dev/kvm", os.R_OK | os.W_OK):
         raise Infra("no access to /dev/kvm")
@@ -245,8 +248,10 @@ def boot_emulator(gpu=None):
     key_file = f"{AVD_HOME}/{AVD_NAME}.avd/{SNAPSHOT}.key"
     warm = (os.path.isdir(f"{AVD_HOME}/{AVD_NAME}.avd/snapshots/{SNAPSHOT}") and os.path.exists(key_file)
             and open(key_file).read() == key)
-    cmd = ["emulator", "-avd", AVD_NAME, "-port", str(EMU_PORT), "-no-window", "-no-audio", "-no-boot-anim",
+    cmd = ["emulator", "-avd", AVD_NAME, "-port", str(EMU_PORT), "-no-audio", "-no-boot-anim",
            "-no-metrics", "-gpu", gpu, "-netdelay", "none", "-netspeed", "full"]
+    if not SHOW:
+        cmd.insert(5, "-no-window")
     if warm:
         # A wiped, booted, configured device; never saved back, so every run starts from the same state.
         log(f"booting the emulator from the clean snapshot (gpu {gpu})")
@@ -338,11 +343,13 @@ def parse_instrument(text):
 
 # ------------------------------------------------------------------ main
 def main():
-    global REPORT_DIR
+    global REPORT_DIR, SHOW
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ref", help="build this commit in a clean worktree instead of the working tree")
     ap.add_argument("--class", dest="cls", help="FQCN[#method], comma-separated")
+    ap.add_argument("--show", action="store_true", help="show the emulator in a window (needs a desktop session)")
     a = ap.parse_args()
+    SHOW = a.show
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     label = re.sub(r"[^A-Za-z0-9._-]+", "_", a.ref or "working-tree")[:40]
