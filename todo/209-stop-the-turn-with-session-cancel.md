@@ -2,54 +2,48 @@
 
 - **ID:** 209
 - **Created:** 2026-11-19
-- **Depends on:** none
+- **Depends on:** 198
 
 ## Context
 
-Server 2.7.0 (nightly drift run, 2026-11-19; commit `b9574579`) removed the
-`:abort` action. Verified live: `POST /api/v1/sessions/{id}:abort` answers
-`40001 "unsupported action: <session>:abort"` through the `{tail}` catch-all.
-The replacement is `POST /api/v1/sessions/{id}:cancel` with optional
+Server 2.7.0 (commit `b9574579`) removed the `:abort` action:
+`POST /api/v1/sessions/{id}:abort` answers `40001 "unsupported action: …"`.
+The replacement is `POST /api/v1/sessions/{id}:cancel` with an optional body
 `{agent_id?, include_background?}`, answering `{"cancelled":true|false}`;
 `false` means there was nothing to stop.
 
-The chat's Stop button calls `ChatApi.abortPrompt` → `:abort`, so on 2.7.0 it
-fails with a server error and the turn keeps running.
+The chat's Stop button calls `ChatApi.abortPrompt` → `:abort`, so on 2.8.1 it
+shows a server error and the turn keeps running.
 
 ## Description
 
-- Replace `ChatApi.abortPrompt` with `cancelTurn(settings, sessionId)` that
-  posts `{}` to `/api/v1/sessions/{id}:cancel` and decodes
-  `{cancelled: Boolean}`.
-- Rename the repository/ViewModel path (`ChatRepository.abortPrompt` →
-  `cancelTurn`, `ChatViewModel.onStop`) to the new name; keep the UI and the
-  "Stop" semantics unchanged — the turn teardown still arrives on the
-  conversation frames.
-- Treat `cancelled:false` as success (the turn already ended); surface other
-  failing envelope codes through the existing send-error snackbar.
-- Update the unit tests that assert the `/abort` path to assert
-  `/cancel` and the `{cancelled}` body.
+- Replace `ChatApi.abortPrompt` with `cancelTurn(settings, sessionId)`: post
+  `{}` to `/api/v1/sessions/{id}:cancel` and decode `{cancelled}`. Rename the
+  repository method the same way.
+- `cancelled:false` is a success (the turn had already ended). Other failing
+  envelopes go to the existing snackbar.
+- The teardown still comes from the conversation: the step and the turn end
+  `interrupted`, the turn with `end_reason:"user_cancelled"`. Stop does no
+  local teardown.
 
 ## Acceptance criteria
 
-- [ ] Tapping Stop sends exactly one `POST
-      /api/v1/sessions/{id}:cancel` with `{}`; no request goes to `:abort`.
-- [ ] A `{"cancelled":true}` answer leaves the UI waiting for the
-      `turn.ended`/`agent` frames (no local teardown).
-- [ ] A `{"cancelled":false}` answer shows no error.
-- [ ] A `40401`/`50001` envelope surfaces the server message in the existing
-      snackbar.
-- [ ] `:app:testDebugUnitTest` passes; no `:abort` path remains in
-      `ChatApi`/`ChatRepository`.
+- [ ] `TurnTest#stopEndsTheRunningTurn` passes against the pinned server: the
+      model request is aborted, the composer returns to Send, and the turn's
+      end reads "Cancelled".
+- [ ] New scenario: Stop while an approval card is on screen closes the card
+      (the server ends the interaction `cancelled`) and the command does not
+      run.
+- [ ] No source references a session `:abort` path.
 
 ## Out of scope
 
-- `include_background` (improvement ticket 211).
-- Withdrawing a queued prompt (`prompts/{id}:abort`, ticket 195).
-- Renaming the domain event or UI strings.
+- `include_background` (ticket 211).
+- Withdrawing a queued prompt (ticket 195).
+- UI strings.
 
 ## Notes
 
 - `docs/server-api.md` → Cancel.
-- The old idle answer `{"aborted":true}` becomes `{"cancelled":false}`; the
-  running answer is `{"cancelled":true}`.
+- Stopping a turn does not clear the prompt queue: queued prompts start after
+  it.

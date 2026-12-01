@@ -6,60 +6,48 @@
 
 ## Context
 
-Server 2.7.0 (nightly drift run, 2026-11-19; commit `f538d534`) deleted the
-whole `/api/v2` session plane: `GET /api/v2/sessions` is a plain HTTP 404
-(verified live), as are the v2 batch archive/restore routes. The grouped
-projection moved to the v1 list: `GET /api/v1/sessions?view=by_workspace`
-with `group_page_size` instead of `group.page_size`.
+Server 2.7.0 (commit `f538d534`) deleted the `/api/v2` session plane:
+`GET /api/v2/sessions` is a plain HTTP 404. The grouped projection moved to
+the v1 list, `GET /api/v1/sessions?view=by_workspace`, with `group_page_size`
+instead of `group.page_size`.
 
 `SessionsRepository.listSessionGroups` still calls
-`/api/v2/sessions?view=by_workspace&group.page_size=5` and decodes the v2
-DTOs (`SessionGroupDto`, `SessionV2Dto`, `SessionV2WorkspaceDto`,
-`SessionV2MetaDto`, `SessionV2ActivityDto`), which no longer have a source.
-The grouped screen therefore fails its load on 2.7.0.
+`/api/v2/sessions?view=by_workspace&group.page_size=5` and decodes the v2 DTOs
+(`SessionGroupDto`, `SessionV2Dto`, `SessionV2WorkspaceDto`,
+`SessionV2MetaDto`, `SessionV2ActivityDto`), so the grouped screen fails to
+load on 2.8.1.
 
-The v1 grouped shape is simpler: each group is
-`{workspace_id, sessions:[<session object>], total, host_id?}` — no nested
-workspace object, ISO timestamps, and the same session object ticket 206
-adapts.
+The v1 grouped answer is `{groups:[{workspace_id, sessions:[<session
+object>], total}], total, has_more, next_page_token?}`: no nested workspace
+object, ISO timestamps, and the session object of ticket 206.
 
 ## Description
 
-- Change `listSessionGroups` to
+- `listSessionGroups` calls
   `GET /api/v1/sessions?view=by_workspace&group_page_size=5`.
-- Replace the v2 group DTOs with v1 ones:
-  `SessionGroupListData { groups, total, has_more, next_page_token }` and
-  `SessionGroupDto { workspace_id, sessions: List<SessionDto>, total }`;
-  decode sessions through the ticket-206 `SessionDto.toDomain()`.
-- Derive the domain `SessionGroup.cwd` from the group's first session
-  (all sessions of a workspace share its root in practice); fall back to the
-  `workspace_id` when the group is empty. Keep `SessionGroup.workspaceId` and
-  `total`.
-- Delete the now-unused v2 DTOs and their mapping
-  (`SessionsRepository.SessionV2Dto.toDomain`).
-- Keep the existing error-boundary contract (`Result.failure` of
-  `DataError`).
+- Replace the v2 DTOs with `SessionGroupListData { groups, total, has_more,
+  next_page_token }` and `SessionGroupDto { workspace_id, sessions:
+  List<SessionDto>, total }`; map the sessions with ticket 206's
+  `SessionDto.toDomain()`.
+- The group's root is its first session's root (the sessions of a workspace
+  share it); an empty group falls back to its `workspace_id`.
+- "Show more" keeps paging the rest of a group through the flat list filtered
+  by `workspace_id` (unchanged).
+- Delete the v2 DTOs and their mapping, and rewrite the function's KDoc (it
+  describes the v2 route and names the maintainer's workspaces).
 
 ## Acceptance criteria
 
-- [ ] The grouped load issues exactly one request to
-      `/api/v1/sessions?view=by_workspace&group_page_size=5` (MockWebServer
-      assertion) and no request to `/api/v2/sessions`.
-- [ ] A fixture with two groups maps each `workspace_id`, its sessions (title,
-      cwd, activity, pending interaction) and its `total`; the group label
-      uses the workspace root basename through the existing display rules.
-- [ ] An empty group yields `cwd = workspaceId` without crashing.
-- [ ] No `SessionV2*` DTO or `/api/v2` path remains in the app.
-- [ ] `:app:testDebugUnitTest` passes.
+- [ ] `SessionListTest#theGroupedViewGroupsByWorkspaceAndShowsMore` passes
+      against the pinned server.
+- [ ] No source references `/api/v2` or a `SessionV2*` DTO.
 
 ## Out of scope
 
-- Group pagination beyond the first page (unchanged behavior).
-- Batch archive/restore.
-- Using the new v1 filters (`activity`, `sort`, `fields`) anywhere.
+- Paging the groups themselves beyond the first page (unchanged).
+- The list's other filters (`activity`, `sort`, `fields`).
 
 ## Notes
 
-- `docs/server-api.md` → Sessions → List (grouped answer) and Removed: the v2
-  session table.
-- Ticket 206 must land first: the group items are the 2.7 session object.
+- `docs/server-api.md` → Sessions → List (grouped answer).
+- The envelope `total` counts groups; a group's `total` counts its sessions.

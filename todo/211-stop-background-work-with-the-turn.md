@@ -6,58 +6,55 @@
 
 ## Context
 
-Server 2.7.0 (nightly drift run, 2026-11-19; commit `b9574579`; verified live)
-gave `POST /api/v1/sessions/{id}:cancel` an optional `include_background`
-flag. With `true`, the call also stops every **detached** task of the
-targeted agents (`task.stop` semantics server-side) and still answers
-`{"cancelled":true|false}`; the tasks end with a `task` frame
-`status:"ended"`, `outcome:"killed"`.
+Since server 2.7.0 (commit `b9574579`), `POST /api/v1/sessions/{id}:cancel`
+takes an optional `include_background` flag. With `true`, the call also stops
+every **detached** task of the targeted agents and still answers
+`{"cancelled":true|false}`; each task ends with a `task` frame
+`status:"ended"`, `outcome:"killed"`. Detached tasks are background
+sub-agents and background Bash commands alike.
 
-On the phone this closes a real gap. A background `Agent` (or a detached
-Bash) survives the end of the main turn: the chat shows the session as
-working (`activity:"background"`), the Stop button posts `:cancel {}`, the
-server answers `cancelled:false` because no turn is running, and the
-background agent keeps going until it finishes and posts its notification.
-The user's intent when tapping Stop — "stop this session's work" — is not
-met, and the jobs screen still offers only per-task Stop.
+The idea of this ticket: a background `Agent` survives the end of the turn
+that started it, and the Stop button (`:cancel {}`) does not reach it. Sending
+`include_background:true` on every Stop makes one tap stop all of the
+session's work. The jobs sheet keeps its per-job Stop for surgical control.
 
-The alternative of always sending `include_background:true` was chosen over a
-separate "Stop all" confirmation: it is one tap, matches the button's label,
-and the per-task Stop in the jobs screen still allows surgical control. The
-product-owner discussion (drift run) rejected a confirmation dialog as
-unnecessary friction for a reversible action (the work can be re-prompted).
+**To confirm before implementing** (review of 2026-12-01):
+
+- The Stop button only shows while a main turn runs. Once a turn has ended
+  and only background work remains, the composer is back to Send (ticket 215),
+  so the case that motivated this ticket has no Stop button to tap. The flag
+  only changes a Stop tapped during a later turn.
+- In that case it also kills what the user may want to keep, for example a
+  dev server the agent started in the background several turns earlier.
+- The server's web client (2.8.1 bundle) never sends the flag: its Stop is
+  `:cancel` without a body.
+
+An alternative that keeps the intent without the side effect: a "Stop all"
+action in the jobs sheet, which is where background work is shown.
 
 ## Description
 
-- `ChatApi.cancelTurn` (ticket 209) gains an `includeBackground: Boolean`
-  parameter that adds `"include_background": true` to the `:cancel` body.
-- `ChatViewModel.onStop` passes `includeBackground = true` unconditionally
-  (the server ignores it when there is nothing detached; `cancelled:false`
-  stays a no-op success).
-- Keep the jobs screen's per-task `task.stop` unchanged.
-- Update the Stop-path unit test to assert the body.
+As first written (pending the confirmation above):
+
+- `ChatApi.cancelTurn` (ticket 209) takes `includeBackground: Boolean` and
+  adds `"include_background": true` to the body.
+- The chat's Stop passes `true` unconditionally.
+- The jobs sheet's per-job `task.stop` is unchanged.
 
 ## Acceptance criteria
 
-- [ ] Tapping Stop sends `{"include_background":true}` and no
-      `extra`/unknown fields.
-- [ ] With a detached sub-agent running and no main turn, Stop answers
-      `{"cancelled":true}` and the sub-agent's task ends `status:"ended"`,
-      `outcome:"killed"` (fake server in the test; live check in the ticket's
-      verification notes).
-- [ ] With no background work the same call still succeeds
-      (`cancelled:true` if a turn runs, `false` if idle) with no error.
-- [ ] The jobs screen still stops one task without touching the turn.
-- [ ] `:app:testDebugUnitTest` passes.
+- [ ] New scenario: a turn starts a background command that never ends, then
+      keeps working; Stop ends the turn and the job reads as stopped in the
+      jobs sheet.
+- [ ] `TurnTest#stopEndsTheRunningTurn` still passes (no background work).
+- [ ] `AgentWorkTest#aRunningJobCanBeStopped` still passes (one job stopped
+      from the sheet, the turn untouched).
 
 ## Out of scope
 
-- A separate "Stop all" button or a confirmation dialog.
-- Cancelling a named sub-agent from its page (`agent_id` on `:cancel`).
-- Durable background execution / notifications while the app is closed.
+- Cancelling one sub-agent from its page (`agent_id` on `:cancel`).
+- Background execution while the app is closed.
 
 ## Notes
 
-- `docs/server-api.md` → Cancel and WebSocket → Captured round-trips.
-- Depends on 209 for the route migration; the flag itself needs no other
-  ticket.
+- `docs/server-api.md` → Cancel.

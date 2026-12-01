@@ -83,7 +83,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Scenario | Tickets | Status |
 |---|---|---|
 | A Bash row shows its description, then its output | 022, 023, 095, 121, 153 | ✅ `ToolTest` |
-| Bash output streams live | 025, 205 | ⏸ server 2.5.3 sends a tool's output only when it ends; ticket 205 (2.6+). Scenario: the command prints a line, waits for a directory the bench creates, prints another; the first line must show while the second does not. |
+| Bash output streams live | 025, 205 | ⏸ server 2.5.3 sends a tool's output only when it ends; 2.8.1 streams it (seen on the bench), ticket 205. Scenario: the command prints a line, waits for a directory the bench creates, prints another; the first line must show while the second does not. |
 | Consecutive tool calls group into one card | 037 | ✅ `ToolTest` |
 | An Edit opens its diff | 119 | ✅ `ToolTest` |
 | A Read or Write opens the file content | 120 | ✅ `ToolTest` |
@@ -117,9 +117,9 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Scenario | Tickets | Why |
 |---|---|---|
 | Attach files and see them in history | 033, 034, 059, 063, 160 | Needs the system file picker; to drive with UiAutomator. |
-| Images from `session_media` | 104, 184 | Needs a tool that returns media. |
-| Re-sync after backgrounding, stalled socket, session-lock takeover | 048, 152, 168, 169 | Need the bench to cut or restart the server. |
-| Cloud-gated model guidance | 166, 167, 170 | Needs a Kimi account's model metadata. |
+| Images from `session_media` | 104, 184 | Needs a tool that returns media (a Bash call that writes a small PNG, then `ReadMediaFile`, would do). |
+| Re-sync after backgrounding, stalled socket, session-lock takeover | 048, 152, 168, 169 | Need the bench to cut or restart the server. Tickets 194 (lose an answer), 200 (reconnect) and 213 (restart) each bring a piece of it. |
+| Cloud-gated model guidance | 166, 167, 170 | 167 and 170: the bench's managed-services stub can serve the client configs, ticket 212. 166 needs a Kimi account's model metadata. |
 | "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
 
 ## Gaps found while covering
@@ -128,9 +128,17 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 | Gap | Ticket |
 |---|---|
-| Stopping a swarm member shows "Server unreachable" after the 15 s control timeout and the member keeps running | 218 |
+| Stopping a swarm member shows "Server unreachable" after the 15 s control timeout and the member keeps running. On 2.8.1 the app's `task.stop` is answered but stops nothing; `:cancel` with the member's `agent_id` does | 218 |
 | A session created elsewhere lands above the visible part of the list, even when the list is at its top | 219 |
 | Relative dates read "In 0 minutes" when the device clock lags the server's by a few seconds | 220 |
 | Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
 | Running tool output only shows when the tool ends (server 2.5.3 sends it then) | 205 |
 | Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
+
+## Next server version
+
+The app is pinned to server 2.5.3; the latest is 2.8.1. Run against 2.8.1 on
+2026-12-01, the unchanged suite passes 9 scenarios out of 65 (55 fail, 1 is
+ignored): the chat receives nothing and several session routes are gone.
+Ticket 222 moves the pin; tickets 198 to 212 each name the scenarios they turn
+green.

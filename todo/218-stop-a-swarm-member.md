@@ -2,41 +2,61 @@
 
 - **ID:** 218
 - **Created:** 2026-12-01
-- **Depends on:** none
+- **Depends on:** 202, 209
 
 ## Context
 
 Found by the end-to-end suite (`AgentWorkTest#aSwarmMemberCanBeStopped`,
-`@Ignore`d until this ticket). On server 2.5.3, tapping a running member's Stop
-on the swarm roster (ticket 137) shows "Server unreachable" after about 15 s —
-the session socket's `CONTROL_TIMEOUT_MILLIS` — and the member keeps running:
-the fake model's request for it is never aborted. Sending a single sub-agent to
-the background through the same `sendTaskControl` path works
-(`AgentWorkTest#aForegroundSubAgentCanBeSentToTheBackground`).
+`@Ignore`d). On server 2.5.3, a running member's Stop on the swarm roster
+(ticket 137) shows "Server unreachable" after the session socket's 15 s
+control timeout, and the member keeps running.
 
-Unverified hypothesis: the server never answers the `task.stop` the app sends
-for a member — wrong `agent_id` (members' tasks may not belong to `main`), or a
-control the server does not accept for swarm members.
+The app sends a `task.stop` for the member's task
+(`SwarmViewModel.onStopMember` → `sendTaskControl`). Probes on a 2.8.1 bench
+(2026-12-01) show that this is not the way to stop a member:
+
+- `task.stop` on a member's task (`agent_id:"main"`, the task id of the
+  member's `task` frame) answers `response` `code:0` with the task still
+  `running`, and nothing stops: eight seconds later the member's model
+  request was still held, and once released it completed normally.
+- The same `task.stop` on a single sub-agent's task, foreground or
+  background, kills it (`task` ended, `outcome:"killed"`, the model request
+  aborted).
+- `POST /api/v1/sessions/{id}:cancel` with `{"agent_id":"<the member's
+  agent id>"}` answers `{"cancelled":true}`: the member's task ends
+  `killed`, its model request is aborted, and the swarm finishes with the
+  other members' results.
+
+The 2.8.1 web client has no "stop a member" action to compare with; it uses
+`:cancel` with an `agent_id` to stop a side-chat agent.
 
 ## Description
 
-- Capture the frames of a member stop from the 2.5.3 web client (or the
-  server source) and align `SwarmViewModel.onStopMember` with them.
-- A control that gets no reply must not read as "Server unreachable": say the
-  server did not answer.
+- `ChatApi.cancelTurn` (ticket 209) takes an optional agent id, sent as
+  `agent_id`.
+- `SwarmViewModel.onStopMember` cancels the member's agent (`agent_refs[]
+  .agent_id` / the task's `child_agent_id`) through it instead of sending
+  `task.stop`. The button stays disabled until the member's ended `task`
+  frame arrives; `cancelled:false` re-enables it.
+- A control that gets no reply within the timeout says so ("The server did
+  not answer"), not "Server unreachable".
 
 ## Acceptance criteria
 
-- [ ] `AgentWorkTest#aSwarmMemberCanBeStopped` passes with its `@Ignore`
-      removed: the held member's model request ends `aborted` and the swarm
-      finishes.
-- [ ] A control timeout shows a message that names a timeout, not an
-      unreachable server.
+- [ ] `AgentWorkTest#aSwarmMemberCanBeStopped` passes against the pinned
+      server with its `@Ignore` removed: the held member's model request ends
+      `aborted` and the swarm finishes.
+- [ ] `AgentWorkTest#aSwarmShowsItsMembersAndTheirProgress` still passes.
+- [ ] The "A swarm member can be stopped" row of `docs/e2e-coverage.md` is ✅
+      and its gap is removed.
 
 ## Out of scope
 
-- Stopping the whole swarm.
+- Stopping the whole swarm (the turn's Stop does it).
+- Stopping a single sub-agent from its page.
 
 ## Notes
 
-- `docs/e2e-coverage.md` → Gaps found while covering.
+- `docs/server-api.md` → Cancel, and Sub-agents → Swarm members.
+- The 2.5.3 symptom (no reply at all) was not investigated further: the app
+  follows the latest server only.

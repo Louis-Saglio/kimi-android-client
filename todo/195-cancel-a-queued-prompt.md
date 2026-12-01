@@ -2,60 +2,54 @@
 
 - **ID:** 195
 - **Created:** 2026-11-12
-- **Depends on:** none
+- **Depends on:** 198
 
 ## Context
 
-Server 2.6.3 (nightly drift run, 2026-11-17, after the 2.6.x line was reinstated
-from the 2026-11-13 withdrawal; the route dates from 2.5.0) has `POST
-/api/v1/sessions/{id}/prompts/{prompt_id}:abort`. Live on 2.6.3: a prompt
-queued behind a running turn answered `{"aborted":true}` and left the queue
-immediately; a second call for the same id, and an unknown id, answer `40402`
-(`prompt … not found`, no `stack`). Withdrawing a queued prompt produces no
-WebSocket frame; the queue snapshot simply drops it. On the running prompt
-the route aborts it like `:abort` did (now `:cancel`, ticket 209).
+`POST /api/v1/sessions/{id}/prompts/{prompt_id}:abort` (server 2.5.0,
+unchanged on 2.8.1) withdraws a queued prompt: it answers `{"aborted":true}`,
+the prompt leaves the queue at once, and no WebSocket frame follows. A second
+call, or an unknown id, answers `40402` (`prompt … not found`). On the running
+prompt the same route stops the turn. The server's web client uses it.
 
-The app renders a queued bubble with its position ("Queued #N") but offers no
-way to withdraw it: on a phone, a prompt queued by mistake can only be waited
+The app shows a queued prompt as a bubble with its position ("Queued #N") but
+offers no way to withdraw it: a prompt queued by mistake can only be waited
 out.
 
-Server 2.7.0 (2026-11-19 drift; commit `b9574579`) renamed the session-level
-abort action to `:cancel`. This ticket's own route
-(`/prompts/{prompt_id}:abort`) is unchanged; its running-prompt delegation
-must post `:cancel` instead of the removed `:abort` (ticket 209).
+The app's own sends during a turn are steers, not queued prompts. A queued
+bubble comes from a prompt another client queued (read from
+`GET .../prompts` when the chat opens) or from a send the server queued
+(ACK `status:"queued"`: the agent turned busy first, or a compaction was
+running).
 
 ## Description
 
-- Add a cancel affordance to a queued prompt bubble (a small "cancel" action,
-  consistent with the existing long-press/row actions).
-- Call `ChatApi.abortQueuedPrompt(settings, sessionId, promptId)` →
-  `POST .../prompts/{prompt_id}:abort` with `{}`.
-- On `code:0`, remove the bubble locally: a queued withdrawal produces no
-  frame.
-- On `40402`, close the bubble as ended without an error snackbar (the prompt
-  started or was withdrawn elsewhere).
-- Keep the existing session-level cancel for the running turn (ticket 209);
-  the bubble action for a running prompt may delegate to it.
-- Do not send `prompts:steer` or any other request as part of the cancel.
+- Add "Cancel" to the long-press menu of a queued bubble.
+- `ChatApi.abortQueuedPrompt(settings, sessionId, promptId)` posts `{}` to
+  `.../prompts/{prompt_id}:abort`.
+- On success, remove the bubble locally (no frame will do it) and renumber
+  the remaining queued bubbles.
+- On `40402`, remove the bubble without an error: the prompt started or was
+  withdrawn elsewhere.
+- A running prompt's bubble gets no Cancel: the Stop button is the way to
+  stop the turn (ticket 209).
 
 ## Acceptance criteria
 
-- [ ] A queued bubble shows a cancel action; tapping it sends exactly one
-      `POST .../prompts/{prompt_id}:abort` and removes the bubble.
-- [ ] A `40402` response closes the bubble as ended with no error snackbar.
-- [ ] The running bubble still uses the existing session `:cancel` path
-      (ticket 209).
-- [ ] A MockWebServer test covers both the success and `40402` branches.
-- [ ] Live against 2.6.3: queue a prompt behind a slow turn, cancel it, and
-      `GET .../prompts` no longer lists it while the running turn continues.
+- [ ] New `ChatTest` scenario: behind a held turn, another client queues a
+      prompt; the opened chat shows it as "Queued #1"; Cancel from its menu
+      removes the bubble; when the held turn ends, the model never receives
+      the cancelled prompt (`Bench.requests` for its marker is empty).
+- [ ] New `ChatTest` scenario: with two queued prompts, cancelling the first
+      leaves the second as "Queued #1".
+- [ ] An ordinary user bubble has no "Cancel" in its menu.
 
 ## Out of scope
 
 - Reordering the queue.
-- Cancelling several prompts in one action.
-- Any change to how queued prompts are seeded into the timeline.
+- Steering a queued prompt from its bubble (`prompts/{id}:steer`).
 
 ## Notes
 
-- `docs/server-api.md` → Prompts → Send (per-prompt actions), and the
-  Queue snapshot route.
+- `docs/server-api.md` → Prompts → Send (per-prompt actions) and Queue
+  snapshot.

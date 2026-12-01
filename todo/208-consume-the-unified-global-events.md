@@ -1,4 +1,4 @@
-# Consume the unified 2.7 global events on both sockets
+# Consume the unified global events on the session-list socket
 
 - **ID:** 208
 - **Created:** 2026-11-19
@@ -6,91 +6,85 @@
 
 ## Context
 
-Server 2.7.0 (nightly drift run, 2026-11-19; commit `2f33641b`) replaced every
-global push with a flat, unified frame (verified live):
+The session list keeps its rows live through its own socket
+(`OkHttpSessionListSocket`), which is cut off on 2.8.1 in two ways.
+
+**Heartbeat (2.6.0).** The server sends a bare `{"type":"ping"}` every 10 s
+and closes a connection silent for 20 s. The socket answers only a ping with
+a `nonce`, so it is dropped every 20 s and reconnects. `server_hello` is gone
+too. (This is the list-socket half of the former ticket 196; ticket 198 has
+the chat socket's.)
+
+**Global events (2.7.0, commit `2f33641b`).** Every global push is now a flat
+frame with `event_created_at`; the `{session_id:"__global__", timestamp,
+payload}` envelope is gone:
 
 - `event.session.created|archived|restored|deleted` →
-  `{"type":"session","change":"created"|"updated"|"archived"|"restored"|"deleted","session":<session object>,"event_created_at"}`
-- `session.meta.updated` and `event.session.work_changed` → the same
-  `session`/`updated` frame, carrying the full session object (`activity`,
+  `{"type":"session","change":"created"|"updated"|"archived"|"restored"|"deleted","session":<session object>}`;
+- `session.meta.updated` and `event.session.work_changed` → the same frame
+  with `change:"updated"`, carrying the full session object (`activity`,
   `pending_interaction`, `last_turn_outcome`, `last_prompt`, `title`);
-- `event.config.changed`/`event.config.warning` → `{"type":"config",config,warnings?}`;
-- `event.model_catalog.changed` and `event.plugin.changed` →
-  `{"type":"invalidated","kind":"models"|"plugins"}`.
+- `event.config.changed` / `event.config.warning` →
+  `{"type":"config","config":…,"warnings"?}`;
+- `event.model_catalog.changed` → `{"type":"invalidated","kind":"models"}`.
 
-The envelope (`session_id:"__global__"`, `timestamp`, `payload`) is gone, so
-the app's `SessionListWsFrame.payload` decoding and its
-`event.session.*`/`session.meta.updated` branches never match. Consequences
-on 2.7.0: the list stops live-updating rows (running spinner, pending badge,
-title, interrupted badge, unread dot), never removes archived/deleted rows,
-never inserts sessions created elsewhere (forks included), and never
-invalidates the config/models caches. The chat socket's busy edge
-(`event.session.work_changed`, ticket 181) is dead too, so a dropped
-compaction never settles.
+The app's branches for the old types never match. The list no longer updates
+a row's spinner, pending badge, title, interrupted badge or unread dot, never
+removes archived or deleted rows, never inserts sessions created elsewhere
+(forks included), and never invalidates the config and models caches.
 
-This ticket supersedes ticket 204 (2.6.3-scoped, never implemented): the
-separate `event.session.restored` it planned no longer exists, and the
-unified `session`/`restored` frame carries the full session object, so no
-follow-up REST fetch is needed.
+Restores pushed nothing before 2.6.0, so the app has no live path for them.
+The `session`/`restored` frame now carries the session (this replaces the
+former ticket 204).
 
 ## Description
 
-Both sockets already multiplex on `frame.type`; add the `session` branch and
-delete the dead ones.
+In `OkHttpSessionListSocket` and `data/sessions/SessionDtos.kt`:
 
-- `data/sessions/SessionDtos.kt` / `OkHttpSessionListSocket`:
-  - Parse the flat frame (fields beside `type`, no `payload`).
-  - `session` + `created`: insert the decoded session (same sorted insert as
-    today's `event.session.created`).
-  - `session` + `updated`: if the id is in the loaded set, upsert the full
-    row (title, `updated_at`, activity→running, `pending_interaction`,
-    `last_turn_outcome`→interrupted, `last_prompt` if the row uses it);
-    ignore updates for sessions the list never loaded.
-  - `session` + `archived`: remove the row; `restored`: insert it from the
-    frame without a REST fetch (the frame carries it); `deleted`: remove.
-  - `config`: emit the existing `ConfigChanged`; `invalidated` kind
-    `models`: `ModelCatalogChanged`.
-  - Keep the `observed` foreign-session filter for `updated` only — created,
-    archived, restored, deleted, config and invalidated are app-level pushes.
-  - Drop `SessionMetaUpdatedPayload`, `WorkChangedPayload`,
-    `SessionArchivedPayload`, `SessionDeletedPayload`,
-    `SessionCreatedPayload` and the branches that used them.
-- `data/chat/SessionSocket`:
-  - Replace the `event.session.work_changed` branch with `session` +
-    `updated` for the open session: emit `SessionWorkChanged(busy =
-    activity != "idle")` and use `last_turn_outcome` for the idle edge.
-  - Keep the existing compaction settle logic keyed on the idle edge.
+- Answer every `{"type":"ping"}` with `{"type":"pong"}`. Delete the nonce
+  parsing, `pongFrame(nonce)`, the `server_hello` case and
+  `ServerHelloPayload`. Once neither socket calls it, delete
+  `SocketStallWatchdog.onServerHello`; the watchdog keeps its 10 s default.
+- Parse the flat frames (fields beside `type`, no `payload`) and decode
+  `session` with ticket 206's `SessionDto`.
+- `created`: insert the session at its sorted place. `updated`: for a loaded
+  id, replace the row from the frame (title, `updated_at`, running, pending
+  badge, interrupted badge, unread dot rules as today); ignore ids the list
+  never loaded. `archived` and `deleted`: remove the row. `restored`: insert
+  it from the frame, without a REST fetch.
+- `config` emits the existing `ConfigChanged`; `invalidated` with
+  `kind:"models"` emits `ModelCatalogChanged`.
+- Delete `SessionMetaUpdatedPayload`, `WorkChangedPayload`,
+  `SessionArchivedPayload`, `SessionDeletedPayload`, `SessionCreatedPayload`,
+  the envelope fields of `SessionListWsFrame` and their branches.
+- Bench: a way to change the server's default model as another client would.
 
 ## Acceptance criteria
 
-- [ ] A fake `{"type":"session","change":"created","session":{…}}` for a new
-      id inserts one row; an `updated` for a loaded id patches its title,
-      running state, pending badge and interrupted badge; an `updated` for an
-      unloaded id changes nothing.
-- [ ] A fake `archived` removes exactly that row; `deleted` removes it;
-      `restored` inserts it with no HTTP request (MockWebServer assertion).
-- [ ] `config` invalidates the cached config, `invalidated`/`models`
-      invalidates the model catalog.
-- [ ] The chat socket maps `session`/`updated` `activity:"turn"` to busy and
-      `activity:"idle"` + `last_turn_outcome:"completed"` to the idle edge
-      once.
-- [ ] No source reference to `event.session.created|archived|restored|
-      deleted`, `event.session.work_changed` or `session.meta.updated`
-      remains outside comments/history.
-- [ ] `:app:testDebugUnitTest` passes.
+- [ ] `SessionListTest#sessionsCreatedArchivedOrDeletedElsewhereUpdateTheList`
+      passes against the pinned server.
+- [ ] `SessionListTest#aTurnRunningElsewhereShowsASpinnerThenAnUnreadDot`
+      passes.
+- [ ] `SessionListTest#aSessionWaitingForAnApprovalNeedsAttention` passes
+      (with ticket 222's command).
+- [ ] New scenario: a session restored through the bench reappears in the
+      list without a pull to refresh.
+- [ ] New scenario: after the default model is changed through the bench, a
+      session created in the app starts on that model.
+- [ ] No source references `event.session.`, `session.meta.updated`,
+      `event.config.`, `event.model_catalog.`, `server_hello` or a ping
+      `nonce`.
 
 ## Out of scope
 
-- The bare ping and the removed `server_hello` (ticket 196).
-- `subscribe`/`response` (ticket 197) and the conversation frames (198).
-- `event.host.changed` and the workspaces plane.
-- Closing the chat screen on a remote `session`/`deleted` of the open
-  session (no such behavior today).
+- The chat socket (tickets 198 and 201).
+- `workspace` and `event.host.changed` frames.
+- Closing the chat when its session is deleted elsewhere.
 
 ## Notes
 
-- `docs/server-api.md` → WebSocket → Global events (verbatim captures) and
-  Sessions → Archive / Restore.
-- The full session object in `updated` is an improvement: the row can be
-  replaced wholesale instead of re-derived from `busy`/`last_turn_reason`.
-- Ticket 206's `SessionDto` changes are the decode target here.
+- `docs/server-api.md` → WebSocket → Heartbeat and Global events.
+- Global events are never replayed: after a reconnect the list refreshes over
+  REST, as today.
+- The OkHttp protocol ping (`pingInterval`) is a transport keepalive and can
+  stay.

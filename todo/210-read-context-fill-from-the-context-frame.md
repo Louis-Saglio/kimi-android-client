@@ -2,47 +2,42 @@
 
 - **ID:** 210
 - **Created:** 2026-11-19
-- **Depends on:** none
+- **Depends on:** 198
 
 ## Context
 
-Server 2.7.0 (nightly drift run, 2026-11-19; commit `2f33641b`) renamed the
-per-agent context frame from `usage` to `context` (verified live). The payload
-is unchanged: `{type:"context", session_id, agent_id, event_created_at,
-context_tokens, max_context_tokens?}`. The frame is sent on subscribe and
-coalesced while it changes.
+Server 2.7.0 (commit `2f33641b`) renamed the per-agent context frame from
+`usage` to `context`. The payload is unchanged: `{type:"context", session_id,
+agent_id, event_created_at, context_tokens, max_context_tokens?}`. It is sent
+after a subscribe and, coalesced over 250 ms, whenever the fill changes.
 
-`SessionSocket.handleFrame` matches `"usage"` and decodes `UsageFrame`, so on
-2.7.0 the chat's context ring never receives a value: it stays at its initial
-state for the whole session.
+`SessionSocket` matches `"usage"` and decodes `UsageFrame`, so on 2.8.1 the
+chat's context ring never receives a value.
 
 ## Description
 
-- Match `"context"` instead of `"usage"` in `SessionSocket`.
-- Rename the DTO `UsageFrame` → `ContextFrame` (same fields) and the
-  `ChatEvent`/ViewModel path that consumes it if it is named after `usage`;
-  keep the UI model (`contextTokens`/`maxContextTokens`) unchanged.
-- Ignore a stray `usage` frame (it no longer exists) without logging it as an
-  error.
-- Update the socket unit tests to feed a `context` frame.
+- Match `"context"` in `SessionSocket` and rename `UsageFrame` to
+  `ContextFrame` (same fields). The `usage` branch goes: the frame no longer
+  exists.
+- The UI model (`contextTokens` / `maxContextTokens`) is unchanged.
 
 ## Acceptance criteria
 
-- [ ] A fake `{"type":"context",…,"context_tokens":12345,
-      "max_context_tokens":1000000}` updates the chat's context ring to
-      12345/1000000.
-- [ ] A `context` frame without `max_context_tokens` (or with `0`) leaves the
-      ring's "unknown limit" state, as today.
-- [ ] A `usage` frame changes nothing and does not crash.
-- [ ] `:app:testDebugUnitTest` passes.
+- [ ] `ModelTest#theContextRingShowsTheTurnsUsage` passes against the pinned
+      server.
+- [ ] New scenario: a session that already holds a turn shows its fill in the
+      ring when opened, before any new prompt (the frame that follows the
+      subscribe).
+- [ ] No source references `UsageFrame` or a `"usage"` session frame.
 
 ## Out of scope
 
-- The `agent` frame's new `status:"ended"` value (the app treats any
-  non-`running` status as not busy; no change needed).
-- The `context` frame on the session-list socket (it is not subscribed).
+- The context breakdown (ticket 216).
+- The `agent` frame's `status:"ended"` value (any status other than `running`
+  already reads as not busy).
 
 ## Notes
 
 - `docs/server-api.md` → WebSocket → Session frames (`context`).
-- Ticket 177 introduced the `usage` decoder; this is its 2.7.0 rename.
+- A frame without `max_context_tokens` leaves the ring in its "unknown limit"
+  state, as today.

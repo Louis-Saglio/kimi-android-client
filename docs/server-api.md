@@ -769,7 +769,7 @@ Live verification used server `2.5.3`, started `2026-11-10T19:23:55.224Z`.
   two-request steer (`POST /prompts` then `prompts:steer`) still works, but
   it can lose the steer to a race (the prompt stays queued and runs as a
   later turn while the UI reports failure) and needs the extra round trip;
-  ticket 185 moves it onto the direct route. The `reset` op is dropped by
+  ticket 223 (filed as 185) moves it onto the direct route. The `reset` op is dropped by
   `TranscriptFold` (unknown op) — harmless because a turn's ops are pruned
   on `turn.upsert` completion and the chat refetches history on turn end;
   `endReason:"steered"` is not read by the app (it only maps the
@@ -3720,8 +3720,8 @@ Session object, verified live on 2.8.1 (create/list/get share it):
 - Sessions of deleted workspaces stay hidden from every view (2.5.1 rule).
   `last_prompt` still redacts session-dir attachment paths.
 - The app's grouped screen moves from `/api/v2/sessions` to this route
-  (ticket 207); the row DTO moves to `activity`/`last_turn_outcome`/`cwd`
-  (ticket 206).
+  (ticket 207); the row DTO moves to `activity`/`last_turn_outcome`/
+  `workspace_root` (ticket 206).
 
 
 ### Create — `POST /api/v1/sessions`
@@ -4278,7 +4278,7 @@ This replaced the transcript protocol in 2.6.0. There is no op stream, no
 | `outcome` | Ended turns only: `completed` / `interrupted` / `failed` |
 | `end_reason` | For `interrupted`: `user_cancelled` / `aborted`. For `failed`: `error` / `max_steps` / `filtered` / `blocked` |
 | `error` | Failed turns only: `{code, message, name?, status_code?, request_id?, retryable?}` |
-| `retry` | Schema-derived (not observed live). Running turns only, while a failed model request waits to retry: `{attempt, next_attempt, max_attempts, delay_ms, error:{name,message,status_code?}}`. Cleared when the next step starts, a step ends, or the turn ends |
+| `retry` | Verified live on 2.8.1 through the e2e bench (2026-12-01, see the verification log). Running turns only, while a failed model request waits to retry: `{attempt, next_attempt, max_attempts, delay_ms, error:{name,message,status_code?}}`. Cleared when the next step starts, a step ends, or the turn ends |
 | `continuation` | 2.8.0: `turn` (the loop opens another turn immediately, e.g. a steered prompt), `background` (a detached task/sub-agent still runs after this turn), `none` (the session goes idle). Optional on `turn.started`; set by `turn.ended` and stored on the ended turn. See the 2.8.0 drift block |
 | `turn_number` | The engine's turn number; the file-history routes key on it. The first turn is `0` (verified live: 0, 1, 2…). Absent on `system` turns since 2.7.2 (it was `null` on 2.6.3) |
 | `started_at`, `ended_at?`, `duration_ms?` | Timing |
@@ -4350,7 +4350,9 @@ text. Only the last block of a step is still streaming; earlier items do not
 end early. Non-streamed items (`user_message`) only get `item.ended`. When a
 steer or abort interrupts a stream, the partial item is withdrawn with
 `item.removed` before the step's `turn.updated` (verified live on 2.6.3), so a
-client that applied the deltas must drop that row.
+client that applied the deltas must drop that row. On the 2.8.1 bench
+(2026-12-01) a steer instead ended the partial reply with `item.ended`
+(`outcome:"completed"`, the text so far): handle both.
 
 ### Read turns — `GET /api/v1/sessions/{id}/agents/{agent_id}/turns`
 
@@ -5123,7 +5125,9 @@ Returns the still-pending interactions of every agent of the session:
 Each item is the `pending` interaction's request plus ids — no `status`,
 `outcome` or `response`. Ended interactions are not listed. The list is a
 snapshot; the frames remain the live truth. This is the natural cold seed for
-a client's approval/question queues (ticket 200).
+a client's approval/question queues, but the server's web client (2.8.1) does
+not call it: it seeds from the frames that follow the subscribe `response`,
+and so does the app (ticket 200).
 
 ### The `interaction` frame
 
@@ -5717,7 +5721,10 @@ foreground and one `run_in_background:true` spawn), same task-frame shapes as
   `kind:"subagent"`, `child_agent_id`, `parent_tool_call_id` naming the
   `AgentSwarm` call, `swarm_index:1|2` and `phase:"working"`. The
   `AgentSwarm` item's `agent_refs` carry `role:"member"` and the same
-  `swarm_index`.
+  `swarm_index`. **Stopping one member (2.8.1 bench, 2026-12-01):**
+  `task.stop` on a member's task answers `code:0` but the member keeps
+  running; `POST …:cancel {"agent_id":"<member agent id>"}` ends its task
+  `killed` and the swarm carries on with the others (ticket 218).
 - **Two id namespaces** — `task_id` is `agent-…`; `child_agent_id` is the
   child's agent id (`agent-0`, …). The child's own frames are stamped
   `agent_id:"agent-0"`, not `"main"`.
@@ -5841,7 +5848,7 @@ separate queue and never wait for a subscription.
 | `unsubscribe` | `request_id`, `session_id`, `agent_ids?` | Stop receiving the listed agents; omitting `agent_ids`, or removing the last agent, drops the whole session |
 | `task.watch` | `request_id`, `session_id`, `agent_id`, `task_id`, `since_offset?`, `tail_bytes?` | Stream one task's output; no session subscription needed |
 | `task.unwatch` | `request_id`, `session_id`, `agent_id`, `task_id` | Stop the output stream |
-| `task.stop` | `request_id`, `session_id`, `agent_id`, `task_id` | Stop the task; an already-ended task just replies with its state |
+| `task.stop` | `request_id`, `session_id`, `agent_id`, `task_id` | Stop the task; an already-ended task just replies with its state. A swarm member's task replies `code:0` and keeps running (2.8.1): stop a member with `:cancel` and its `agent_id` |
 | `task.background` | `request_id`, `session_id`, `agent_id`, `task_id` | Detach the waiting tool call; a task its caller cannot detach answers `40933` (a pending question's task did detach on 2.6.3) |
 
 ### Subscribing to a session
@@ -6222,6 +6229,52 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-01 probes on `2.8.1` through the end-to-end bench (`e2e/bench.mts`:
+  the real server with the scripted fake model; frames captured on a
+  subscribed socket). No drift; six facts this document lacked or had only
+  from the source:
+  - **`turn.updated` `retry`, live.** A model request failing with HTTP 503
+    produced `turn.updated` with `step:{index:1, outcome:"failed",
+    finish_reason:"error"}`, then `turn.updated` with
+    `retry:{attempt:1, next_attempt:2, max_attempts:10, delay_ms:535,
+    error:{name:"status", message:"…", status_code:503}}`, then a
+    `turn.updated` with neither `step` nor `retry` (the retry is cleared),
+    and the retried step's items.
+  - **A steer can keep the partial reply.** A direct steer during a streaming
+    reply ended the partial `assistant_message` with `item.ended`
+    (`outcome:"completed"`, the text so far) instead of `item.removed`; the
+    step ended `interrupted`, the turn `completed` with
+    `continuation:"turn"`, and the steer opened the next turn
+    (`placement:"opener"`). Clients handle both `item.removed` and a kept
+    partial item.
+  - **Parallel tool calls wait for approval together.** Two Bash calls in one
+    model reply left two pending interactions at once; approving the first
+    left the second pending.
+  - **Read-only Bash, more cases.** In `manual` mode `echo plain`, `ls` and
+    `cat <file>` ran without an interaction; `echo ran-$((40 + 2))`, `touch`,
+    `mkdir` and `echo x > f` raised one.
+  - **Stopping a swarm member.** `task.stop` on a member's task (the `task`
+    frame the main feed carries: `agent_id:"main"`, here `task_id` equal to
+    `child_agent_id`) answered `response` `code:0` with the task still
+    `running` and stopped nothing: the member's model request was still open
+    8 s later and completed normally. `POST …:cancel {"agent_id":"<member
+    agent id>"}` answered `{"cancelled":true}`, the member's task ended
+    `killed`, its model request was aborted and the swarm finished with the
+    other member. `task.stop` on a single sub-agent's task, foreground or
+    background, does kill it (`task` ended `killed`, the `response` carries
+    the ended state).
+  - **Client configs upstream.** For `GET /api/v1/client-configs/{name}` the
+    server asks the managed service with `POST <KIMI_CODE_BASE_URL>/
+    client_configs`, body `{"name": <name>}`, without credentials, and passes
+    on the `config` of an answer shaped `{"name": <name>, "config": {…}}`; any
+    other answer reads as `config:null` (or an empty disabled config).
+  Also read in the 2.8.1 web bundle (`dist-web`): the web client takes the
+  latest page of a conversation from the `turns` frame only and calls
+  `GET .../agents/{agent_id}/turns` just for older pages (`before_ordinal`);
+  it does not call `GET .../interactions`; it creates sessions with
+  `metadata.cwd` and reads the session's `cwd`; it sends a `prompt_id` with
+  every prompt; its Stop is `:cancel` without `include_background`.
 
 - 2026-11-26 re-verification on `2.8.1` (server 2.8.0 → 2.8.1; the nightly
   job's `pending-changelog.md` covered the 4 commits, reviewed via the GitHub
