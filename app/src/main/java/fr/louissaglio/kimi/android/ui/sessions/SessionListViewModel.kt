@@ -281,10 +281,7 @@ class SessionListViewModel @Inject constructor(
                     unreadStore.mark(settingsRepository.current().serverUrl, event.sessionId)
                 }
             }
-            is SessionListEvent.MetaUpdated -> patchRow(event.sessionId) {
-                // Same blank-title rule as the REST mapping: fall back to the cwd.
-                it.copy(title = event.title?.takeIf(String::isNotBlank))
-            }
+            is SessionListEvent.MetaUpdated -> patchRow(event.sessionId) { it.copy(title = event.title) }
             // Archived or deleted from any client (0.38.0 / 0.42.0 — tickets 105/126):
             // the row leaves the list — the same dual-mode removal as the app's own
             // archive (ticket 131), whose undo bookkeeping this path ignores. An

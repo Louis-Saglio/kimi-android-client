@@ -174,10 +174,21 @@ data class WorkChangedPayload(
     @SerialName("last_turn_reason") val lastTurnReason: String? = null,
 )
 
-/** `session.meta.updated`: the title rides at the payload top level (the `patch`
- * object repeats it alongside `isCustomTitle`/`lastPrompt`, which the row ignores). */
+/** `session.meta.updated`: a partial patch. Since 2.5 the changed fields ride in
+ * `patch` only (`{"patch":{"lastPrompt":"…"}}` on every prompt, verified live on
+ * 2.5.3); older servers also put the title at the top level. A frame without a
+ * title leaves the row's title alone — the web client's rule. */
 @Serializable
 data class SessionMetaUpdatedPayload(
+    val title: String? = null,
+    val patch: SessionMetaPatch? = null,
+) {
+    /** The new title, or null when this frame does not change it. */
+    val newTitle: String? get() = (patch?.title ?: title)?.takeIf(String::isNotBlank)
+}
+
+@Serializable
+data class SessionMetaPatch(
     val title: String? = null,
 )
 

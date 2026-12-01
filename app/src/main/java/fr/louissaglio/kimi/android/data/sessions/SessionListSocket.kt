@@ -59,8 +59,9 @@ sealed interface SessionListEvent {
         val lastTurnReason: String? = null,
     ) : SessionListEvent
 
-    /** `session.meta.updated` (docs/server-api.md): [title] is the patched title. */
-    data class MetaUpdated(val sessionId: String, val title: String?) : SessionListEvent
+    /** `session.meta.updated` (docs/server-api.md) that renames the session: [title]
+     * is the new title. Frames that patch other fields emit nothing. */
+    data class MetaUpdated(val sessionId: String, val title: String) : SessionListEvent
 
     /**
      * `event.session.archived` (0.38.0, docs/server-api.md): the session was archived
