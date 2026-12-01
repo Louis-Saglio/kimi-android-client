@@ -390,7 +390,7 @@
   (`@MainImmediateDispatcher`, `@DefaultDispatcher`) where a class picks one itself;
   `ApiClient`'s `Dispatchers.IO` and the sub-agent store's scope predate them.
 - `ui/<screen>/` — screen composable + ViewModel. Chat building blocks live in
-  `ui/chat/components/` (same package, `internal` — androidTests import them; the
+  `ui/chat/components/` (same package, `internal`; the
   `ModelPickerSheet` doubles as the Settings screen's server-default model/effort
   editor, ticket 109, and the `PermissionPickerSheet` as its server-default
   permission-mode editor, ticket 142).
@@ -473,8 +473,7 @@
   calls (one-line delegates keep the screen-facing API) and updates report back
   through constructor callbacks (a state-transform sink, an effect sink, a
   scope provider). New chat features grow a collaborator from day one instead
-  of landing in `ChatViewModel`. Feature tests sit next to the collaborator on
-  the shared `ChatViewModelTestBase` harness. `JobsStore` (ticket 092, on task
+  of landing in `ChatViewModel`. `JobsStore` (ticket 092, on task
   frames since 179) backs the composer jobs pill/sheet (`UiState.jobs`,
   event-driven, no polling, no REST): the main agent's `task.list` merges
   (`onListed` — authoritative for running tasks only: listed jobs upsert, a
@@ -771,32 +770,34 @@
   snapshot costs a tail-only re-parse, so the 100 ms window now bounds
   recomposition/layout churn rather than parse cost — the value stays
   (no regression measured; phone-frame eyeball is Louis's). The
-  window is injectable (`streamCoalesceWindowMillis`; 0 in unit tests).
-- Tests (ticket 185 tightened these): the real-I/O unit harness (a real socket and
-  `MockWebServer`, `runBlocking`, real-clock `awaitCondition`/`awaitState` from
-  `testutil/Await.kt`) is a deliberate choice over `runTest` — the socket does real
-  I/O. Its rules:
-  - `Dispatchers.Main` is an `UnconfinedTestDispatcher` kept in a field, so every
-    `viewModelScope` timer runs on ITS virtual clock: nothing advances it under
-    `runBlocking`, so a real-time `delay` never fires one. A test about a timer (a
-    poll that must not exist, a control's timeout) drives it with
-    `main.scheduler.advanceTimeBy(…)` + `runCurrent()` (`JobDetailViewModelTest`).
-  - A negative assertion ("nothing else happened") ends on a trailing sentinel on
-    the same ordered channel and awaits it — a later task frame
-    (`bash-sentinel`), a later main todo frame, a refetched page carrying a new
-    item, an unwatch sent after the timer window — never on a `delay`/`Thread.sleep`
-    margin. Where the call under test launches on the Unconfined Main, a state flag
-    it flips at launch (`isLoading`) is checked synchronously instead.
-  - A collector of a replay-less `SharedFlow` is launched with
-    `CoroutineStart.UNDISPATCHED`, so it is subscribed before `launch` returns.
-  - `tearDown` cancels AND joins every ViewModel scope and socket collection the
-    test started, while Main is still set and the server still up, before
-    `resetMain` (the ticket-049 crash): `ChatViewModelTestBase.startedViewModels`,
-    `JobDetailViewModelTest.viewModels`/`socketJobs`, `SubagentViewModelTest.socketJobs`.
-  - Compose tests select by semantics first (text, content description,
-    `assertIsOn/Off`); a test tag only where no user-visible semantics identifies the
-    node, as an `internal const` shared with production (`SWARM_MODE_CHIP_TAG`,
-    `APPROVAL_PLAN_TAG`, `TOOL_MEDIA_IMAGE_TAG`) — never a duplicated literal, which
-    lets an absence check pass after a rename. A Compose test asserts what the
-    composable owns (render state, emit callbacks); a behaviour behind a callback
-    (e.g. the swarm flag on a send) is the state holder's JVM test.
+  window is injectable (`streamCoalesceWindowMillis`).
+- Tests: there are no unit tests and no simulated server. The only suite is
+  `app/src/androidTest/.../e2e`: end-to-end scenarios that drive the real app on
+  an emulator against a real Kimi Code server (the bench, `e2e/`), whose model is
+  Moonshot's scripted fake model. See AGENTS.md for how to run it. Its rules:
+  - A scenario is a user story: the steps it is about go through the UI only
+    (taps, typing), and it asserts on what the screen shows or on what the model
+    received (`Bench.requestStates`). It never reaches into ViewModels or
+    repositories.
+  - Its starting point is set up the short way: server state (sessions, their
+    history, other clients' prompts, workspaces) through the bench
+    (`Bench.createSession`, `Bench.sendPrompt`, `Bench.createDirectory`), and the
+    screen through the app's own links (`App.openSession`, `kimi-code://…`). Only
+    the scenario about a flow (creating a session from the list…) taps through it.
+  - The app behaves as for a user: what another client changed shows only where
+    the app would notice it (socket events, pull to refresh), so a scenario
+    refreshes like a user would rather than expecting a magic update.
+  - Each scenario scripts the model for its own prompt, keyed by the test's
+    unique `marker` in the prompt text (the bench routes a model request by the
+    latest prompt of its conversation), and uses its own session. Scenarios
+    never depend on one another's order or leftovers.
+  - A failed scenario dumps the screen's semantics tree to logcat (tag `E2E`,
+    in the run report's `logcat.txt`): read it before guessing.
+  - Wait on what the screen shows (`waitForText`, `waitForDescription`) or on
+    the bench (`Bench.awaitHold`), never on a fixed sleep. Stopping points in a
+    reply are bench holds (`Model.hold`), not timing.
+  - Select by semantics first (text, content description); a test tag only
+    where no user-visible semantics identifies the node, as an `internal const`
+    shared with production — never a duplicated literal.
+  - A ticket's acceptance criteria are scenarios: a feature is done when its
+    scenarios pass against the server version in `e2e/versions.env`.

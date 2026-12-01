@@ -1,0 +1,136 @@
+# End-to-end coverage
+
+What the end-to-end suite (`app/src/androidTest/.../e2e`, see
+[conventions](conventions.md#tests)) proves the app does against a real Kimi Code
+server, feature by feature. A feature is covered when its scenarios pass against
+the server version pinned in `e2e/versions.env`. Ticket numbers point to `done/`.
+
+Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · ⏸ deferred (reason given).
+
+## Connection and settings
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The server token connects | 003, 018 | ✅ `ConnectionTest` |
+| A wrong token is reported as such | 003, 018 | ✅ `ConnectionTest` |
+| An unreachable server is reported as such | 003 | ✅ `SettingsTest` |
+| The server's default model applies to new sessions | 109 | ✅ `SettingsTest` |
+| The server's default permission mode applies to new sessions | 142 | ✅ `SettingsTest` |
+
+## Session list
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| A session created from the list opens its chat | 008, 028 | ✅ `SessionsTest` |
+| An existing session opens with its history | 004, 005 | ✅ `SessionsTest` |
+| Rows show title, workspace and relative date | 004, 113, 114 | ✅ `SessionListTest` |
+| Long-pressing a row reveals its full name | 117 | ✅ `SessionListTest` |
+| The list pages in older sessions | 010 | ✅ `SessionListTest` |
+| Grouped by workspace, with per-group "show more" | 115, 116 | ✅ `SessionListTest` |
+| A turn running in another client shows a spinner, then an unread dot | 087, 145 | ✅ `SessionListTest` |
+| A session waiting for an approval shows the badge | 016 | ✅ `SessionListTest` |
+| A stopped last turn shows the interrupted badge | 159 | ✅ `SessionListTest` |
+| A session created, archived or deleted elsewhere updates the list | 105, 126, 129 | ✅ `SessionListTest` |
+| Archive a session, find it in Archived, restore it | 131, 132 | ✅ `SessionListTest` |
+| Delete a session | 151 | ✅ `SessionListTest` |
+| Fork a session from the list | 128 | ✅ `SessionListTest` |
+| Search messages across sessions | 146 | ✅ `SearchTest` |
+
+## Chat
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The reply streams into the chat | 005, 006 | ✅ `TurnTest` |
+| Stop ends the running turn | 009 | ✅ `TurnTest` |
+| The session title shows in the top bar | 026 | ✅ `ChatTest` |
+| Markdown renders without its syntax | 020, 021 | ✅ `ChatTest` |
+| Thinking shows apart from the answer | 005 | ✅ `ChatTest` |
+| Older history pages in when scrolling up | 043 | ✅ `ChatTest` |
+| Copy an answer and a prompt | 024, 039 | ✅ `ChatTest` |
+| A prompt sent during a turn steers it | 014, 154 | ✅ `ChatTest` |
+| A stopped turn shows its interrupt reason | 155 | ✅ `TurnTest` |
+| A retried model call surfaces, then the turn completes | 058 | ✅ `ChatTest` |
+| The activity line follows the turn | 148 | ✅ `ChatTest` |
+| Search inside the session | 147 | ✅ `SearchTest` |
+| Fork the session from the chat | 127, 133 | ✅ `ChatTest` |
+| A turn from another client streams in live | 005, 060 | ✅ `ChatTest` |
+
+## Approvals and permission modes
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| A tool call runs once allowed | 007, 069, 171 | ✅ `TurnTest` |
+| A denied command does not run, and the model is told | 007 | ✅ `ApprovalTest` |
+| Parallel tool calls ask one after the other | 007, 171 | ✅ `ApprovalTest` |
+| "Never Ask" runs commands without asking | 141 | ✅ `ApprovalTest` |
+| The permission mode stays with the session | 141, 165 | ✅ `ApprovalTest` |
+| A plan review card shows the plan; approving it ends planning | 173 | ✅ `ApprovalTest` |
+| A sub-agent's approval carries its badge | 139, 156 | ✅ `AgentWorkTest` |
+
+## Questions
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The chosen option reaches the model | 015, 035, 172 | ✅ `QuestionTest` |
+| Several options can be chosen in a multi-select question | 090 | ✅ `QuestionTest` |
+| A free-text answer reaches the model | 015 | ✅ `QuestionTest` |
+| A dismissed question tells the model | 015 | ✅ `QuestionTest` |
+| The question card minimizes and comes back from its row | 088 | ✅ `QuestionTest` |
+| An answered question reads back as answered | 089 | ✅ `QuestionTest` |
+
+## Tool calls
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| A Bash row shows its description, then its output | 022, 023, 095, 121, 153 | ✅ `ToolTest` |
+| Bash output streams live | 025, 205 | ⏸ server 2.5.3 sends a tool's output only when it ends; ticket 205 (2.6+). Scenario: the command prints a line, waits for a directory the bench creates, prints another; the first line must show while the second does not. |
+| Consecutive tool calls group into one card | 037 | ✅ `ToolTest` |
+| An Edit opens its diff | 119 | ✅ `ToolTest` |
+| A Read or Write opens the file content | 120 | ✅ `ToolTest` |
+| Glob and Grep show their results | 122, 123 | ✅ `ToolTest` |
+| Goal tools show lean rows | 124, 125 | ✅ `AgentWorkTest` |
+| A turn's file changes list, with before/after | 149, 150 | ✅ `ToolTest` |
+
+## Model, effort, context
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The chosen model and effort reach the model request | 017, 031, 032, 038, 107, 108 | ✅ `ModelTest` |
+| The context ring shows the turn's usage | 041, 053, 161 | ✅ `ModelTest` |
+| Compact from the menu; the summary opens | 056, 130, 181 | ✅ `ModelTest` |
+
+## Todo list, background jobs, sub-agents
+
+| Scenario | Tickets | Status |
+|---|---|---|
+| The todo widget follows the agent's list | 042, 178 | ✅ `AgentWorkTest` |
+| A background command shows in the jobs pill and sheet | 092, 094, 162, 179 | ✅ `AgentWorkTest` |
+| A job's screen streams its output until it ends; a job stops from the sheet | 096, 097, 180 | ✅ `AgentWorkTest` |
+| A sub-agent spawn row opens its live page | 044, 045, 157, 182 | ✅ `AgentWorkTest` |
+| A finished sub-agent's page offers Continue with its resume call | 158 | ✅ `AgentWorkTest` |
+| A foreground agent can be sent to the background | 138 | ✅ `AgentWorkTest` |
+| Swarm mode on, a swarm shows its members and progress | 134–136, 140, 174 | ✅ `AgentWorkTest` |
+| A swarm member can be stopped | 137 | ❌ `AgentWorkTest` (`@Ignore`): fails on 2.5.3, see gaps |
+
+## Deferred
+
+| Scenario | Tickets | Why |
+|---|---|---|
+| Attach files and see them in history | 033, 034, 059, 063, 160 | Needs the system file picker; to drive with UiAutomator. |
+| Images from `session_media` | 104, 184 | Needs a tool that returns media. |
+| Re-sync after backgrounding, stalled socket, session-lock takeover | 048, 152, 168, 169 | Need the bench to cut or restart the server. |
+| Cloud-gated model guidance | 166, 167, 170 | Needs a Kimi account's model metadata. |
+| "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
+
+## Gaps found while covering
+
+Bugs and missing behaviour the suite surfaced, each with its ticket.
+
+| Gap | Ticket |
+|---|---|
+| Stopping a swarm member shows "Server unreachable" after the 15 s control timeout and the member keeps running | 218 |
+| A session created elsewhere lands above the visible part of the list, even when the list is at its top | 219 |
+| Relative dates read "In 0 minutes" when the device clock lags the server's by a few seconds | 220 |
+| Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
+| Running tool output only shows when the tool ends (server 2.5.3 sends it then) | 205 |
+| Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |

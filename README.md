@@ -44,15 +44,15 @@ in this repository, and trying every build on a real phone.
 - **Agent instructions.** [`AGENTS.md`](AGENTS.md) and
   [`docs/conventions.md`](docs/conventions.md) hold the project rules: latest
   server only, no compatibility shims, where the protocol ground truth lives.
-- **Protocol drift automation.** Every night a timer installs the newest Kimi
-  Code server. If it comes up unhealthy, a headless agent repairs the service;
-  then another agent reads the upstream changelog, re-verifies the wire
-  protocol, rewrites [`docs/server-api.md`](docs/server-api.md), and files
-  tickets for what broke and for new server capabilities the app could use
-  ([`docs/server-drift.md`](docs/server-drift.md)).
-- **Tests.** About 1,000 JVM unit tests (the data layer runs against
-  MockWebServer) and about 230 Compose UI tests, run on a dedicated emulator
-  runner through [`scripts/run-e2e.sh`](scripts/run-e2e.sh).
+- **Protocol tracking.** Each Kimi Code release is checked against the
+  documented protocol: an agent reads the upstream changelog, re-verifies the
+  wire protocol, rewrites [`docs/server-api.md`](docs/server-api.md), and files
+  tickets for what broke and for new server capabilities the app could use.
+- **Tests.** End-to-end only: scenarios drive the app on an emulator against a
+  real Kimi Code server whose model is the scripted fake model from Moonshot's
+  own test kit. One command, [`e2e/run.py`](e2e/run.py), starts that server,
+  builds the app, boots the emulator and runs them. No unit tests, no simulated
+  server.
 - **Crash loop.** The maintainer's builds report to Firebase Crashlytics; a
   crash becomes a ticket, and its Crashlytics issue is closed from the command
   line once the fix has shipped ([`docs/crashlytics.md`](docs/crashlytics.md)).

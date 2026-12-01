@@ -1,0 +1,155 @@
+package fr.louissaglio.kimi.android.e2e
+
+import androidx.test.platform.app.InstrumentationRegistry
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Client of the end-to-end bench (`e2e/bench.mts`), which runs a real Kimi Code
+ * server on the host whose model is a scripted fake. Tests script the model's
+ * replies to their own prompt (matched by a unique marker in its text) before
+ * driving the app, and set up starting state (sessions, history) through it.
+ *
+ * The emulator reaches the host's loopback at 10.0.2.2; the instrumentation
+ * argument `benchUrl` overrides the control address.
+ */
+object Bench {
+    private val controlUrl: String =
+        InstrumentationRegistry.getArguments().getString("benchUrl") ?: "http://10.0.2.2:58741"
+
+    data class Info(val serverUrl: String, val token: String, val workspace: String, val serverVersion: String)
+
+    val info: Info by lazy {
+        val o = JSONObject(call("GET", "/bench"))
+        Info(o.getString("serverUrl"), o.getString("token"), o.getString("workspace"), o.getString("serverVersion"))
+    }
+
+    /** The model answers the prompt containing [match] with [steps], one step per model request. */
+    fun script(match: String, vararg steps: JSONObject) {
+        call("POST", "/script", JSONObject().put("match", match).put("steps", JSONArray(steps.toList())))
+    }
+
+    /**
+     * Creates a session in [cwd] (default: the bench workspace) and runs each of
+     * [prompts] to the end of its turn. Returns the session id.
+     */
+    fun createSession(
+        title: String? = null,
+        cwd: String? = null,
+        prompts: List<String> = emptyList(),
+        /** The session's permission mode on the wire (`manual`, `yolo`, `auto`); the server default otherwise. */
+        permissionMode: String? = null,
+        /** Starts the session in plan mode: the agent plans, then asks to exit with the plan. */
+        planMode: Boolean = false,
+    ): String {
+        val body = JSONObject().put("prompts", JSONArray(prompts))
+        title?.let { body.put("title", it) }
+        cwd?.let { body.put("cwd", it) }
+        permissionMode?.let { body.put("permissionMode", it) }
+        if (planMode) body.put("planMode", true)
+        return JSONObject(call("POST", "/session", body)).getString("id")
+    }
+
+    /** Sends a prompt to [sessionId] as another client would, without waiting for its turn. */
+    fun sendPrompt(sessionId: String, text: String) {
+        call("POST", "/session/$sessionId/prompt", JSONObject().put("text", text))
+    }
+
+    /** Archives, restores, deletes or cancels the turn of [sessionId], as another client would. */
+    fun sessionAction(sessionId: String, action: String) {
+        call("POST", "/session/$sessionId/$action", JSONObject())
+    }
+
+    /** Creates a directory on the server host (a new workspace) and returns its path. */
+    fun createDirectory(name: String): String =
+        JSONObject(call("POST", "/dir", JSONObject().put("name", name))).getString("path")
+
+    /** Blocks until the model has stopped at the hold point [name]. */
+    fun awaitHold(name: String) {
+        call("GET", "/hold/$name/reached")
+    }
+
+    fun releaseHold(name: String) {
+        call("POST", "/hold/$name/release", JSONObject())
+    }
+
+    /** One model request, as the fake model received it. */
+    data class Request(
+        val state: String,
+        val model: String?,
+        /** The last tool result in the conversation (what a tool call returned). */
+        val toolResult: String?,
+        /** User texts since the model's last reply: the prompt, or steers. */
+        val userTexts: List<String>,
+        /** The request body without messages and tools (thinking, effort…). */
+        val options: JSONObject,
+        /** In plan mode, the plan file the server told the model to write. */
+        val planFile: String?,
+    )
+
+    /** The model requests made for the prompt containing [match], oldest first. */
+    fun requests(match: String): List<Request> {
+        val array = JSONArray(call("GET", "/requests?match=" + URLEncoder.encode(match, "UTF-8")))
+        return List(array.length()) { i ->
+            val o = array.getJSONObject(i)
+            val texts = o.getJSONArray("userTexts")
+            Request(
+                state = o.getString("state"),
+                model = o.optString("model").takeIf { !o.isNull("model") },
+                toolResult = o.optString("toolResult").takeIf { !o.isNull("toolResult") },
+                userTexts = List(texts.length()) { texts.getString(it) },
+                options = o.getJSONObject("options"),
+                planFile = o.optString("planFile").takeIf { !o.isNull("planFile") },
+            )
+        }
+    }
+
+    /** The states (`finished`, `aborted`, `held`…) of the model requests made for the prompt containing [match]. */
+    fun requestStates(match: String): List<String> = requests(match).map { it.state }
+
+    private fun call(method: String, path: String, body: JSONObject? = null): String {
+        val connection = URL(controlUrl + path).openConnection() as HttpURLConnection
+        connection.requestMethod = method
+        connection.connectTimeout = 5_000
+        connection.readTimeout = 60_000
+        if (body != null) {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+        }
+        val status = connection.responseCode
+        val text = (if (status < 400) connection.inputStream else connection.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        check(status < 400) { "bench $method $path -> $status: $text" }
+        return text
+    }
+}
+
+/** Model replies for [Bench.script]; each is one answer to one model request. */
+object Model {
+    fun say(vararg chunks: String): JSONObject = JSONObject().put("say", JSONArray(chunks.toList()))
+
+    fun think(thought: String, answer: String): JSONObject = JSONObject().put("think", thought).put("say", answer)
+
+    fun bash(command: String): JSONObject = JSONObject().put("bash", command)
+
+    /** A call of any tool, e.g. `call("Write", "path" to "/x", "content" to "y")`. */
+    fun call(tool: String, vararg args: Pair<String, Any?>): JSONObject =
+        JSONObject().put("call", tool).put("args", JSONObject(args.toMap()))
+
+    /** Several parts (text, tool calls) in one model reply. */
+    fun reply(vararg parts: JSONObject): JSONObject = JSONObject().put("reply", JSONArray(parts.toList()))
+
+    /** [step], stopped after its first [after] units until [Bench.releaseHold] (or a client abort). */
+    fun hold(name: String, after: Int, step: JSONObject): JSONObject =
+        JSONObject().put("hold", name).put("after", after).put("step", step)
+
+    fun httpError(status: Int): JSONObject = JSONObject().put("httpError", status)
+
+    /** [step], reporting [input] prompt tokens and [output] completion tokens. */
+    fun withUsage(input: Int, output: Int, step: JSONObject): JSONObject =
+        JSONObject().put("usage", JSONObject().put("input", input).put("output", output)).put("step", step)
+}

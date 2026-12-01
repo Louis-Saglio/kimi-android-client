@@ -850,9 +850,9 @@ private fun SessionsContentPreview() {
         SessionsContent(
             uiState = SessionListViewModel.UiState(
                 sessions = listOf(
-                    Session("session_1", "Build an Android clone", "/home/ubuntu/kimi-android-client", Instant.now(), isRunning = true, isAwaitingInteraction = true),
+                    Session("session_1", "Build an Android clone", "/home/user/kimi-android-client", Instant.now(), isRunning = true, isAwaitingInteraction = true),
                     Session("session_2", null, "/tmp/spike", Instant.now(), isRunning = false, isAwaitingInteraction = false),
-                    Session("session_3", "Nightly protocol drift check", "/home/ubuntu/kimi-android-client", Instant.now(), isRunning = true, isAwaitingInteraction = false),
+                    Session("session_3", "Protocol drift check", "/home/user/kimi-android-client", Instant.now(), isRunning = true, isAwaitingInteraction = false),
                     Session("session_4", "Aborted migration run", "/tmp/spike", Instant.now(), isRunning = false, isAwaitingInteraction = false, isLastTurnInterrupted = true),
                 ),
                 unreadIds = setOf("session_2"),
@@ -888,7 +888,7 @@ private fun CreateSessionDialogPreview() {
         CreateSessionDialog(
             uiState = SessionListViewModel.UiState(
                 showCreateDialog = true,
-                newSessionCwd = "/home/ubuntu",
+                newSessionCwd = "/home/user",
                 newSessionCwdError = "Path must be absolute",
             ),
             onCwdChange = {},

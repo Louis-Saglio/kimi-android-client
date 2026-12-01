@@ -199,6 +199,7 @@ class OkHttpSessionListSocket @Inject constructor(
             Log.w(TAG, "Dropping malformed frame", e)
             return
         }
+        if (frame.type != "ping") Log.d(TAG, "Frame '${frame.type}' for ${frame.sessionId}")
         // 0.38.0 global event (docs/server-api.md — ticket 105): parsed ahead of the
         // foreign-frame filter below because the envelope session_id is the __global__
         // watermark, never an observed id; the archived id rides in the payload as
@@ -265,7 +266,7 @@ class OkHttpSessionListSocket @Inject constructor(
             }
             "session.meta.updated" -> frame.decodePayload<SessionMetaUpdatedPayload>()?.let { payload ->
                 frame.sessionId?.let { sessionId ->
-                    onEvent(SessionListEvent.MetaUpdated(sessionId, payload.title))
+                    payload.newTitle?.let { title -> onEvent(SessionListEvent.MetaUpdated(sessionId, title)) }
                 }
             }
             // App-level heartbeat (0.35.0 — docs/server-api.md, Heartbeat): the server

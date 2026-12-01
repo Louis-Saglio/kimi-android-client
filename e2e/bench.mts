@@ -1,0 +1,347 @@
+// End-to-end bench: a real Kimi Code server whose model is Moonshot's scripted
+// fake model (packages/testkit), plus a small control API that the
+// instrumented tests call from the emulator to script the model and to set up
+// server state.
+//
+// Run through e2e/bench.sh, which installs the pinned versions first.
+//
+// Each test scripts the replies to ONE prompt, matched by a unique marker in
+// the prompt's text, so tests do not depend on each other's order or leftovers.
+// A model request belongs to the latest scripted prompt of its conversation: the
+// last user text holding a scripted marker (the longest one when several match).
+// Tool-result follow-ups and server notifications (a background task ending)
+// stay with that prompt; the next scripted prompt in the session starts its own
+// script; a sub-agent's requests go to the marker in the prompt its Agent call
+// gave it (script it as "<marker>-sub", say).
+//
+// Control API (JSON, http://127.0.0.1:$KIMI_E2E_CONTROL_PORT, which the
+// emulator reaches at 10.0.2.2):
+//   GET  /bench                 -> { serverUrl, token, workspace, serverVersion }
+//   POST /script                {match, steps: Step[]} -> {}
+//   POST /session               {title?, cwd?, permissionMode?, planMode?, prompts?: string[]} -> {id, cwd}
+//                               creates a session through the server's API and
+//                               runs each prompt to the end of its turn
+//                               (script the prompts first)
+//   POST /session/<id>/prompt   {text} -> {} sends a prompt without waiting, as
+//                               another client (the web UI) would
+//   POST /session/<id>/<action> archive | restore | delete | cancel, as another client would
+//   POST /dir                   {name} -> {path} creates a directory (a workspace)
+//   GET  /hold/<name>/reached   waits until the model stops at that hold point
+//   POST /hold/<name>/release   lets the held reply continue
+//   GET  /requests?match=<text> -> model requests of that prompt, oldest first:
+//                               [{ index, lane, state, model, tools, toolResult, userTexts, options }]
+//                               toolResult: the last tool result the model got;
+//                               userTexts: user texts since its last reply (steers);
+//                               options: the request body without messages/tools
+//                               (thinking, reasoning effort…)
+//
+// Step (one model reply per step):
+//   {"say": "text" | ["chunk", ...]}
+//   {"think": "text", "say": "text"}          thinking, then text
+//   {"bash": "command"}                       a Bash tool call
+//   {"call": "ToolName", "args": {...}}       any tool call
+//   {"reply": [Step, ...]}                    several parts in one reply (text + calls)
+//   {"hold": "name", "after": n, "step": Step} stop the reply after n units
+//   {"httpError": 503}
+//   {"usage": {input, output, cacheRead?}, "step": Step} reports that token usage
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const testkitDir = need('KIMI_E2E_TESTKIT');
+const kimiBin = need('KIMI_E2E_KIMI');
+const serverPort = Number(process.env.KIMI_E2E_SERVER_PORT ?? '58740');
+const controlPort = Number(process.env.KIMI_E2E_CONTROL_PORT ?? '58741');
+// How the emulator reaches this machine's loopback interface.
+const deviceHost = process.env.KIMI_E2E_DEVICE_HOST ?? '10.0.2.2';
+
+const tk = await import(pathToFileURL(join(testkitDir, 'src/model/index.ts')).href);
+
+function need(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set; run e2e/bench.sh`);
+  return value;
+}
+
+type Step = Record<string, unknown>;
+
+function toStep(step: Step): unknown {
+  if ('usage' in step) return tk.withUsage(step.usage as Record<string, number>, toStep(step.step as Step));
+  if ('hold' in step) return tk.held(String(step.hold), toStep(step.step as Step), Number(step.after ?? 0));
+  if ('reply' in step) return tk.reply(...(step.reply as Step[]).map(toStep));
+  if ('call' in step) return tk.call(String(step.call), (step.args ?? {}) as Record<string, unknown>);
+  if ('bash' in step) return tk.bash(String(step.bash));
+  if ('httpError' in step) return tk.httpError(Number(step.httpError));
+  if ('think' in step) return tk.think(step.think as string, step.say === undefined ? undefined : tk.say(step.say as string));
+  if ('say' in step) return tk.say(step.say as string | string[]);
+  throw new Error(`unknown step ${JSON.stringify(step)}`);
+}
+
+// The server moves to the next free port when its own is taken, which the tests
+// would never find: fail clearly instead (usually a bench left running).
+for (const port of [serverPort, controlPort]) {
+  await new Promise<void>((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', () => reject(new Error(`port ${port} is in use (another bench still running?)`)));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve()));
+  });
+}
+
+const model = await tk.startFakeModel({ checkPromptCache: false });
+
+/** The user texts of the request's conversation, reminders stripped, oldest first. */
+function userTexts(request: { texts(role: string): readonly string[] }): string[] {
+  return request.texts('user').map((t) => tk.withoutReminders(t)).filter((t: string) => t !== '');
+}
+
+/** The latest prompt of the request's conversation (the last non-empty user text). */
+function latestPrompt(request: { texts(role: string): readonly string[] }): string {
+  return userTexts(request).at(-1) ?? '';
+}
+
+const scripts = new Map<string, any>();
+
+/** The marker the request belongs to: see the routing rule at the top. */
+function markerOf(request: { texts(role: string): readonly string[] }): string | undefined {
+  for (const text of userTexts(request).reverse()) {
+    const matching = [...scripts.keys()].filter((marker) => text.includes(marker));
+    if (matching.length > 0) return matching.reduce((a, b) => (b.length > a.length ? b : a));
+  }
+  return undefined;
+}
+
+function script(marker: string, steps: Step[]): void {
+  let lane = scripts.get(marker);
+  if (!lane) {
+    lane = model.route(`prompt ${marker}`, (request: any) => markerOf(request) === marker);
+    scripts.set(marker, lane);
+  }
+  lane.script(...steps.map(toStep));
+}
+
+// Kimi's managed services (client configs, session titles, feedback): a 404
+// reads as "not configured", which is what a server without a Kimi account sees.
+const services = createServer((req, res) => {
+  req.resume();
+  res.writeHead(404, { 'content-type': 'application/json' });
+  res.end('{"error":"not available on the bench"}');
+});
+await new Promise<void>((resolve) => services.listen(0, '127.0.0.1', () => resolve()));
+const servicesUrl = `http://127.0.0.1:${(services.address() as { port: number }).port}`;
+
+const home = await mkdtemp(join(tmpdir(), 'kimi-e2e-'));
+const dataDir = join(home, '.kimi-code');
+const workspace = join(home, 'workspace');
+await mkdir(dataDir, { recursive: true });
+await mkdir(workspace, { recursive: true });
+await writeFile(
+  join(dataDir, 'config.toml'),
+  [
+    'default_model = "testkit"',
+    '',
+    '[providers.testkit]',
+    'type = "kimi"',
+    `base_url = "${model.baseUrl}"`,
+    'api_key = "testkit-key"',
+    '',
+    '[models.testkit]',
+    'provider = "testkit"',
+    'model = "testkit-model"',
+    'max_context_size = 262144',
+    '',
+    // A second model, with thinking efforts, for the model and effort pickers.
+    '[models.testkit-think]',
+    'provider = "testkit"',
+    'model = "testkit-think-model"',
+    'display_name = "Testkit Thinking"',
+    'max_context_size = 131072',
+    'capabilities = ["thinking"]',
+    'support_efforts = ["low", "high"]',
+    'default_effort = "low"',
+    '',
+  ].join('\n'),
+);
+
+const server: ChildProcess = spawn(
+  kimiBin,
+  ['web', '--port', String(serverPort), '--allowed-host', deviceHost, '--no-open'],
+  {
+    cwd: workspace,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      KIMI_CODE_HOME: dataDir,
+      KIMI_CODE_BASE_URL: servicesUrl,
+      KIMI_CODE_NO_AUTO_UPDATE: '1',
+      KIMI_CODE_TRUST_WORKSPACE: '1',
+      // Off by default since 2.5.0; on here so the search screens have something to find.
+      KIMI_CODE_GLOBAL_SEARCH: '1',
+    },
+  },
+);
+let serverLog = '';
+server.stdout?.on('data', (d) => (serverLog += d));
+server.stderr?.on('data', (d) => (serverLog += d));
+server.on('exit', (code) => {
+  console.error(`kimi server exited (${code})\n${serverLog.slice(-2000)}`);
+  void shutdown(1);
+});
+
+const token = await waitForToken();
+const meta = await api('GET', '/api/v1/meta');
+const serverVersion = String(meta?.version ?? meta?.server_version ?? 'unknown');
+
+async function waitForToken(): Promise<string> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    try {
+      const t = (await readFile(join(dataDir, 'server.token'), 'utf8')).trim();
+      const r = await fetch(`http://127.0.0.1:${serverPort}/api/v1/meta`, { headers: { authorization: 'Bearer ' + t } });
+      if (t && r.ok) return t;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`kimi server did not come up\n${serverLog.slice(-2000)}`);
+}
+
+/** The server's REST API; returns the envelope's `data`, throws on an error code. */
+async function api(method: string, path: string, body?: unknown): Promise<any> {
+  const r = await fetch(`http://127.0.0.1:${serverPort}${path}`, {
+    method,
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json; charset=utf-8' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const envelope = (await r.json()) as { code?: number; data?: unknown };
+  if (!r.ok || (envelope.code ?? 0) !== 0) throw new Error(`${method} ${path} -> ${r.status} ${JSON.stringify(envelope)}`);
+  return envelope.data;
+}
+
+async function sendPrompt(id: string, text: string): Promise<void> {
+  await api('POST', `/api/v1/sessions/${id}/prompts`, { content: [{ type: 'text', text }], model: 'testkit' });
+}
+
+/** Sends a prompt and waits until its turn has ended. */
+async function runTurn(id: string, text: string): Promise<void> {
+  await sendPrompt(id, text);
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const answered = model.requests().some((r: any) => latestPrompt(r).includes(text) && r.state === 'finished');
+    if (answered && !(await api('GET', `/api/v1/sessions/${id}`)).busy) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`the turn of "${text}" did not end`);
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+async function bodyOf(req: IncomingMessage): Promise<any> {
+  let text = '';
+  for await (const chunk of req) text += chunk;
+  return text ? JSON.parse(text) : {};
+}
+
+const control = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url ?? '/', 'http://bench');
+    const hold = url.pathname.match(/^\/hold\/([^/]+)\/(reached|release)$/);
+    const prompt = url.pathname.match(/^\/session\/([^/]+)\/prompt$/);
+    const action = url.pathname.match(/^\/session\/([^/]+)\/(archive|restore|delete|cancel)$/);
+    if (req.method === 'GET' && url.pathname === '/bench') {
+      send(res, 200, { serverUrl: `http://${deviceHost}:${serverPort}`, token, workspace, serverVersion });
+    } else if (req.method === 'POST' && url.pathname === '/script') {
+      const { match, steps } = await bodyOf(req);
+      script(String(match), steps as Step[]);
+      send(res, 200, {});
+    } else if (req.method === 'POST' && url.pathname === '/session') {
+      const { title, cwd, prompts, permissionMode, planMode } = await bodyOf(req);
+      const root = cwd ?? workspace;
+      const session = await api('POST', '/api/v1/sessions', { metadata: { cwd: root }, ...(title ? { title } : {}) });
+      if (permissionMode || planMode) {
+        await api('POST', `/api/v1/sessions/${session.id}/profile`, {
+          agent_config: { ...(permissionMode ? { permission_mode: permissionMode } : {}), ...(planMode ? { plan_mode: true } : {}) },
+        });
+      }
+      for (const text of (prompts ?? []) as string[]) await runTurn(session.id, text);
+      send(res, 200, { id: session.id, cwd: root });
+    } else if (prompt && req.method === 'POST') {
+      const { text } = await bodyOf(req);
+      await sendPrompt(decodeURIComponent(prompt[1]), String(text));
+      send(res, 200, {});
+    } else if (action && req.method === 'POST') {
+      await api('POST', `/api/v1/sessions/${decodeURIComponent(action[1])}:${action[2]}`, {});
+      send(res, 200, {});
+    } else if (req.method === 'POST' && url.pathname === '/dir') {
+      const { name } = await bodyOf(req);
+      const path = join(home, String(name).replace(/[^A-Za-z0-9._-]/g, '_'));
+      await mkdir(path, { recursive: true });
+      send(res, 200, { path });
+    } else if (hold && req.method === 'GET' && hold[2] === 'reached') {
+      await model.hold(decodeURIComponent(hold[1])).reached({ timeoutMs: 20_000 });
+      send(res, 200, {});
+    } else if (hold && req.method === 'POST' && hold[2] === 'release') {
+      model.hold(decodeURIComponent(hold[1])).release();
+      send(res, 200, {});
+    } else if (req.method === 'GET' && url.pathname === '/requests') {
+      const match = url.searchParams.get('match') ?? '';
+      const requests = model
+        .requests()
+        .filter((r: any) => (scripts.has(match) ? markerOf(r) === match : latestPrompt(r).includes(match)))
+        .map((r: any) => {
+          const tool = r.view.messages.filter((m: any) => m.role === 'tool').at(-1);
+          const { messages: _m, tools: _t, ...options } = (r.body ?? {}) as Record<string, unknown>;
+          return {
+            index: r.index,
+            lane: r.lane,
+            state: r.state,
+            model: r.view.model ?? null,
+            tools: r.tools,
+            toolResult: tool?.text ?? null,
+            userTexts: r.userTextsSinceReply.map((t: string) => tk.withoutReminders(t)).filter((t: string) => t !== ''),
+            // In plan mode, the plan file the server told the model to write.
+            planFile: [r.view.system, ...r.texts('user')].join('\n').match(/\/[^\s"'`<>]*\/plans\/[^\s"'`<>]+\.md/)?.[0] ?? null,
+            options,
+          };
+        });
+      send(res, 200, requests);
+    } else {
+      send(res, 404, { error: `no route ${req.method} ${url.pathname}` });
+    }
+  } catch (e) {
+    send(res, 500, { error: String((e as Error).message ?? e) });
+  }
+});
+control.listen(controlPort, '127.0.0.1');
+
+console.log(`BENCH_READY server=${serverVersion} serverPort=${serverPort} controlPort=${controlPort} workspace=${workspace}`);
+
+let closing = false;
+async function shutdown(code: number): Promise<void> {
+  if (closing) return;
+  closing = true;
+  control.close();
+  services.close();
+  server.removeAllListeners('exit');
+  server.kill('SIGTERM');
+  // What the model received, for the run report (bench.log): one line per request.
+  for (const r of model.requests() as any[]) {
+    const tool = r.view.messages.filter((m: any) => m.role === 'tool').at(-1);
+    console.log(`request #${r.index} [${r.lane}] ${r.state} prompt=${JSON.stringify(latestPrompt(r).slice(0, 80))}` +
+      (tool ? ` toolResult=${JSON.stringify(String(tool.text).slice(0, 300))}` : ''));
+  }
+  await model.close().catch(() => {});
+  const problems = model.problems();
+  if (problems.length) console.error(`fake model problems:\n${problems.join('\n')}`);
+  await rm(home, { recursive: true, force: true });
+  process.exit(code);
+}
+process.on('SIGINT', () => void shutdown(0));
+process.on('SIGTERM', () => void shutdown(0));
