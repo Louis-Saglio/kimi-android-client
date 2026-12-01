@@ -43,7 +43,7 @@ app supports and the testkit commit; `e2e/setup.sh` installs both into a cache
 outside the repo. Scenario rules are in `docs/conventions.md` (Tests).
 
 Run it with `e2e/run.py`. It waits for a free slot (one run per machine, and
-only while the machine's load and free RAM allow it), starts the bench, builds
+only while few enough CPUs are busy and enough RAM is free), starts the bench, builds
 the app and test APKs, boots a headless emulator from a clean snapshot and runs
 the scenarios. Its settings (SDK path, thresholds, ports, GPU mode) have
 defaults and can be overridden in the environment or in the gitignored
