@@ -41,6 +41,26 @@ while (($#)); do
   esac
 done
 
+# The scenarios need the bench (e2e/bench.sh: real server + fake model) on the
+# machine hosting the emulator. In local mode, start it for the run.
+bench_pid=
+stop_bench() {
+  [[ -n $bench_pid ]] && kill "$bench_pid" 2>/dev/null && wait "$bench_pid" 2>/dev/null
+  return 0
+}
+if [[ $host == local ]]; then
+  bench_log=$(mktemp)
+  trap 'stop_bench; rm -f "$bench_log"' EXIT
+  "$repo/e2e/bench.sh" > "$bench_log" 2>&1 &
+  bench_pid=$!
+  for _ in $(seq 600); do
+    grep -q '^BENCH_READY' "$bench_log" && break
+    kill -0 "$bench_pid" 2>/dev/null || { cat "$bench_log" >&2; echo "RESULT=infra-error REPORT_DIR= (bench failed)"; exit 2; }
+    sleep 0.2
+  done
+  grep '^BENCH_READY' "$bench_log" >&2 || { cat "$bench_log" >&2; echo "RESULT=infra-error REPORT_DIR= (bench timeout)"; exit 2; }
+fi
+
 # Run the runner command given as arguments, here or on the runner host.
 on_runner() {
   if [[ $host == local ]]; then

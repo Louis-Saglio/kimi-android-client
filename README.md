@@ -50,9 +50,11 @@ in this repository, and trying every build on a real phone.
   protocol, rewrites [`docs/server-api.md`](docs/server-api.md), and files
   tickets for what broke and for new server capabilities the app could use
   ([`docs/server-drift.md`](docs/server-drift.md)).
-- **Tests.** About 1,000 JVM unit tests (the data layer runs against
-  MockWebServer) and about 230 Compose UI tests, run on a dedicated emulator
-  runner through [`scripts/run-e2e.sh`](scripts/run-e2e.sh).
+- **Tests.** End-to-end only: scenarios drive the app on an emulator against a
+  real Kimi Code server whose model is the scripted fake model from Moonshot's
+  own test kit ([`e2e/`](e2e/)), run through
+  [`scripts/run-e2e.sh`](scripts/run-e2e.sh). No unit tests, no simulated
+  server.
 - **Crash loop.** The maintainer's builds report to Firebase Crashlytics; a
   crash becomes a ticket, and its Crashlytics issue is closed from the command
   line once the fix has shipped ([`docs/crashlytics.md`](docs/crashlytics.md)).

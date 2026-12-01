@@ -32,34 +32,39 @@ Never commit anything machine- or user-specific:
   credentials or home paths: use placeholders such as `agent.example.com` and
   `100.64.0.1`.
 
-## E2E tests: run through the emulator runner
+## Tests: end-to-end only, against a real server
 
-Run the instrumented suite in `app/src/androidTest` through the
-`kimi-android-uitest` runner, which boots a headless emulator, serializes runs
-and collects reports — never hand-roll an emulator session for the suite.
-`scripts/run-e2e.sh` reads `KIMI_E2E_HOST` (ssh destination of the runner host,
-or `local` when the runner is on this machine) and `KIMI_E2E_RUNNER` (runner
-path) from the environment or from `scripts/e2e.local.env`.
+There are no unit tests and no simulated server: do not add any. Every
+behaviour is verified by the end-to-end scenarios in
+`app/src/androidTest/java/fr/louissaglio/kimi/android/e2e/`, which drive the
+real app on an emulator against a real Kimi Code server. That server runs on
+the emulator's host inside the bench (`e2e/bench.mts`), with Moonshot's scripted
+fake model (`packages/testkit` of the Kimi Code repo) as its LLM, so replies are
+deterministic and cost nothing. `e2e/versions.env` pins the server version the
+app supports and the testkit commit; `e2e/setup.sh` installs both into a cache
+outside the repo. Scenario rules are in `docs/conventions.md` (Tests).
+
+Run the suite through `scripts/run-e2e.sh` and the `kimi-android-uitest`
+runner, which boots a headless emulator, serializes runs and collects reports —
+never hand-roll an emulator session for the suite. The script reads
+`KIMI_E2E_HOST` (ssh destination of the runner host, or `local` when the runner
+is on this machine) and `KIMI_E2E_RUNNER` (runner path) from the environment or
+from `scripts/e2e.local.env`. In local mode it starts the bench for the run; on
+a remote runner host the bench must already be running there (`e2e/bench.sh`).
 
 ```bash
 scripts/run-e2e.sh                      # current working tree, uncommitted changes included
 scripts/run-e2e.sh --class <FQCN>       # one class (comma-separated for several)
 scripts/run-e2e.sh --ref <branch|sha>   # clean checkout of a ref
+KIMI_SERVER_VERSION=2.8.1 scripts/run-e2e.sh   # try another server version (local mode)
 ```
 
 The last stdout line is `RESULT=pass|fail|infra-error REPORT_DIR=<path>`; exit
 codes are 0 pass, 1 test/build failure, 2 infra error, 3 busy or low resources.
-The full suite takes about 5 minutes. The runner serializes runs and waits for
-load ≤ 8 and 10 GB free RAM, so it may sit idle while its host is busy.
-Reports (JUnit XML, logcat, Gradle and emulator logs) live in `REPORT_DIR` on
-the runner host; pull one with
+The runner serializes runs and waits for load ≤ 8 and 10 GB free RAM, so it may
+sit idle while its host is busy. Reports (JUnit XML, `summary.json`, logcat,
+Gradle and emulator logs) live in `REPORT_DIR` on the runner host; pull one with
 `ssh "$KIMI_E2E_HOST" 'tar -C <REPORT_DIR> -cz .' | tar xz`.
-The instrumented suite never talks to a real server: it renders screens from
-fixed state or against a loopback `MockWebServer`. The only live-server check
-is the JVM unit test `LiveModelSyncTest`, which reads the model catalog and
-config of the server named by `KIMI_LIVE_SERVER_URL` / `KIMI_LIVE_SERVER_TOKEN`
-in the environment of `./gradlew testDebugUnitTest`; without them it is
-skipped.
 
 ## Web client source reference
 
