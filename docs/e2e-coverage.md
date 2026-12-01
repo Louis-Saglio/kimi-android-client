@@ -13,9 +13,9 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 |---|---|---|
 | The server token connects | 003, 018 | ✅ `ConnectionTest` |
 | A wrong token is reported as such | 003, 018 | ✅ `ConnectionTest` |
-| An unreachable server is reported as such | 003 | ⬜ |
-| The server's default model and effort can be changed in Settings | 109 | ⬜ |
-| The server's default permission mode can be changed in Settings | 142 | ⬜ |
+| An unreachable server is reported as such | 003 | ✅ `SettingsTest` |
+| The server's default model applies to new sessions | 109 | ✅ `SettingsTest` |
+| The server's default permission mode applies to new sessions | 142 | ✅ `SettingsTest` |
 
 ## Session list
 
@@ -64,7 +64,7 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 | Parallel tool calls ask one after the other | 007, 171 | ✅ `ApprovalTest` |
 | "Never Ask" runs commands without asking | 141 | ✅ `ApprovalTest` |
 | The permission mode stays with the session | 141, 165 | ✅ `ApprovalTest` |
-| A plan review card shows the plan text | 173 | ⬜ |
+| A plan review card shows the plan; approving it ends planning | 173 | ✅ `ApprovalTest` |
 | A sub-agent's approval carries its badge | 139, 156 | ⬜ |
 
 ## Questions

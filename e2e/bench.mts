@@ -18,7 +18,7 @@
 // emulator reaches at 10.0.2.2):
 //   GET  /bench                 -> { serverUrl, token, workspace, serverVersion }
 //   POST /script                {match, steps: Step[]} -> {}
-//   POST /session               {title?, cwd?, permissionMode?, prompts?: string[]} -> {id, cwd}
+//   POST /session               {title?, cwd?, permissionMode?, planMode?, prompts?: string[]} -> {id, cwd}
 //                               creates a session through the server's API and
 //                               runs each prompt to the end of its turn
 //                               (script the prompts first)
@@ -260,11 +260,13 @@ const control = createServer(async (req, res) => {
       script(String(match), steps as Step[]);
       send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/session') {
-      const { title, cwd, prompts, permissionMode } = await bodyOf(req);
+      const { title, cwd, prompts, permissionMode, planMode } = await bodyOf(req);
       const root = cwd ?? workspace;
       const session = await api('POST', '/api/v1/sessions', { metadata: { cwd: root }, ...(title ? { title } : {}) });
-      if (permissionMode) {
-        await api('POST', `/api/v1/sessions/${session.id}/profile`, { agent_config: { permission_mode: permissionMode } });
+      if (permissionMode || planMode) {
+        await api('POST', `/api/v1/sessions/${session.id}/profile`, {
+          agent_config: { ...(permissionMode ? { permission_mode: permissionMode } : {}), ...(planMode ? { plan_mode: true } : {}) },
+        });
       }
       for (const text of (prompts ?? []) as string[]) await runTurn(session.id, text);
       send(res, 200, { id: session.id, cwd: root });
@@ -302,6 +304,8 @@ const control = createServer(async (req, res) => {
             tools: r.tools,
             toolResult: tool?.text ?? null,
             userTexts: r.userTextsSinceReply.map((t: string) => tk.withoutReminders(t)).filter((t: string) => t !== ''),
+            // In plan mode, the plan file the server told the model to write.
+            planFile: [r.view.system, ...r.texts('user')].join('\n').match(/\/[^\s"'`<>]*\/plans\/[^\s"'`<>]+\.md/)?.[0] ?? null,
             options,
           };
         });

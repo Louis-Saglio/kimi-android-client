@@ -42,11 +42,14 @@ object Bench {
         prompts: List<String> = emptyList(),
         /** The session's permission mode on the wire (`manual`, `yolo`, `auto`); the server default otherwise. */
         permissionMode: String? = null,
+        /** Starts the session in plan mode: the agent plans, then asks to exit with the plan. */
+        planMode: Boolean = false,
     ): String {
         val body = JSONObject().put("prompts", JSONArray(prompts))
         title?.let { body.put("title", it) }
         cwd?.let { body.put("cwd", it) }
         permissionMode?.let { body.put("permissionMode", it) }
+        if (planMode) body.put("planMode", true)
         return JSONObject(call("POST", "/session", body)).getString("id")
     }
 
@@ -83,6 +86,8 @@ object Bench {
         val userTexts: List<String>,
         /** The request body without messages and tools (thinking, effort…). */
         val options: JSONObject,
+        /** In plan mode, the plan file the server told the model to write. */
+        val planFile: String?,
     )
 
     /** The model requests made for the prompt containing [match], oldest first. */
@@ -97,6 +102,7 @@ object Bench {
                 toolResult = o.optString("toolResult").takeIf { !o.isNull("toolResult") },
                 userTexts = List(texts.length()) { texts.getString(it) },
                 options = o.getJSONObject("options"),
+                planFile = o.optString("planFile").takeIf { !o.isNull("planFile") },
             )
         }
     }

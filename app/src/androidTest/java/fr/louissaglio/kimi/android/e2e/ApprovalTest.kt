@@ -6,6 +6,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fr.louissaglio.kimi.android.e2e.Model.bash
+import fr.louissaglio.kimi.android.e2e.Model.call
+import fr.louissaglio.kimi.android.e2e.Model.hold
 import fr.louissaglio.kimi.android.e2e.Model.reply
 import fr.louissaglio.kimi.android.e2e.Model.say
 import org.junit.Assert.assertFalse
@@ -50,6 +52,33 @@ class ApprovalTest : E2eTest() {
         compose.waitUntil(TIMEOUT_MS) { countText("echo $marker-second") == 2 }
         compose.onNodeWithText("Allow").performClick()
         waitForText("Both commands ran")
+    }
+
+    @Test
+    fun aPlanReviewShowsThePlanAndApprovingItEndsPlanning() {
+        val hold = "$marker-hold"
+        // A read-only look first, so the turn goes on to the scripted planning steps.
+        Bench.script(marker, hold(hold, after = 0, step = call("Glob", "pattern" to "*")))
+        val id = Bench.createSession(planMode = true)
+        App.openSession(id)
+        waitForDescription("Message input")
+        send("$marker plan the work")
+
+        // The plan file's path is only known once the server has briefed the model.
+        Bench.awaitHold(hold)
+        val planFile = checkNotNull(Bench.requests(marker).first().planFile) { "no plan file in plan mode" }
+        Bench.script(
+            marker,
+            call("Write", "path" to planFile, "content" to "# Plan $marker\n\n1. First step\n2. Second step\n"),
+            call("ExitPlanMode"),
+            say("Plan approved, starting"),
+        )
+        Bench.releaseHold(hold)
+
+        waitForText("Plan $marker")
+        waitForText("Second step")
+        compose.onNodeWithText("Allow").performClick()
+        waitForText("Plan approved, starting")
     }
 
     @Test
