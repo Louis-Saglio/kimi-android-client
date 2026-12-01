@@ -82,14 +82,14 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 
 | Scenario | Tickets | Status |
 |---|---|---|
-| A Bash row shows its description, then its output | 022, 023, 095, 121, 153 | ⬜ |
-| Bash output streams live | 025 | ⬜ |
-| Consecutive tool calls group into one card | 037 | ⬜ |
-| An Edit opens its diff | 119 | ⬜ |
-| A Read or Write opens the file content | 120 | ⬜ |
-| Glob and Grep show their results | 122, 123 | ⬜ |
+| A Bash row shows its description, then its output | 022, 023, 095, 121, 153 | ✅ `ToolTest` |
+| Bash output streams live | 025, 205 | ⏸ server 2.5.3 sends a tool's output only when it ends; ticket 205 (2.6+). Scenario: the command prints a line, waits for a directory the bench creates, prints another; the first line must show while the second does not. |
+| Consecutive tool calls group into one card | 037 | ✅ `ToolTest` |
+| An Edit opens its diff | 119 | ✅ `ToolTest` |
+| A Read or Write opens the file content | 120 | ✅ `ToolTest` |
+| Glob and Grep show their results | 122, 123 | ✅ `ToolTest` |
 | Meta tools (plan mode, goal, skill) show lean rows | 124, 125 | ⬜ |
-| A turn's file changes list, with before/after | 149, 150 | ⬜ |
+| A turn's file changes list, with before/after | 149, 150 | ✅ `ToolTest` |
 
 ## Model, effort, context
 

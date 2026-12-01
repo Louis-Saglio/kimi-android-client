@@ -15,7 +15,7 @@
 // emulator reaches at 10.0.2.2):
 //   GET  /bench                 -> { serverUrl, token, workspace, serverVersion }
 //   POST /script                {match, steps: Step[]} -> {}
-//   POST /session               {title?, cwd?, prompts?: string[]} -> {id, cwd}
+//   POST /session               {title?, cwd?, permissionMode?, prompts?: string[]} -> {id, cwd}
 //                               creates a session through the server's API and
 //                               runs each prompt to the end of its turn
 //                               (script the prompts first)
@@ -231,9 +231,12 @@ const control = createServer(async (req, res) => {
       script(String(match), steps as Step[]);
       send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/session') {
-      const { title, cwd, prompts } = await bodyOf(req);
+      const { title, cwd, prompts, permissionMode } = await bodyOf(req);
       const root = cwd ?? workspace;
       const session = await api('POST', '/api/v1/sessions', { metadata: { cwd: root }, ...(title ? { title } : {}) });
+      if (permissionMode) {
+        await api('POST', `/api/v1/sessions/${session.id}/profile`, { agent_config: { permission_mode: permissionMode } });
+      }
       for (const text of (prompts ?? []) as string[]) await runTurn(session.id, text);
       send(res, 200, { id: session.id, cwd: root });
     } else if (prompt && req.method === 'POST') {

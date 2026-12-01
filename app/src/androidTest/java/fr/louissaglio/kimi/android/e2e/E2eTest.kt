@@ -77,8 +77,8 @@ abstract class E2eTest {
      * Creates a session on the server (running [prompts] to the end of their turns —
      * script them first) and opens its chat. Returns the session id.
      */
-    protected fun openNewSession(title: String? = null, vararg prompts: String): String {
-        val id = Bench.createSession(title = title, prompts = prompts.toList())
+    protected fun openNewSession(title: String? = null, vararg prompts: String, permissionMode: String? = null): String {
+        val id = Bench.createSession(title = title, prompts = prompts.toList(), permissionMode = permissionMode)
         App.openSession(id)
         waitForDescription("Message input")
         return id

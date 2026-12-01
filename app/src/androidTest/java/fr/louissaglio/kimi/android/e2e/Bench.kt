@@ -36,10 +36,17 @@ object Bench {
      * Creates a session in [cwd] (default: the bench workspace) and runs each of
      * [prompts] to the end of its turn. Returns the session id.
      */
-    fun createSession(title: String? = null, cwd: String? = null, prompts: List<String> = emptyList()): String {
+    fun createSession(
+        title: String? = null,
+        cwd: String? = null,
+        prompts: List<String> = emptyList(),
+        /** The session's permission mode on the wire (`manual`, `yolo`, `auto`); the server default otherwise. */
+        permissionMode: String? = null,
+    ): String {
         val body = JSONObject().put("prompts", JSONArray(prompts))
         title?.let { body.put("title", it) }
         cwd?.let { body.put("cwd", it) }
+        permissionMode?.let { body.put("permissionMode", it) }
         return JSONObject(call("POST", "/session", body)).getString("id")
     }
 
