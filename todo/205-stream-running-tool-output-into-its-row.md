@@ -20,9 +20,9 @@ row does not. Server 2.5.3 sent a tool's output only at its end, which is why
 
 ## Description
 
-- In the ticket-198 fold, append `item.delta` chunks whose `field` is
-  `output` to the tool item's live output, in arrival order (the chunks carry
-  no offset).
+- Ticket 198's conversation state already appends `item.delta` chunks whose
+  `field` is `output` to the tool item's `output`, in arrival order (the
+  chunks carry no offset). This ticket shows them.
 - While the call is `stage:"executing"`, show the live output's last four
   lines in the row, in monospace.
 - Keep at most the last 8 KiB of live output per call. `item.ended` replaces

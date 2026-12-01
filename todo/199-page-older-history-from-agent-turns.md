@@ -20,23 +20,28 @@ to load the page before the first loaded turn (`before_ordinal` = that turn's
 history" (ticket 043), then removes the REST code of the old protocol.
 
 An earlier version of this ticket also read the latest page over REST at cold
-open. The `turns` frame makes that read redundant, and a reconnect must discard
-REST pages anyway (`docs/server-api.md` → WebSocket → Reconnecting).
+open. The `turns` frame makes that read redundant.
+
+After a reconnect the web client keeps the older pages when the new `turns`
+frame joins them: the frame's first turn is already held, by `turn_id`. It
+drops a page request that was in flight when a `turns` frame arrived. The app
+does the same (`docs/conversation-store.md`, rule 1).
 
 ## Description
 
 - Add `ChatApi.turns(settings, sessionId, agentId, beforeOrdinal, pageSize)`
   and map its turns through the ticket-198 model.
-- `HistoryPager` pages with `before_ordinal` (the first loaded turn's
-  `ordinal`) instead of `before_turn`, and prepends the page without
-  duplicates. `has_more:false` ends the paging.
-- After a reconnect the `turns` frame replaces the conversation; drop the
-  older pages loaded before it and any page request still in flight.
-- Delete what no longer has a route: `ChatApi.transcript`, `ChatApi.messages`
-  and its `MessageDto` mapping, `TranscriptSyncApi.catchUp`,
-  `transcriptWatermark`, `TranscriptColdStart`'s REST read, and the DTOs
-  `TranscriptData`, `TranscriptItemDto`, `TranscriptStepDto`,
-  `TranscriptFrameDto`, `TranscriptCatchUpData`.
+- The agent's state (ticket 198) gains "load older": it reads the page before
+  the first held turn (`before_ordinal` = that turn's `ordinal`) and prepends
+  it. One request at a time; `has_more:false` ends the paging; a page that
+  comes back after a `turns` frame arrived is dropped.
+- The chat's scroll-to-top calls it and shows its loading and failure states
+  as today, without `HistoryPager`.
+- Delete the REST code only the chat used: `ChatApi.messages` and its
+  `MessageDto` mapping, `TranscriptSyncApi.catchUp` and
+  `TranscriptCatchUpData`. `ChatApi.transcript` and its DTOs are still
+  compiled into the sub-agent page's old classes; ticket 202 deletes them
+  together.
 
 ## Acceptance criteria
 
@@ -44,13 +49,14 @@ REST pages anyway (`docs/server-api.md` → WebSocket → Reconnecting).
       server.
 - [ ] `SearchTest#aSearchInsideTheSessionFindsItsMessage` still passes (a hit
       in an older page must be reachable).
-- [ ] No source references `/transcript`, `/messages`, `before_turn`,
-      `transcriptWatermark` or `TranscriptCatchUp`.
+- [ ] No source references `/messages`, `transcript/ops` or
+      `TranscriptCatchUp`.
 
 ## Out of scope
 
 - The live frames and the cold open (ticket 198).
-- The sub-agent page's history (ticket 202).
+- The sub-agent page's history (ticket 202 calls the same "load older" with
+  the child's id).
 
 ## Notes
 

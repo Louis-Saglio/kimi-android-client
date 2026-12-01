@@ -17,17 +17,17 @@ turn says what follows it: `turn.ended` and the turns pages carry
   runs; the session reads `activity:"background"`.
 - `none` (or absent): the session goes idle.
 
-The app treats every turn end as the end of work
-(`ChatViewModel.applySessionEvent` on `SessionEvent.TurnEnded`): it clears
-`isWorking`, the running tool and the activity line. With `turn`, the composer
+The app treats every turn end as the end of work: it clears `isWorking`, the
+running tool and the activity line. With `turn`, the composer
 flips to Send and back to Stop between two chained turns.
 
 ## Description
 
-- After ticket 198 decodes `turn.ended`, carry `continuation` on
-  `SessionEvent.TurnEnded` (null when absent).
-- `continuation == "turn"`: keep `isWorking`, the Stop button and the
-  activity line; the next `turn.started` takes over.
+- Carry `continuation` on the turn of ticket 198's conversation (null when
+  absent).
+- The chat is working while the last turn runs, or ended with
+  `continuation == "turn"`: `isWorking`, the Stop button and the activity
+  line stay; the next `turn.started` takes over.
 - `continuation == "background"`: the main turn is over, so the composer goes
   idle as today. The jobs pill already shows the detached work; add no second
   indicator.

@@ -22,16 +22,22 @@ ticket 198 removes the marker fold.
 
 ## Description
 
-- Start the compaction indicator when the main agent's `agent` frame reports
-  `compacting:true`. Clear it on `compacting:false` or on the `system` turn's
-  `turn.ended`.
-- On the `system` compaction item, emit `CompactionCompleted` with the summary
-  and, when present, `tokens_before`, `tokens_after` and `compacted_count`.
-  The counters are optional: the divider must render without a token delta.
-- Read the same item from the `turns` frame and from older pages, so a
-  compaction shows its divider after a reopen.
-- On a `notice` with `code:"compaction.cancelled"`, clear the indicator and
-  show a snackbar with the notice title, without a divider.
+- The compaction indicator follows `compacting` in the main agent's status
+  (the state ticket 198 keeps): no event starts or clears it. While it is
+  true, the chat appends the pending divider ("Compacting context…") after
+  the computed rows, the way it appends a sent prompt's echo.
+- The row function (ticket 198) turns a `system` item of kind `compaction`
+  into the divider, with the summary and, when present, `tokens_before`,
+  `tokens_after` and `compacted_count`. The counters are optional: the
+  divider must render without a token delta. Being a row of the
+  conversation, it shows the same from the `turns` frame, from an older page
+  and live.
+- The "Context compacted" snackbar shows when such an item arrives while the
+  chat is open, not for the ones a `turns` frame or an older page brings.
+- Remove `SessionEvent.CompactionStarted` / `CompactionCompleted`.
+- On a `notice` with `code:"compaction.cancelled"`, show a snackbar with the
+  notice title. The indicator clears with the status, and no divider is
+  added.
 - Remove `CompactionMarkerPayload`, `CompactionResultDto` and the marker
   branch.
 - Remove the chat socket's `event.session.work_changed` branch with

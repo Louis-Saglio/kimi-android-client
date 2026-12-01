@@ -16,10 +16,9 @@ on from the previous turn's context. A session with no such turn answers
 `40940`; a busy one `40901`. The server's web client offers the action.
 
 The app can stop a turn but not restart it. The early-stop footer
-(`TurnEndFooter`, fed by `ChatTimeline.onTurnEnded`) says why the turn
-stopped, and the composer then takes a new prompt. After a Stop tap, a lost
-connection, a server restart or a provider error, the user has to type the
-request again.
+(`TurnEndFooter`) says why the turn stopped, and the composer then takes a
+new prompt. After a Stop tap, a lost connection, a server restart or a
+provider error, the user has to type the request again.
 
 ## Description
 
