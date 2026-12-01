@@ -166,7 +166,7 @@ internal fun MessageList(
     LaunchedEffect(nearTop) {
         if (nearTop) onHistoryTopReached()
     }
-    // The loading spinner is an OVERLAY, never a list row (Louis's on-device report,
+    // The loading spinner is an OVERLAY, never a list row (on-device report,
     // 2026-07-29): a removable header row becomes the first visible row when a top
     // fling overshoots into it, and LazyColumn anchors the scroll position on the
     // first visible row's key — removing the header in the same update that prepends
@@ -202,7 +202,7 @@ internal fun MessageList(
                         CompactionDividerRow(item, onOpenSummary = { onOpenCompactionSummary(item) })
                     is ChatItem.TurnEnd -> TurnEndFooter(item.label)
                     // Bare rows are not produced by ChatTimeline anymore (ticket 037) but
-                    // stay renderable for tests and previews.
+                    // stay renderable for previews.
                     is ChatItem.ToolActivity ->
                         ToolRow(
                             item, onOpenSubagent, onOpenJob, onQuestionRowTapped, onOpenEditDiff, onOpenFileContent,

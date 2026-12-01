@@ -90,7 +90,7 @@ class ChatTimeline(
     fun items(): List<ChatItem> = rows.toList()
 
     /** True while rows sit past the committed boundary — the live tail a socket fold
-     * is feeding (the sub-agent store's transcript hand-over test, ticket 182). */
+     * is feeding (the sub-agent store's transcript hand-over check, ticket 182). */
     val hasLiveRows: Boolean get() = rows.size > liveStart
 
     /**
@@ -136,7 +136,7 @@ class ChatTimeline(
      * re-key or remove the orphan row either: the orphan is the scroll anchor while
      * the user reads the page top, and LazyColumn pins the viewport to the first
      * visible row's key, so losing that key reset the scroll to the top of the new
-     * page (Louis's report 2026-07-29, session "Sub-agents documentation" — the older
+     * page (on-device report 2026-07-29 — the older
      * page's trailing group kept its own first call's key). The orphan is therefore
      * completed IN PLACE with the call's name/preview/input (key, position and group
      * untouched), and the call is dropped from [head]; a head group left short re-keys

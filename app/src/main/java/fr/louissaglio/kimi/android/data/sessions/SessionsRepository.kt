@@ -85,7 +85,7 @@ class SessionsRepository @Inject constructor(
      * `GET /api/v2/sessions?view=by_workspace&group.page_size=5` (docs/server-api.md —
      * ticket 115): each workspace group carries its 5 most recent sessions and its full
      * count. One request only: the page size counts groups (default 50), which covers
-     * Louis's workspaces — a true `has_more` leaves the remaining groups unshown (out
+     * an ordinary set of workspaces — a true `has_more` leaves the remaining groups unshown (out
      * of scope). Same error-boundary contract as [listSessions].
      */
     suspend fun listSessionGroups(settings: ServerSettings): Result<List<SessionGroup>> =

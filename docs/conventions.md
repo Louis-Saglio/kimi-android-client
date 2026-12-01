@@ -769,7 +769,7 @@
   (`flush()`). With `StreamingMarkdownState` adopted (082), a published
   snapshot costs a tail-only re-parse, so the 100 ms window now bounds
   recomposition/layout churn rather than parse cost — the value stays
-  (no regression measured; phone-frame eyeball is Louis's). The
+  (no regression measured; the on-device look was checked by eye). The
   window is injectable (`streamCoalesceWindowMillis`).
 - Tests: there are no unit tests and no simulated server. The only suite is
   `app/src/androidTest/.../e2e`: end-to-end scenarios that drive the real app on
