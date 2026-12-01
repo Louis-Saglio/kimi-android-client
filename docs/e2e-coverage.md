@@ -42,18 +42,18 @@ Status: ✅ covered · ⬜ to write · ⏸ deferred (reason given).
 |---|---|---|
 | The reply streams into the chat | 005, 006 | ✅ `TurnTest` |
 | Stop ends the running turn | 009 | ✅ `TurnTest` |
-| The session title shows in the top bar | 026 | ⬜ |
-| Markdown renders (headings, lists, code) | 020, 021 | ⬜ |
-| Thinking shows apart from the answer | 005 | ⬜ |
-| Older history pages in when scrolling up | 043 | ⬜ |
-| Copy an assistant message and a user message | 024, 039 | ⬜ |
-| A prompt sent during a turn steers it | 014, 154 | ⬜ |
-| A stopped turn shows its interrupt reason | 155 | ⬜ |
-| A retried model call surfaces, then the turn completes | 058 | ⬜ |
-| The activity line follows the turn | 148 | ⬜ |
+| The session title shows in the top bar | 026 | ✅ `ChatTest` |
+| Markdown renders without its syntax | 020, 021 | ✅ `ChatTest` |
+| Thinking shows apart from the answer | 005 | ✅ `ChatTest` |
+| Older history pages in when scrolling up | 043 | ✅ `ChatTest` |
+| Copy an answer and a prompt | 024, 039 | ✅ `ChatTest` |
+| A prompt sent during a turn steers it | 014, 154 | ✅ `ChatTest` |
+| A stopped turn shows its interrupt reason | 155 | ✅ `TurnTest` |
+| A retried model call surfaces, then the turn completes | 058 | ✅ `ChatTest` |
+| The activity line follows the turn | 148 | ✅ `ChatTest` |
 | Search inside the session | 147 | ⬜ |
 | Fork the session from the chat | 127, 133 | ⬜ |
-| A turn from another client streams in live | 005, 060 | ⬜ |
+| A turn from another client streams in live | 005, 060 | ✅ `ChatTest` |
 
 ## Approvals and permission modes
 

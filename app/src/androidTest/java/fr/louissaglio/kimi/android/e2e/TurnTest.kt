@@ -51,6 +51,7 @@ class TurnTest : E2eTest() {
 
         eventually { Bench.requestStates(marker) == listOf("aborted") }
         waitForDescription("Send")
+        waitForText("Cancelled") // the turn's end says why it stopped
         assertFalse(isShown("that never ends"))
     }
 }
