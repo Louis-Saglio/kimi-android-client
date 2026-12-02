@@ -2,16 +2,17 @@ package fr.louissaglio.kimi.android.ui.chat
 
 import fr.louissaglio.kimi.android.data.chat.AGENT_TOOL_NAME
 import fr.louissaglio.kimi.android.data.chat.AgentCallDisplay
+import fr.louissaglio.kimi.android.data.chat.AgentRef
 import fr.louissaglio.kimi.android.data.chat.Conversation
 import fr.louissaglio.kimi.android.data.chat.Item
 import fr.louissaglio.kimi.android.data.chat.TODO_LIST_TOOL_NAME
+import fr.louissaglio.kimi.android.data.chat.TaskState
 import fr.louissaglio.kimi.android.data.chat.ToolDisplay
 import fr.louissaglio.kimi.android.data.chat.ToolPayloads
 import fr.louissaglio.kimi.android.data.chat.ToolPreview
 import fr.louissaglio.kimi.android.data.chat.Turn
 import fr.louissaglio.kimi.android.data.chat.agentNextStepOf
 import fr.louissaglio.kimi.android.data.chat.agentResumeHintOf
-import fr.louissaglio.kimi.android.data.chat.agentTaskIdOf
 import fr.louissaglio.kimi.android.data.chat.bashTaskIdOf
 import fr.louissaglio.kimi.android.data.chat.bashTimeoutOf
 import kotlinx.serialization.SerializationException
@@ -35,9 +36,18 @@ class ConversationRows {
 
     private var toolRows = HashMap<String, CachedTool>()
 
-    private class CachedTool(val item: Item.ToolCall, val turnRunning: Boolean, val row: ChatItem.ToolActivity)
+    private class CachedTool(
+        val item: Item.ToolCall,
+        val turnRunning: Boolean,
+        val spawnTask: TaskState?,
+        val row: ChatItem.ToolActivity,
+    )
 
-    fun rows(conversation: Conversation): List<ChatItem> {
+    /** [tasks] are the conversation's agent's own tasks: an `Agent` call without
+     * `agent_refs` yet finds its child through the task it spawned. */
+    fun rows(conversation: Conversation, tasks: Collection<TaskState> = emptyList()): List<ChatItem> {
+        val spawnTasks = tasks.filter { it.kind == TaskState.Kind.Subagent && it.parentToolCallId != null }
+            .associateBy { it.parentToolCallId }
         val rows = ArrayList<ChatItem>()
         val reused = HashMap<String, CachedTool>()
         for (turn in conversation.turns) {
@@ -79,12 +89,16 @@ class ConversationRows {
                     is Item.ToolCall -> if (item.name != TODO_LIST_TOOL_NAME) {
                         flushThinking()
                         val cached = toolRows[item.itemId]
-                        val row = if (cached != null && cached.item === item && cached.turnRunning == turn.running) {
+                        val spawnTask = spawnTasks[item.itemId]
+                        val row = if (
+                            cached != null && cached.item === item && cached.turnRunning == turn.running &&
+                            cached.spawnTask == spawnTask
+                        ) {
                             cached.row
                         } else {
-                            toolRow(item, turn.running)
+                            toolRow(item, turn.running, spawnTask)
                         }
-                        reused[item.itemId] = CachedTool(item, turn.running, row)
+                        reused[item.itemId] = CachedTool(item, turn.running, spawnTask, row)
                         (group ?: mutableListOf<ChatItem.ToolActivity>().also { group = it }).add(row)
                     }
                     is Item.Other -> Unit
@@ -102,8 +116,9 @@ class ConversationRows {
     }
 
     /** A call still running in an ended turn was cut off with it. */
-    private fun toolRow(item: Item.ToolCall, turnRunning: Boolean): ChatItem.ToolActivity {
+    private fun toolRow(item: Item.ToolCall, turnRunning: Boolean, spawnTask: TaskState?): ChatItem.ToolActivity {
         val args = item.input ?: item.inputText.takeIf { it.isNotBlank() }?.let(::parseObject)
+        val child = item.agentRefs.firstOrNull { it.role == AgentRef.Role.Child }
         val status = when {
             item.running && turnRunning -> ToolStatus.Running
             item.running || item.outcome != Turn.Outcome.Completed -> ToolStatus.Error
@@ -120,6 +135,8 @@ class ConversationRows {
             payload = ToolPayloads.of(item.name, args),
             agentCall = item.display?.agentCall(),
             media = item.media,
+            subagentId = if (item.name == AGENT_TOOL_NAME) child?.agentId ?: spawnTask?.childAgentId else null,
+            agentTaskId = if (item.name == AGENT_TOOL_NAME) child?.taskId ?: item.taskId ?: spawnTask?.taskId else null,
         ).enriched()
     }
 
@@ -165,30 +182,18 @@ private fun ToolDisplay.agentCall(): AgentCallDisplay? {
     return AgentCallDisplay(name, prompt.orEmpty(), background)
 }
 
-/**
- * Every [ChatItem.ToolActivity] field derived from the call's name, input and result
- * text: the sub-agent and task links, the continuation hints and the bash timeout.
- * First writer wins: a field already set is never overwritten.
- */
-internal fun ChatItem.ToolActivity.enriched(
-    name: String = this.name,
-    input: String = this.input,
-    output: String = this.output,
-): ChatItem.ToolActivity {
+/** Every [ChatItem.ToolActivity] field derived from the call's name, input and result
+ * text: the background bash task, the continuation hints and the bash timeout. */
+private fun ChatItem.ToolActivity.enriched(): ChatItem.ToolActivity {
     val timeout = bashTimeoutOf(name, input)
     return copy(
-        subagentId = subagentId ?: agentResultSubagentId(name, output),
         bashTaskId = bashTaskId ?: bashTaskIdOf(name, output),
-        agentTaskId = agentTaskId ?: agentTaskIdOf(name, output),
         resumeHint = resumeHint ?: agentResumeHintOf(name, output),
         nextStep = nextStep ?: agentNextStepOf(name, output),
         timeoutSeconds = timeoutSeconds ?: timeout?.seconds,
         timeoutDisabled = timeoutDisabled || (timeout?.disabled == true),
     )
 }
-
-/** Line prefix of the linkage marker in an `Agent` call's result text. */
-private const val AGENT_ID_PREFIX = "agent_id: "
 
 /** The footer of a turn that stopped early, by its `end_reason`. Null, an absent or
  * unknown reason, shows no footer. */
@@ -201,16 +206,3 @@ internal fun turnEndCopy(endReason: String?, errorMessage: String? = null): Stri
     "blocked" -> "Stopped: blocked"
     else -> null
 }
-
-/** The `agent_id:` marker of an `Agent` call's result text: the first line of a
- * foreground run's result, after the task fields of a background one. */
-private fun agentResultSubagentId(name: String, output: String): String? =
-    if (name != AGENT_TOOL_NAME) {
-        null
-    } else {
-        output.lineSequence()
-            .firstOrNull { it.startsWith(AGENT_ID_PREFIX) }
-            ?.removePrefix(AGENT_ID_PREFIX)
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-    }

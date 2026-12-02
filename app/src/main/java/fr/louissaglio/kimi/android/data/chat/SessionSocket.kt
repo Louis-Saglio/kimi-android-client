@@ -56,7 +56,9 @@ import okhttp3.WebSocketListener
  *
  * Observing a session holds its connection: the first observer opens it, and it
  * closes [CLOSE_DELAY_MILLIS] after the last one leaves, so moving between the
- * screens of a session costs no reconnect. The connection outlives its observers on
+ * screens of a session costs no reconnect. Another agent is parked as long after its
+ * last observer leaves: still subscribed and its state kept, so a page stopped and
+ * started again (rotation, a trip to the home screen) shows it at once. The connection outlives its observers on
  * purpose, which is why it runs on the application scope. A dropped connection
  * reconnects with backoff and subscribes again; the state stays meanwhile, and the
  * next `turns` frame replaces the conversation.
@@ -98,8 +100,12 @@ class SessionSocket @Inject constructor(
 
         var holders = 0
 
-        /** Observed agents other than the main agent, which is always subscribed. */
+        /** Subscribed agents other than the main agent, which always is, by observer
+         * count; a parked agent counts 0. */
         val agentHolders = HashMap<String, Int>()
+
+        /** The pending unsubscribe of each parked agent. */
+        val parked = HashMap<String, Job>()
 
         /** The settings of the latest holder: a reload connects with them. */
         var settings: ServerSettings? = null
@@ -176,8 +182,10 @@ class SessionSocket @Inject constructor(
             if (session.holders == 0 || settings == null) return
             val live = session.live
             if (agentId != MAIN_AGENT_ID && live != null) {
-                unsubscribe(live, sessionId, listOf(agentId))
-                subscribe(live, sessionId, listOf(agentId), opening = false)
+                if (agentId in session.agentHolders) {
+                    unsubscribe(live, sessionId, listOf(agentId))
+                    subscribe(live, sessionId, listOf(agentId), opening = false)
+                }
                 return
             }
             val previous = session.connectionJob
@@ -221,7 +229,7 @@ class SessionSocket @Inject constructor(
     /** A null [page] is a read that was cancelled. */
     private fun finishLoadingOlder(session: Session, agentId: String, pagesAtStart: Int?, page: Result<Conversation>?) {
         synchronized(session) {
-            // An agent no longer observed is not brought back.
+            // An agent no longer subscribed is not brought back.
             if (agentId !in session.state.value.agents) return
             val older = page?.getOrNull()?.takeIf { session.pagesReceived[agentId] == pagesAtStart }
             val error = page?.exceptionOrNull()
@@ -246,9 +254,10 @@ class SessionSocket @Inject constructor(
             session.closeJob?.cancel()
             session.closeJob = null
             if (agentId != MAIN_AGENT_ID) {
-                val count = session.agentHolders[agentId] ?: 0
-                session.agentHolders[agentId] = count + 1
-                if (count == 0) session.live?.let { subscribe(it, sessionId, listOf(agentId), opening = false) }
+                session.parked.remove(agentId)?.cancel()
+                val count = session.agentHolders[agentId]
+                session.agentHolders[agentId] = (count ?: 0) + 1
+                if (count == null) session.live?.let { subscribe(it, sessionId, listOf(agentId), opening = false) }
             }
             if (session.connectionJob?.isActive != true) {
                 // Cleared before the first value reaches the new holder.
@@ -262,14 +271,9 @@ class SessionSocket @Inject constructor(
     private fun letGo(sessionId: String, session: Session, agentId: String) {
         synchronized(session) {
             if (agentId != MAIN_AGENT_ID) {
-                val count = (session.agentHolders[agentId] ?: 1) - 1
-                if (count > 0) {
-                    session.agentHolders[agentId] = count
-                } else {
-                    session.agentHolders.remove(agentId)
-                    session.live?.let { unsubscribe(it, sessionId, listOf(agentId)) }
-                    session.state.update { it.copy(agents = it.agents - agentId) }
-                }
+                val count = ((session.agentHolders[agentId] ?: 1) - 1).coerceAtLeast(0)
+                session.agentHolders[agentId] = count
+                if (count == 0) session.parked[agentId] = scope.launch { unpark(sessionId, session, agentId) }
             }
             session.holders--
             if (session.holders == 0) {
@@ -284,6 +288,17 @@ class SessionSocket @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun unpark(sessionId: String, session: Session, agentId: String) {
+        delay(CLOSE_DELAY_MILLIS)
+        synchronized(session) {
+            if (session.agentHolders[agentId] != 0) return
+            session.parked.remove(agentId)
+            session.agentHolders.remove(agentId)
+            session.live?.let { unsubscribe(it, sessionId, listOf(agentId)) }
+            session.state.update { it.copy(agents = it.agents - agentId) }
         }
     }
 
@@ -320,6 +335,7 @@ class SessionSocket @Inject constructor(
             }
             session.closeJob?.cancel()
             session.connectionJob?.cancel()
+            session.parked.values.forEach { it.cancel() }
             sessions.remove(sessionId, session)
         }
     }

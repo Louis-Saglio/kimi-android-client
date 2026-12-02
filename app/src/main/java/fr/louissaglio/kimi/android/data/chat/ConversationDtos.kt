@@ -77,6 +77,15 @@ data class ItemDto(
     @SerialName("task_id") val taskId: String? = null,
     @SerialName("interaction_id") val interactionId: String? = null,
     @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("agent_refs") val agentRefs: List<AgentRefDto>? = null,
+)
+
+@Serializable
+data class AgentRefDto(
+    @SerialName("agent_id") val agentId: String = "",
+    val role: String = "",
+    @SerialName("swarm_index") val swarmIndex: Int? = null,
+    @SerialName("task_id") val taskId: String? = null,
 )
 
 @Serializable

@@ -38,17 +38,9 @@ annotation class MainImmediateDispatcher
 @Retention(AnnotationRetention.BINARY)
 annotation class DefaultDispatcher
 
-@Qualifier
-@Retention(AnnotationRetention.BINARY)
-annotation class StreamCoalesceWindowMillis
-
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
-
-    @Provides
-    @StreamCoalesceWindowMillis
-    fun provideStreamCoalesceWindowMillis(): Long = 100L
 
     @Provides
     @MainImmediateDispatcher

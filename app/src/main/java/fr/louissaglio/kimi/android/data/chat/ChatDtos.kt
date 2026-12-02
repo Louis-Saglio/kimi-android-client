@@ -2,7 +2,6 @@ package fr.louissaglio.kimi.android.data.chat
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -206,8 +205,7 @@ data class InteractionFrame(
     val request: JsonObject? = null,
 )
 
-/** Snake_case, unlike the transcript's camelCase [TranscriptApprovalRequestDto].
- * Without [toolInputDisplay] the card falls back to [action]. */
+/** Without [toolInputDisplay] the card falls back to [action]. */
 @Serializable
 data class ApprovalInteractionRequestDto(
     @SerialName("tool_name") val toolName: String = "",
@@ -228,8 +226,8 @@ data class ToolInputDisplayDto(
     val path: String? = null,
 )
 
-/** On the `interaction` frame [toolCallId] is absent: only the transcript entity's
- * request carries it. Neither names the asking agent; the frame's `agent_id` does. */
+/** The `interaction` frame's own `tool_call_id` wins over [toolCallId]. The frame's
+ * `agent_id` names the asking agent. */
 @Serializable
 data class QuestionRequestDto(
     @SerialName("tool_call_id") val toolCallId: String = "",
@@ -253,57 +251,6 @@ data class QuestionOptionDto(
     val description: String? = null,
 )
 
-// GET /api/v1/sessions/{id}/transcript: a cold session omits the warm-only fields, so
-// everything outside the core key set is optional.
-
-@Serializable
-data class TranscriptData(
-    @SerialName("agent_id") val agentId: String = "",
-    val items: List<TranscriptItemDto> = emptyList(),
-    @SerialName("has_more") val hasMore: Boolean = false,
-    // Session-wide and unpaginated, shipped with every page. `interactions` includes
-    // ended ones.
-    val interactions: List<InteractionEntityDto> = emptyList(),
-    @SerialName("pending_interactions") val pendingInteractions: List<String> = emptyList(),
-    val prompts: List<PromptEntityDto> = emptyList(),
-    val agents: List<TranscriptAgentDto> = emptyList(),
-    val seq: Long? = null,
-)
-
-/** A prompt entity of the transcript page. */
-@Serializable
-data class PromptEntityDto(
-    val promptId: String = "",
-    val status: String = "",
-)
-
-/** An interaction entity of the transcript page, ended ones included. [request] stays
- * raw: its shape differs per [interactionKind] (camelCase approval, snake_case
- * question). */
-@Serializable
-data class InteractionEntityDto(
-    val interactionId: String = "",
-    val interactionKind: String = "",
-    val toolCallId: String? = null,
-    val state: String = "",
-    val request: JsonObject? = null,
-)
-
-@Serializable
-data class TranscriptAgentDto(
-    val agentId: String = "",
-    val type: String = "",
-    val parentAgentId: String? = null,
-)
-
-@Serializable
-data class TranscriptApprovalRequestDto(
-    val toolName: String = "",
-    val action: String = "",
-    val display: ToolInputDisplayDto? = null,
-    val agentId: String? = null,
-)
-
 // GET /api/v1/sessions/{id}/prompts
 
 @Serializable
@@ -319,57 +266,4 @@ data class QueuePromptDto(
     val status: String = "",
     val content: List<ContentPartDto> = emptyList(),
     @SerialName("created_at") val createdAt: String? = null,
-)
-
-/** [kind] is `turn` or `marker`, each filling only its own fields. Markers are never
- * rendered. */
-@Serializable
-data class TranscriptItemDto(
-    val kind: String = "",
-    val turnId: String = "",
-    val ordinal: Int = 0,
-    val state: String = "",
-    val origin: TranscriptOriginDto? = null,
-    // Only on user-origin turns.
-    val prompt: String? = null,
-    val steps: List<TranscriptStepDto> = emptyList(),
-    val markerId: String? = null,
-    val marker: String? = null,
-)
-
-@Serializable
-data class TranscriptOriginDto(
-    val kind: String = "",
-    // Only on kind "task", whose `status` and `notificationId` stay inside `payload`.
-    val taskId: String? = null,
-    val payload: JsonObject? = null,
-)
-
-@Serializable
-data class TranscriptStepDto(
-    val kind: String = "",
-    val stepId: String = "",
-    val turnId: String = "",
-    val ordinal: Int = 0,
-    val state: String = "",
-    val frames: List<TranscriptFrameDto> = emptyList(),
-)
-
-@Serializable
-data class TranscriptFrameDto(
-    val kind: String = "",
-    val frameId: String = "",
-    val text: String? = null,
-    // "assistant" observed; "user" would be a nudge.
-    val role: String? = null,
-    val toolCallId: String? = null,
-    val name: String? = null,
-    val state: String? = null,
-    val input: JsonObject? = null,
-    // Warm sessions only.
-    val inputText: String? = null,
-    val display: JsonObject? = null,
-    val progress: JsonObject? = null,
-    // A string for shell-style tools, a JSON value for structured ones.
-    val output: JsonElement? = null,
 )

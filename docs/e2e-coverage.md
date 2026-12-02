@@ -70,7 +70,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | The permission mode stays with the session | 141, 165 | ✅ `ApprovalTest` |
 | A plan review card shows the plan; approving it ends planning | 173 | ✅ `ApprovalTest` |
 | Stop while an approval card is up closes the card; the command does not run | 209 | ✅ `ApprovalTest` |
-| A sub-agent's approval carries its badge | 139, 156 | ✅ `AgentWorkTest` |
+| A sub-agent's approval names the asking sub-agent | 139, 156, 202 | ✅ `AgentWorkTest` |
 
 ## Questions
 
@@ -111,10 +111,10 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | The todo widget follows the agent's list | 042, 178 | ✅ `AgentWorkTest` |
 | A background command shows in the jobs pill and sheet | 092, 094, 162, 179 | ✅ `AgentWorkTest` |
 | A job's screen streams its output until it ends; a job stops from the sheet | 096, 097, 180 | ✅ `AgentWorkTest` |
-| A sub-agent spawn row opens its live page | 044, 045, 157, 182 | ✅ `AgentWorkTest` |
-| A finished sub-agent's page offers Continue with its resume call | 158 | ✅ `AgentWorkTest` |
-| A foreground agent can be sent to the background | 138 | ✅ `AgentWorkTest` |
-| Swarm mode on, a swarm shows its members and progress | 134–136, 140, 174 | ✅ `AgentWorkTest` |
+| A sub-agent spawn row opens its live page, which keeps its content across a trip to the home screen and loads again once left | 044, 045, 157, 182, 202 | ✅ `AgentWorkTest` |
+| A finished sub-agent's page offers Continue with its resume call | 158, 202 | ✅ `AgentWorkTest` |
+| A foreground agent can be sent to the background | 138, 202 | ✅ `AgentWorkTest` |
+| Swarm mode on, a swarm shows its members and progress | 134–136, 140, 174, 202 | ✅ `AgentWorkTest` |
 | A swarm member can be stopped | 137 | ❌ `AgentWorkTest` (`@Ignore`): fails on 2.5.3, see gaps |
 
 ## Deferred
@@ -144,9 +144,9 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 ## Migration to server 2.8.1
 
-The bench is pinned to server 2.8.1, the latest. The chat speaks its
-conversation protocol (ticket 198); the session list, the sub-agent pages and a
-few routes still speak 2.5.3. The suite passes 55 scenarios out of 69 (13 fail,
-1 is ignored). Each failing scenario is named in the acceptance criteria of the
+The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
+pages speak its conversation protocol (tickets 198, 199 and 202); the session
+list and a few routes still speak 2.5.3. The suite passes 62 scenarios out of 70
+(7 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

@@ -42,29 +42,38 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import fr.louissaglio.kimi.android.data.chat.AGENT_SWARM_TOOL_NAME
+import fr.louissaglio.kimi.android.data.chat.AgentState
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
+import fr.louissaglio.kimi.android.data.chat.Item
+import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
 import fr.louissaglio.kimi.android.data.chat.TaskControl
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import fr.louissaglio.kimi.android.data.toUserMessage
+import fr.louissaglio.kimi.android.di.DefaultDispatcher
 import fr.louissaglio.kimi.android.navigation.Swarm
 import fr.louissaglio.kimi.android.ui.common.EmptyState
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** No fetch: the roster comes from [SubagentStreamStore]. It holds the session's
- * connection while started, for the member stops. */
+/** The roster is the main agent's state: the swarm call and the members' tasks,
+ * received while the page is started. */
 @HiltViewModel
 class SwarmViewModel @Inject constructor(
-    private val subagentStore: SubagentStreamStore,
     private val chatRepository: ChatRepository,
     private val settingsRepository: SettingsRepository,
     savedStateHandle: SavedStateHandle,
+    @DefaultDispatcher
+    private val dispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val routeArgs: Swarm = savedStateHandle.toRoute()
@@ -72,13 +81,13 @@ class SwarmViewModel @Inject constructor(
     private val sessionId: String = routeArgs.sessionId
     private val toolCallId: String = routeArgs.toolCallId
 
-    /** [description] is null until the call's args reach the store. [stoppingMemberIds]
-     * keeps an id after a successful stop too, until the member turns terminal. */
+    /** [description] is null until the call's arguments arrive. [stoppingMemberIds]
+     * keeps an id after a successful stop too, until the member ends. */
     data class UiState(
         val sessionId: String,
         val toolCallId: String,
         val description: String? = null,
-        val members: List<SubagentStreamStore.SubagentState> = emptyList(),
+        val members: List<SwarmMember> = emptyList(),
         val stoppingMemberIds: Set<String> = emptySet(),
     )
 
@@ -94,39 +103,52 @@ class SwarmViewModel @Inject constructor(
     val uiState: StateFlow<UiState>
         field = MutableStateFlow(UiState(sessionId = sessionId, toolCallId = toolCallId))
 
-    init {
-        viewModelScope.launch {
-            subagentStore.swarmMembers(sessionId, toolCallId).collect { members ->
-                uiState.update { it.copy(members = members) }
-            }
-        }
-        viewModelScope.launch {
-            subagentStore.swarmDescription(sessionId, toolCallId).collect { description ->
-                uiState.update { it.copy(description = description) }
-            }
-        }
-    }
+    /** Used on [dispatcher] only. */
+    private val swarmRosters = SwarmRosters()
 
-    /** The member stops need the session's connection: it is held while started. */
-    private var holdJob: CoroutineJob? = null
+    /** Observing the session holds its connection, which the member stops need. */
+    private var sessionJob: CoroutineJob? = null
 
     fun onScreenStarted() {
-        if (holdJob?.isActive == true) return
-        holdJob = viewModelScope.launch {
-            chatRepository.holdSession(settingsRepository.current(), sessionId)
+        if (sessionJob?.isActive == true) return
+        sessionJob = viewModelScope.launch {
+            chatRepository.observeSession(settingsRepository.current(), sessionId)
+                .throttleLatest(ROWS_INTERVAL_MILLIS)
+                .map { state -> roster(state.agent(MAIN_AGENT_ID)) }
+                .flowOn(dispatcher)
+                .collect { (description, members) ->
+                    uiState.update { current ->
+                        current.copy(
+                            description = description ?: current.description,
+                            members = members,
+                            stoppingMemberIds = current.stoppingMemberIds.filterTo(HashSet()) { id ->
+                                members.any { it.agentId == id && it.status.isRunning }
+                            },
+                        )
+                    }
+                }
         }
     }
 
     fun onScreenStopped() {
-        holdJob?.cancel()
-        holdJob = null
+        sessionJob?.cancel()
+        sessionJob = null
+    }
+
+    /** Without the call in the loaded turns, the members are the tasks it spawned. */
+    private fun roster(main: AgentState): Pair<String?, List<SwarmMember>> {
+        val children = main.childTasks()
+        val call = main.conversation?.turns?.asReversed()?.firstNotNullOfOrNull { turn ->
+            turn.items.firstOrNull { it.itemId == toolCallId } as? Item.ToolCall
+        } ?: Item.ToolCall(toolCallId, running = true, outcome = null, name = AGENT_SWARM_TOOL_NAME)
+        return call.descriptionArgument() to swarmRosters.of(call, children)
     }
 
     /** No optimistic status flip: the member settles when its ended task state (outcome
      * `killed`) or the call's result lands. An already-ended member replies with code 0. */
     fun onStopMember(memberId: String) {
-        val member = uiState.value.members.firstOrNull { it.id == memberId } ?: return
-        if (!member.stoppable || member.id in uiState.value.stoppingMemberIds) return
+        val member = uiState.value.members.firstOrNull { it.agentId == memberId } ?: return
+        if (!member.stoppable || member.agentId in uiState.value.stoppingMemberIds) return
         val taskId = member.taskId ?: return
         uiState.update { it.copy(stoppingMemberIds = it.stoppingMemberIds + memberId) }
         viewModelScope.launch {
@@ -225,12 +247,12 @@ internal fun SwarmContent(
                         }
                     }
                     LazyColumn(Modifier.fillMaxSize()) {
-                        items(uiState.members, key = { it.id }) { member ->
+                        items(uiState.members, key = { it.agentId }) { member ->
                             SwarmMemberRow(
                                 member,
-                                stopping = member.id in uiState.stoppingMemberIds,
-                                onClick = { onOpenSubagent(member.id) },
-                                onStop = { onStopMember(member.id) },
+                                stopping = member.agentId in uiState.stoppingMemberIds,
+                                onClick = { onOpenSubagent(member.agentId) },
+                                onStop = { onStopMember(member.agentId) },
                             )
                         }
                     }
@@ -243,7 +265,7 @@ internal fun SwarmContent(
 /** A ghost member (backfilled, `not_started`) has no sub-agent page to open. */
 @Composable
 private fun SwarmMemberRow(
-    member: SubagentStreamStore.SubagentState,
+    member: SwarmMember,
     stopping: Boolean,
     onClick: () -> Unit,
     onStop: () -> Unit,
@@ -260,7 +282,7 @@ private fun SwarmMemberRow(
         SubagentStatusChip(member.status)
         Column(Modifier.weight(1f)) {
             Text(
-                text = member.description.ifBlank { member.name }.ifBlank { member.id },
+                text = member.description.ifBlank { member.agentId },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,

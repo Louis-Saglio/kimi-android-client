@@ -558,7 +558,6 @@ private fun ChatContent(
                 TodoJobsDock(
                     todos = uiState.todos,
                     jobs = uiState.jobs,
-                    items = uiState.items,
                     onOpenSubagent = onOpenSubagent,
                     onOpenJob = onOpenJob,
                     onCancelJob = onCancelJob,

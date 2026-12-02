@@ -124,15 +124,6 @@ fun bashTaskIdOf(toolName: String, output: String): String? {
     return id?.takeIf { it.startsWith("bash-") }
 }
 
-/** A background spawn's result starts with `task_id: agent-…`; a foreground one starts
- * with `agent_id:`. */
-fun agentTaskIdOf(toolName: String, output: String): String? {
-    if (toolName != AGENT_TOOL_NAME) return null
-    val id = TASK_ID.find(output.lineSequence().firstOrNull().orEmpty())
-        ?.groupValues?.get(1)
-    return id?.takeIf { it.startsWith("agent-") }
-}
-
 /** The tool schema's default, not observable on the wire. */
 const val DEFAULT_BACKGROUND_BASH_TIMEOUT_SECONDS = 600
 

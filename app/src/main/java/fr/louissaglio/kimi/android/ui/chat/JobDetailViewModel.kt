@@ -22,7 +22,9 @@ import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,7 +39,6 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class JobDetailViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
-    private val subagentStore: SubagentStreamStore,
     private val settingsRepository: SettingsRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -49,8 +50,8 @@ class JobDetailViewModel @Inject constructor(
 
     private val ownerAgentId: String? = routeArgs.ownerAgentId
 
-    /** A sub-agent-owned task: its status comes from [SubagentStreamStore], with no
-     * output and no Stop. */
+    /** A sub-agent-owned task: its status comes from its agent's tasks, received while
+     * the page is started, with no output and no Stop. */
     private val storeBacked = ownerAgentId != null && ownerAgentId != MAIN_AGENT_ID
 
     /** [status] is null until a task state is seen; [budgetSeconds] null means no
@@ -69,6 +70,9 @@ class JobDetailViewModel @Inject constructor(
         val timedOut: Boolean = false,
         val storeBacked: Boolean = false,
         val isLoading: Boolean = false,
+        /** The task ended unseen: its agent's tasks, received after the page opened,
+         * no longer list it. */
+        val outcomeUnknown: Boolean = false,
     )
 
     val uiState: StateFlow<UiState>
@@ -113,30 +117,32 @@ class JobDetailViewModel @Inject constructor(
     private var watchRetries = 0
 
     init {
-        if (storeBacked) {
-            collectStoreJob()
-        } else {
+        if (!storeBacked) {
             collectTaskOutput()
             collectTaskFrames()
             collectConnection()
         }
     }
 
-    private fun collectStoreJob() {
-        val owner = ownerAgentId ?: return
-        viewModelScope.launch {
-            subagentStore.entry(sessionId, owner).collect { entry ->
-                val job = entry?.jobs?.firstOrNull { it.taskId == taskId } ?: return@collect
-                uiState.update {
-                    it.copy(
-                        status = job.status,
-                        startedAt = job.startedAt,
-                        completedAt = job.endedAt,
-                        timedOut = it.timedOut || job.timedOut,
-                    )
+    /** Observing the owner subscribes it, so its tasks arrive. Its `task.list` lists
+     * running tasks only and comes before its `turns` page: a task absent once the page
+     * is in ended while nobody was subscribed. */
+    private suspend fun observeOwnerTask(owner: String) {
+        chatRepository.observeSession(settingsRepository.current(), sessionId, owner)
+            .map { state -> state.agent(owner).let { it.tasks[taskId] to (it.conversation != null) } }
+            .distinctUntilChanged()
+            .collect { (task, loaded) ->
+                when {
+                    task != null -> uiState.update { it.withTask(task).copy(output = null, outcomeUnknown = false) }
+                    loaded -> uiState.update { current ->
+                        if (current.status == null || current.status == Job.Status.Running) {
+                            current.copy(status = null, outcomeUnknown = true)
+                        } else {
+                            current
+                        }
+                    }
                 }
             }
-        }
     }
 
     /** A task that ended before the subscription never gets a frame: the server does
@@ -244,8 +250,9 @@ class JobDetailViewModel @Inject constructor(
 
     fun onScreenStarted() {
         if (holdJob?.isActive != true) {
+            val owner = ownerAgentId?.takeIf { storeBacked }
             holdJob = viewModelScope.launch {
-                chatRepository.holdSession(settingsRepository.current(), sessionId)
+                if (owner != null) observeOwnerTask(owner) else chatRepository.holdSession(settingsRepository.current(), sessionId)
             }
         }
         if (storeBacked) return

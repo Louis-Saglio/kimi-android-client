@@ -11,7 +11,7 @@ import javax.inject.Singleton
 import kotlinx.serialization.Serializable
 
 /** docs/server-api.md → Turn file history. `turn_id` is the main agent's 0-based turn
- * index, the transcript's `ordinal`. */
+ * index, the turn's `ordinal`. */
 @Singleton
 class FileHistoryApi @Inject constructor(
     private val api: ApiClient,

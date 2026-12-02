@@ -19,15 +19,6 @@ class ChatRepository @Inject constructor(
     private val activity: SessionActivityStore,
 ) {
 
-    /** A null [beforeTurn] fetches the newest page. */
-    suspend fun getTranscript(
-        settings: ServerSettings,
-        sessionId: String,
-        agentId: String,
-        beforeTurn: String?,
-        pageSize: Int,
-    ): Result<TranscriptPage> = chatApi.transcript(settings, sessionId, agentId, beforeTurn, pageSize)
-
     suspend fun downloadFile(settings: ServerSettings, fileId: String): Result<FileDownload> =
         chatApi.downloadFile(settings, fileId)
 
@@ -219,9 +210,10 @@ class ChatRepository @Inject constructor(
         fileHistory.getContent(settings, sessionId, turnId, path, phase)
 
     /** Collecting it holds the session's connection, shared with every other
-     * observer of the session; it closes a few seconds after the last one stops. */
-    fun observeSession(settings: ServerSettings, sessionId: String): Flow<SessionState> =
-        socket.observe(settings, sessionId)
+     * observer of the session; it closes a few seconds after the last one stops.
+     * An [agentId] other than the main agent is received while it is observed. */
+    fun observeSession(settings: ServerSettings, sessionId: String, agentId: String = MAIN_AGENT_ID): Flow<SessionState> =
+        socket.observe(settings, sessionId, agentId)
 
     /** Only the notices that arrive while collected. */
     fun observeNotices(sessionId: String): Flow<SessionNotice> = socket.observeNotices(sessionId)
@@ -230,8 +222,8 @@ class ChatRepository @Inject constructor(
      * (task controls) but not the session's state. */
     suspend fun holdSession(settings: ServerSettings, sessionId: String): Nothing = socket.hold(settings, sessionId)
 
-    /** Loads the main conversation again after a failure. */
-    fun reloadSession(sessionId: String) = socket.reload(sessionId)
+    /** Loads [agentId]'s conversation again after a failure. */
+    fun reloadSession(sessionId: String, agentId: String = MAIN_AGENT_ID) = socket.reload(sessionId, agentId)
 
     /** Puts the page before the first turn held of [agentId]'s conversation ahead of it,
      * in the session's state; [AgentState.loadingOlder] is set meanwhile. */

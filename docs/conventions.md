@@ -14,29 +14,32 @@
 - `data/chat/` — `ChatRepository` is a thin facade over `ChatApi` (REST verbs),
   `FileHistoryApi` (the turn file-history REST routes, ticket 149 —
   `GET .../file-history/changes?turn_id=N` → domain `TurnFileChanges`/`FileChange`;
-  `turn_id` is the main transcript's ordinal, and `binary`/`oversize` rows have no
+  `turn_id` is the main agent's turn ordinal, and `binary`/`oversize` rows have no
   comparable content; ticket 150 adds
   `GET .../file-history/content?turn_id=N&path=<p>&phase=start|end` → domain
   `FileContent?` — null when the file did not exist at that phase, the path
   URL-encoded as the query param),
-  `SessionSocket` (the session WebSocket and the state it keeps —
-  `docs/conversation-store.md` is the design: one connection per session,
+  `SessionSocket` (the session WebSocket and the state it keeps, modelled on the
+  server's web client: one connection per session,
   shared by every screen that collects `observe(settings, sessionId, agentId)`;
   the first collector opens it on the application scope and it closes 5 s after
   the last one leaves, so chat → page → chat costs no reconnect. Each connection
   answers every bare `{"type":"ping"}` with `{"type":"pong"}`, sends one flat
   `subscribe` (`request_id`, `session_id`, `agent_ids`: main plus every other
   agent being observed; a later observer of another agent adds it with a second
-  `subscribe` and its last observer sends `unsubscribe`) and matches each
+  `subscribe`; when its last observer leaves it is parked, still subscribed and
+  its state kept, and `unsubscribe` follows 5 s later unless an observer comes
+  back) and matches each
   `response` by `request_id`: code 0 opens the session (and resets the
   reconnect backoff), `40401` ends the connection for good with
   `SessionState.failure = DataError.SessionNotFound`, `40001` and `40930` the
   same way with `DataError.Api` (the web client's final codes), any other code
   ends the attempt; task-control replies go through the same place. A drop
   reconnects with backoff and subscribes again; the state stays meanwhile.
-  `hold` keeps the connection without receiving the state (the job, swarm and
-  sub-agent pages), and `reload` loads a failed conversation again (the chat's
-  Retry: a new connection for the main agent, a new `subscribe` for another).
+  `hold` keeps the connection without receiving the state (the job page of a
+  main-agent task), and `reload` loads a failed conversation again (the chat's
+  and the sub-agent page's Retry: a new connection for the main agent, a new
+  `subscribe` for another).
   A `turns` frame that does not decode is a load failure, not a silent drop. The state is a `SessionState` (`data/chat/SessionState.kt`): the
   connection status, the pending approvals and questions (`interaction`
   frames: `pending` upserts in place, `ended` removes — `ChatMessageMapper.
@@ -47,10 +50,14 @@
   it no longer names; ended tasks stay). The conversation frames
   (`ConversationDtos.kt` → `ConversationMapper` → the domain
   `ConversationFrame`) are applied by the pure `Conversation?.apply` in
-  `Conversation.kt`, by the client rules of docs/server-api.md → Conversation
-  and the design note's rule 1; frames before the agent's first `turns` page are
-  dropped. `notice` frames are events (`observeNotices`). The state of left
-  sessions is bounded by an LRU: `SubagentStreamStore.release` →
+  `Conversation.kt`, by the client rules of docs/server-api.md → Conversation;
+  frames before the agent's first `turns` page are dropped, a `turns` page keeps
+  the older turns it joins by its first `turn_id` (the doc's Reconnecting
+  section says to discard them; the web client keeps them, and so does the app:
+  a phone reconnects every time it comes back to the foreground), and
+  `turns.failed` is kept as the agent's `loadFailure` until the next page, so a
+  screen opened after it shows the failure. `notice` frames are events (`observeNotices`). The state of left
+  sessions is bounded by an LRU: `ChatViewModel.onCleared` →
   `ChatRepository.releaseSession` → `SessionSocket.release` keeps the 5 most
   recently left sessions, so a recent session's ended task still shows on its
   job screen, and drops older ones whole; one still held is dropped when its
@@ -69,8 +76,7 @@
   (`ChatApi.postApprovalDecision`: `{"kind":"approval","decision":…}`;
   `answerQuestion`: `{"kind":"question","answers":{…}}`; `dismissQuestion`:
   `{"kind":"question","dismissed":true}`); the cards close on the `ended`
-  frame, never on the POST response. `SessionEvent` (`ChatEvents.kt`) is what
-  the sub-agent page's old classes are built on; nothing produces it),
+  frame, never on the POST response),
   `ModelsRepository` (models/config caches; catalog items map their optional
   `upgrade` retirement guidance — ticket 166 — and its `clientConfigs` fetches
   the two named cloud policies, `model_switch_confirm`/`effort_switch_confirm`,
@@ -97,24 +103,14 @@
   subscribe's first `agent` frame and follows every later one unless an unsent
   toggle is in force (`pendingSwarmPick`, cleared by the send that carries it);
   `ChatApi.postPrompt` ALWAYS sends `swarm_mode` — true and false alike, since an
-  omitted field leaves the server's mode unchanged — on sends and steers), `ChatMessageMapper`
-  (DTO→domain; a tool result's `output` goes through ONE parse, `toolOutput` →
-  `ToolOutput(text, media)` (ticket 184 — server 2.5.1's media results), shared by
-  the history `tool_result` part, the REST transcript tool frame and the live fold:
-  a content-part array (every element a typed object, at least one
-  `text`/`image`/`video`) yields its text parts joined "\n" — a bare
-  `<image …>`/`</image>` wrapper tag dropped when the array carried media — plus one
-  `ToolMedia(fileId, kind, name?)` per `session_media` image/video part (other part
-  types and sources ignored); any other value keeps `formatDetail`'s rendering.
-  Likewise a tool FRAME's call rendering — name, preview, pretty input, raw args,
-  `agent_call` — is ONE derivation, `toolRendering` (ticket 185), shared by the
-  live fold's `ToolCallStarted` and the REST transcript's `TranscriptFrame.Tool`,
-  so a cold-start-seeded row and the live op that heals it render alike. The
-  media ride `Part.ToolResult`/`TranscriptFrame.Tool`/`ToolCallResult` to
-  `ChatItem.ToolActivity.media` under the output's merge rules; a tool call's raw
-  `args` JsonObject rides the domain/end-to-end
-  models — `tool_use` parts, `ToolCallStarted` events, transcript tool frames,
-  `ChatItem.ToolActivity` — and payload-derived display renderings live in
+  omitted field leaves the server's mode unchanged — on sends and steers),
+  `ChatMessageMapper` (the prompt queue's content and the `interaction` frame →
+  domain, the approval card's summary and plan) and `ConversationMapper` (a
+  `tool_call` item's `media[]` → `ToolMedia(fileId, kind)`, its `display` →
+  `ToolDisplay`, its `agent_refs` → `AgentRef`; its `output` is text, any other
+  JSON value pretty-printed by `ChatMessageMapper.formatDetail`). A tool call's
+  raw `input` JsonObject rides `Item.ToolCall` to `ChatItem.ToolActivity.args`,
+  and payload-derived display renderings live in
   `data/chat` helpers: `ToolPreview` for the row preview, `ToolDetailFields` for
   the expanded row's generic key/value args table, ticket 118, `ToolPayloads`
   for the typed per-tool payload parse (ticket 119 — `ToolPayload.Edit` first;
@@ -146,19 +142,19 @@
   above the generic args table). Ticket 135 adds `AgentSwarm` — the swarm call's
   `description` label plus its expected member total (the `items` /
   `resume_agent_ids` count), feeding the swarm card's aggregate. Ticket 157 adds
-  the `Agent` spawn row — the one display-driven row (the tool frame's
+  the `Agent` spawn row — the one display-driven row (the item's
   `display`, kind `agent_call`, carries
-  `agent_name`/`prompt`/`background`; history parts carry no display, so only
-  witnessed or cold-start-seeded rows — a running transcript turn's tool frame,
-  ticket 176 — get it): the row titles itself "{agent_name}
-  sub-agent", previews the prompt and badges a background spawn; the tap follows
-  the spawn's kind — the sub-agent page (foreground, the 045 link) or the job
-  screen (background, the result's `task_id: agent-…` head, the 096 treatment).
-  Ticket 158 adds `AgentResults` — the `Agent` result's continuation blocks
-  (0.43.0's foreground `resume_hint:`, 0.31.0's background `next_step:`/
-  `resume_hint:`), parsed verbatim onto the sub-agent record (independently of the
-  status precedence — the call's result is their only carrier) and, via `enriched`,
-  onto the spawn row: the finished sub-agent page (pinned above the dock) and a
+  `agent_name`/`prompt`/`background`): the row titles itself "{agent_name}
+  sub-agent", previews the prompt and badges a background spawn. Its link is
+  structured: the child is `agent_refs[]`' `child` entry, else the child of the
+  task whose `parent_tool_call_id` is the call (`ConversationRows.rows` takes the
+  agent's tasks for that), and the task is that entry's `task_id`, else the
+  call's own (null on a foreground call), else that task's. The tap opens the
+  sub-agent page, foreground or background; a background spawn whose child is
+  not known yet opens its task's job screen. `AgentResults` reads the `Agent`
+  result's continuation blocks (`resume_hint:`, and a background stub's
+  `next_step:`) verbatim, for the spawn row (via `enriched`) and the sub-agent
+  page (from its spawning call): the finished sub-agent page (pinned above the dock) and a
   settled spawn row (under the row) show the shared "Next step" section, whose
   Continue pre-fills the chat composer with the hint's suggested
   `Agent(resume="agent-N", prompt="…")` call — from the page, riding a nav result
@@ -292,7 +288,7 @@
   (`SessionNotFound`, `SearchDisabled`), never a code/message decoded in a ViewModel.
   Dispatchers are injected through the `di/AppModule.kt` qualifiers
   (`@MainImmediateDispatcher`, `@DefaultDispatcher`) where a class picks one itself;
-  `ApiClient`'s `Dispatchers.IO` and the sub-agent store's scope predate them.
+  `ApiClient`'s `Dispatchers.IO` predates them.
 - `ui/<screen>/` — screen composable + ViewModel. Chat building blocks live in
   `ui/chat/components/` (same package, `internal`; the
   `ModelPickerSheet` doubles as the Settings screen's server-default model/effort
@@ -358,8 +354,7 @@
   same diff palettes and stat the `+a −b` counts in the 119 idiom) is NOT staged
   through the store: it fetches from `FileHistoryApi`, and is entered from the chat
   overflow's "Files changed", which resolves the session's newest main turn at tap
-  time from the main transcript's ordinals (message history carries no turn ids,
-  so no per-turn timeline affordance exists). A comparable row's tap opens the
+  time: the last turn of the conversation the chat holds. A comparable row's tap opens the
   before/after viewer (ticket 150 — `TurnFileContent` route (session/turn/path,
   nothing staged), `TurnFileContentRoute`/`TurnFileContentScreen` in ui/chat, the
   same route/stateless split): both phases fetch in parallel on open with a
@@ -398,12 +393,12 @@
   `Jobs · finished/total` (finished = completed/cancelled/failed — the Todos
   done/total polarity); deliberate divergence from the web dock, whose pills
   vanish at zero. The pills and their sheets are shared UI:
-  `TodoJobsDock` (ui/chat) bundles the pill row, the sheet-open state, the
-  sheets and the sub-agent tap's timeline resolution (a transcript-healed job
-  has no `child_agent_id`); the chat mounts it above
-  the composer, the sub-agent page as its bottom bar — there with a null cancel
-  callback only (the sub-agent's own task controls are not wired yet): bash rows open the
-  job screen's store-backed mode (ticket 098), wired exactly like the chat's.
+  `TodoJobsDock` (ui/chat) bundles the pill row, the sheet-open state and the
+  sheets (a sub-agent job opens the page of its `child_agent_id`); the chat
+  mounts it above the composer, the sub-agent page as its bottom bar — there
+  with a null cancel callback only (the sub-agent's own task controls are not
+  wired yet): bash rows open the job screen's sub-agent mode, wired exactly
+  like the chat's.
   The job screen's main-agent mode (`JobDetailViewModel`) reads the socket's
   task record (`observeTask` — status, timestamps, description, command) and
   stops with `task.stop`; a task this process never saw keeps the route seeds
@@ -428,7 +423,12 @@
   it lands while the user watches; `JobOutputBlock` is one root Column carrying the
   caller's weight), which falls back
   to the ended frame's `result_summary`/`error` like a task with no streamed
-  text. The store-backed mode sends no watch.
+  text. The sub-agent mode (`JobDetail.ownerAgentId`, a task of a sub-agent)
+  observes that agent while started, so its tasks arrive, and shows the task's
+  status without output and without Stop; it sends no watch. A task that agent's
+  state does not list once its `turns` page is in ended while nobody was
+  subscribed (`task.list` lists running tasks only): the page reads "ended ·
+  outcome unknown".
   The live activity status line is a computed property, `UiState.activityStatus`:
   null unless `agentActiveSince` is set (the `agent` frame's `running`), then a
   pending approval → "Waiting for approval", a pending question → "Waiting for
@@ -485,140 +485,50 @@
   while a `turns` frame arrived is dropped. `AgentState.loadingOlder` drives the
   spinner overlay; a failed read leaves the turns as they are and the next
   approach of the top retries, except 40401, which becomes the agent's load
-  failure. `TranscriptColdStart` and the REST transcript reads remain for the
-  sub-agent page's classes only.
-- Sub-agent streams (045, state model reimplemented in 091). Nothing feeds the
-  store live: the session socket keeps a `SessionState` and produces no
-  `SessionEvent`, so a page shows what its REST fetch returns. Sub-agent-scoped
-  events route to
-  `SubagentStreamStore` (ui/chat, session-scoped singleton keyed by session, one
-  `SubagentRecord` per sub-agent — metadata (identity, task prompt, row link,
-  status) are first-class FIELDS, never rows in the replaceable timeline, so the
-  transcript fetch cannot wipe them; delta coalescing via the `DeltaCoalescer`
-  shared with ChatViewModel, ticket 065). Every source reaches the record through
-  one funnel method per source kind, writing only the fields it is authoritative
-  for (precedence high→low: the live spawn task frame pins `status` → result
-  text → transcript turn states; identity/prompt/link first-writer-wins): live
-  frames via `apply` (the FIRST turn's first `ContextSpliced` user message — an
-  `undo` marker splice since 175 — is the task prompt — lifted into `record.prompt`, never a timeline row; later splices
-  stay user bubbles), the transcript `agents` roster via `applyRoster`
-  (identity-only records, never touching an existing one), `Agent` calls from any
-  carrier (history rows, the cold start's messages page, the running transcript
-  turn's tool frames) via `applyAgentCall` (the subagent type, the task prompt,
-  the result's status/summary/continuation blocks),
-  transcript pages via `applyTranscriptPage`/`prependTranscriptPage`.
-  The spawn record (ticket 182 — 2.5.0 removed `subagent.*` and the snapshot
-  roster): every subagent-kind `task.list`/`task` entry, whoever owns it,
-  creates or updates the record its `child_agent_id` names (`applySpawnTask`):
-  the task id (first writer — the `task.stop`/`task.background` handle), the
-  `parent_tool_call_id` row link (registered in the link registry) and the owning
-  agent, the description and swarm index (first writer), `detached:true` →
-  `runInBackground` (never back), the model/effort pair when present, and the
-  status, pinned Live: running + `phase:"suspended"` → Suspended (`state_reason`
-  is the suspend cause), any other running phase → Working; ended → Completed /
-  Cancelled (`killed` — ticket 135, a stop is no failure) / Failed
-  (`failed`/`timed_out`/`lost`), `result_summary`/`error` riding along (the
-  summary stands in as the final bubble while the timeline is empty). A
-  `task.list` that no longer names a live-pinned running spawn of its owner
-  releases the pin (the ended frame was missed — the list holds running tasks
-  only), so the result/transcript heal lands. A child's own frames (its ops,
-  `todo`, `task`, `agent` — the socket emits a child's `agent` frame tagged with
-  its id; its model/effort update the record, its busy/permission render nothing)
-  create the record when they outrun the spawn frame. ChatViewModel forwards the
-  main-owned task frames to the store and then re-mines its `Agent` rows (the
-  fresh link names the record, the args fill type and prompt). The
-  `toolCallId → subagentIds` link registry lives in the store (learned from the
-  spawn task frames and result markers); ChatViewModel re-drives `store.linksFor`
-  into its timeline after every store-affecting apply. One-to-many since 134: an
-  `AgentSwarm` call's members all register under the call's toolCallId in
-  spawn-arrival order, `swarmMembers(sessionId, toolCallId)` serves them sorted by
-  `swarmIndex` (nulls last), and `applyAgentCall`'s AgentSwarm branch keeps the
-  call's own `description` label plus, since 136, the settled call's
-  `<agent_swarm_result>` heal (`SwarmResultParser` in data/chat — the upstream
-  render pinned from source, never captured live): members match by `agent_id`
-  (completed/failed/aborted → Completed/Failed/Cancelled, the member's
-  stop_reason riding as the record's error line) at the Result precedence tier.
-  Ticket 137 refined that tier's rule: TERMINAL pins keep winning (an ended
-  spawn task frame, 135's killed Cancelled included), but a NON-terminal live pin
-  the member's LATEST call owns yields to the parse — the result only exists once
-  every member settled server-side, so a running pin means the ended frame was
-  missed; the `latestToolCallId` record field (last writer wins,
-  unlike the first-writer-wins row link) guards the heal against an old call's
-  re-mined result flipping a member since resumed under a new call — and
-  `not_started` items backfill as ghost records (Cancelled, item-excerpt label,
-  page-less rows). The roster rows' other
-  136 piece is `SubagentState.activityLine`: the one-line muted activity (last
-  assistant text while Working, the suspended task frame's `state_reason` while Suspended,
-  the resultSummary/error's first line once terminal). Timeline row driving stays single-`Agent`:
-  a swarm row never carries `subagentId` — it renders as the swarm card
-  navigating to `SwarmScreen` by the tool call id. The card's aggregate (135)
-  is pure derivation (`SwarmProgress`) from the member list
-  `UiState.swarmMembers` carries — one init collection of the store's
-  `swarmMembersByCall(sessionId)`, threaded ChatScreen → MessageList → the
-  rows — and the payload's expected total: the status chip, the done/total
-  count, the per-phase segmented bar, the running/settled subtitle, and a
-  model line when every member agrees; `SwarmScreen` shows the same
-  counts/model strip under its top bar and, with `SwarmViewModel`, mirrors the
-  sub-agent page's store access and connection hold. Ticket 137
-  adds the roster row's stop action: a trailing Stop IconButton shows while the
-  member is `SubagentState.stoppable` (Queued/Working/Suspended, `taskId` known,
-  no ghost), tapping it disables the button and sends the member's `task.stop`
-  through the same `ChatRepository.sendTaskControl` the jobs sheet uses (an
-  already-ended task just replies with its state; an error reply or a dropped
-  socket re-enables and snackbars via the screen's own Effect channel) — no
-  optimistic flip, the row settles from the wire (the killed ended state's 135
-  pin, or the settled call's result per the refined tier above). The sub-agent,
-  swarm and job pages hold the session's shared connection while started
-  (`holdSession`), which keeps their task controls working. The
-  read-only `SubagentScreen` reuses `MessageList`/`ToolRows`; linked `Agent`
-  rows carry `subagentId` — linked rows never expand (the page has all the
-  details); tapping the row or its trailing open button navigates to the page.
-  The page's one mutation is ticket 138's detach: the top bar's overflow shows
-  "To background" (web-parity label) while the record is
-  `SubagentState.detachable` (a running foreground member with a known
-  `taskId` — `stoppable && !runInBackground`), sending `task.background`
-  through `ChatRepository.sendTaskControl` (ticket 179; an error reply —
-  `40933` for a foreground-only task such as a swarm member — snackbars as a
-  failure; the in-flight latch mirrors 137's stop idiom). The code-0 reply's
-  `detached:true` state was meant to reach the store as a main-owned
-  `TaskUpdated` and flip the record's `runInBackground` — no duplicate record, the
-  main-owned job row itself is JobsStore's — which removes the affordance.
-  The record also owns the page's dock data: the sub-agent's own todo list
-  (`SubagentRecord.todos`, replaced by the child's agent-tagged `todo` frame —
-  ticket 178; outside the timeline, so no transcript replace touches it) and its
-  own background tasks (the child's own `task.list`/`task` frames, stamped with
-  its id: the list merges like JobsStore's, frames upsert into
-  `SubagentRecord.jobs` via the shared `TaskState.toBackgroundJob()` mapping;
-  on a cold open the transcript pages' `task` turn origins heal the terminal
-  status into the record's jobs — ticket 099, a live ended frame stays
-  authoritative over the origin); the page mounts the
-  shared `TodoJobsDock` as its bottom bar, with the job screen wired
-  (store-backed mode, ticket 098) but no cancel (not wired yet).
-  Transcript backing (046): the page's history comes
-  from `GET .../transcript?agent_id=…` (`ChatApi.transcript` →
-  turn/step/frame domain model in `data/chat/Transcript.kt`, NOT
-  `ChatMessage`); `SubagentViewModel` fetches the newest page on cold open,
-  refetches canonically when the sub-agent reaches a terminal state or its
-  resync generation bumps (a child `TranscriptStale`: its journal could not cover
-  the resume watermark — the record's live rows are flagged stale), and pages
-  older turns with `before_turn` on scroll-to-top (prepend, dedup by turn id).
-  The newest page hands the live stream over (ticket 182) whenever it replaces the
-  live rows — a reconcile, a cold open with no live rows, a stale flag, or a
-  still-running newest turn: the running turn renders as LIVE rows
-  (`ChatTimeline.seedRunningTurn`). Only a fully settled page under a live tail
-  keeps the tail (pruned of what it committed). The top bar's subtitle
-  badges a background spawn (`UiState.runInBackground`). The page drives
-  `HistoryPager` (ui/chat, internal), which owns the fetch jobs and their
-  guards (newest-page latest-wins, older-page in-flight/newest-page guards)
-  while the page supplies the transcript fetch, the merge (the store's
-  `applyTranscriptPage`/`prependTranscriptPage`, flushing its
-  `DeltaCoalescer` before a replace) and the cursor/hasMore. The
-  task-prompt bubble lives outside the timeline (`SubagentRecord.prompt`) —
-  the transcript never carries the task prompt.
+  failure. Not done on purpose: the session list keeps its own connection
+  (ticket 208) and no conversation is persisted (a cold open shows the loading
+  state until the `turns` frame).
+- Sub-agents: a sub-agent page is the chat's data flow with another agent id.
+  `SubagentViewModel` collects `observeSession(settings, sessionId, childId)`
+  while started, which subscribes the child on the session's connection (and
+  opens it, for a page restored alone); the last observer leaving parks it for
+  5 s, so a page stopped and started again (rotation, the home screen) shows
+  its content at once and keeps its older pages. The child's conversation, `todo` list, own tasks (its dock's
+  jobs), `loadingOlder` and `loadFailure` are its `AgentState`; its rows come
+  from `ConversationRows` (the child's first `user_message`, `system` origin, is
+  its prompt), older turns from `loadOlderTurns` with the child's id. What the
+  page reads from the main agent's state (`ui/chat/Subagents.kt`): its
+  task (`AgentState.childTasks`, the latest subagent task per `child_agent_id`)
+  for the status (running + `phase:"suspended"` → Suspended, else Working;
+  ended → Completed, Cancelled for `killed`, Failed otherwise), description,
+  background flag (`detached`) and the `task.background` target; the spawning
+  call (`Conversation.spawnCallOf`: by `agent_refs`, else by the task's
+  `parent_tool_call_id`) for the sub-agent type (`display.agent_name`), the
+  continuation blocks and, for a swarm member, the swarm result (an
+  `AgentSwarm` call's description and `task_id` are the swarm's: a member's
+  title falls back to its result `item`, its task id to its agent id). A child whose
+  task this client never saw (`task.list` lists running tasks only) takes its
+  status from its own last turn. "To background" shows while the sub-agent
+  runs in the foreground with a known task id and sends `task.background`; the
+  reply's `detached:true` task hides it. Swarms: `SwarmRosters` lists an
+  `AgentSwarm` call's members, derived again only when the call's item instance
+  or the tasks it spawned change, and parses its result once per item instance, from its `member` `agent_refs` and the
+  tasks it spawned, sorted by `swarm_index` (a member's task id is its agent
+  id); a member's ended task is its
+  status, else the ended call's `<agent_swarm_result>` (`SwarmResultParser`:
+  completed/failed/aborted → Completed/Failed/Cancelled), else its running
+  task, else Queued (Cancelled once the call ended); result members
+  `not_started` become page-less ghost rows. `SwarmMember.activityLine` is the
+  suspend cause while suspended and the result's or error's first line once
+  ended. The chat computes `UiState.swarmMembers` with its rows; the swarm
+  card's aggregate is `SwarmProgress`; `SwarmViewModel` observes the main
+  agent while started (for the roster and the member stops). The approval and
+  question cards name the asking sub-agent by its task's description
+  (`UiState.subagentNames`, by `child_agent_id`).
 - Streaming: `ChatViewModel` publishes rows at most every 100 ms while frames
   arrive (`throttleLatest`: the first state at once, then the latest), since every
-  published list costs a Markdown parse per visible bubble. `SubagentStreamStore`
-  keeps its `DeltaCoalescer` for the events it no longer receives.
+  published list costs a Markdown parse per visible bubble. The sub-agent and
+  swarm pages throttle the same way.
 - Tests: there are no unit tests and no simulated server. The only suite is
   `app/src/androidTest/.../e2e`: end-to-end scenarios that drive the real app on
   an emulator against a real Kimi Code server (the bench, `e2e/`), whose model is

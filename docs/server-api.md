@@ -4421,7 +4421,7 @@ was in flight. The Android app does the same (`ChatRepository.loadOlderTurns`).
 | `item.delta` | `turn_id`, `item_id`, `field`, `delta` | Append `delta` to `text`, `input_text` or `output` |
 | `item.removed` | `turn_id`, `item_id` | Remove the item (verified live 2.6.3: a steer removed the interrupted step's partial streamed reply before `turn.updated`) |
 | `turns.removed` | `turn_ids[]` | Remove the turns (undo, context clear); ascending ordinal order |
-| `turns.failed` | `code`, `msg` | The conversation could not be loaded; the agent stays subscribed (schema-derived, not observed live) |
+| `turns.failed` | `code`, `msg` | The conversation could not be loaded; the agent stays subscribed (2.8.1 bench: a `subscribe` naming an agent the session does not have answered `code:0`, then `task.list` and `turns.failed` with `code:40401`, `msg:"agent not found: <id>"`) |
 | `notice` | `level`, `title`, `detail?`, `code?` | A live warning/error, not part of a turn (e.g. `compaction.cancelled`; a model error that is not retried, after its `turn.ended`) |
 
 The frames may repeat content the `turns` page already holds; applying them as
@@ -5469,8 +5469,8 @@ still what the conversation renders:
   schema above; the Android app does not replicate those fallbacks.
 
 The Android app no longer derives the list (ticket 178): the widget is the
-`todo` frame's, and `ChatTimeline` only hides `TodoList` tool rows from the
-timeline in favour of that summary widget (ticket 042).
+`todo` frame's, and the row function (`ConversationRows`) hides `TodoList`
+tool calls in favour of that summary widget.
 
 ## Tools
 
@@ -5757,7 +5757,23 @@ foreground and one `run_in_background:true` spawn), same task-frame shapes as
   `killed` and the swarm carries on with the others (ticket 218).
 - **Two id namespaces** — `task_id` is `agent-…`; `child_agent_id` is the
   child's agent id (`agent-0`, …). The child's own frames are stamped
-  `agent_id:"agent-0"`, not `"main"`.
+  `agent_id:"agent-0"`, not `"main"`. A swarm member's task id is its agent id
+  (`task_id:"agent-2"`, `child_agent_id:"agent-2"`), and its `agent_refs` entry
+  has no `task_id`. Agent ids are counted per server process, not per
+  session: the first child of a session need not be `agent-0`.
+- **What a client reads where (2.8.1 bench, 2026-12-02)** — the spawning
+  `Agent` item gains `agent_refs` in an `item.updated` before the child's first
+  `task` frame; a foreground call's `task_id` stays absent, a background
+  call's equals `agent_refs[0].task_id`. The `AgentSwarm` item's `task_id` is
+  set to each member's task id in turn as members spawn: it names no task of
+  the call as a whole. The child's `turns` page opens with its prompt as a
+  `user_message` with `origin:{kind:"system"}` and `prompt_ids:[]`. A
+  sub-agent's approval arrives as an `interaction` frame stamped with the
+  child's `agent_id`, on the main subscription. A `task.list` lists running
+  tasks only, so a client that subscribes after a child ended gets no `task`
+  frame for it: its status is then its own last turn's. `unsubscribe` with the
+  child's id answers `code:0`; a later `subscribe` for it sends its `turns`
+  page again.
 - **Background completion** — a killed/completed background task delivers its
   notification as a `notification` item in a new main-agent turn (verbatim
   from a `task.stop` on 2.6.0: `{"type":"notification",
@@ -6260,6 +6276,22 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
 
+- 2026-12-02 probes on `2.8.1` through the end-to-end bench, sub-agents: a
+  foreground `Agent` call (`item.updated` `set:{agent_refs:[{agent_id,
+  role:"child", task_id}]}`, then `set:{fields:{task:{…}}}`, then the main
+  agent's `task` frame; the final `item.ended` keeps `agent_refs` and has no
+  `task_id`); a second `subscribe` with `agent_ids:["agent-0"]` (`response`,
+  `task.list`, `agent`, `todo`, `turns` with the running turn and its prompt as
+  a `system`-origin `user_message`), the child's live frames stamped
+  `agent_id:"agent-0"`, and `unsubscribe` answering `code:0`; a background
+  spawn subscribed after it ended (`task.list` empty, the call's `task_id` and
+  `agent_refs`, a `notification` item `task.completed`); a subscribe naming an
+  agent the session lacks (`turns.failed` 40401); a two-member `AgentSwarm`
+  (members' `agent_refs` without `task_id`, task ids equal to agent ids, the
+  item's `task_id` following the last member to spawn, result text
+  `<agent_swarm_result>` with one `<subagent agent_id item outcome>` per
+  member); a sub-agent's approval (`interaction` frame with the child's
+  `agent_id`).
 - 2026-12-02 probes on `2.8.1` through the end-to-end bench, older pages: a
   session with 12 ended turns sent a `turns` frame holding ordinals 2–11 with
   `has_more:true`; `GET .../agents/main/turns?before_ordinal=2&page_size=20`

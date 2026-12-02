@@ -7,12 +7,14 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fr.louissaglio.kimi.android.e2e.Model.call
 import fr.louissaglio.kimi.android.e2e.Model.hold
 import fr.louissaglio.kimi.android.e2e.Model.say
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertTrue
 import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -121,8 +123,26 @@ class AgentWorkTest : E2eTest() {
         waitForText("Helper")
         Bench.releaseHold(hold)
         waitForText("Helper reporting")
+
+        // Back within the few seconds a left sub-agent stays subscribed: the page shows
+        // what it showed, never its loading state.
+        App.goHome()
+        Thread.sleep(1_000)
+        App.bringBack()
+        val watchUntil = System.currentTimeMillis() + 1_500
+        while (System.currentTimeMillis() < watchUntil) {
+            assertTrue("the page lost its content on return", isShown("Helper reporting"))
+            Thread.sleep(50)
+        }
+
         compose.onNodeWithContentDescription("Back").performClick()
         waitForText("The helper is done")
+        // Past those few seconds the sub-agent is unsubscribed: opening it again
+        // subscribes it anew, and its conversation arrives again.
+        Thread.sleep(6_000)
+        compose.onAllNodes(hasContentDescription("Open sub-agent")).onFirst().performScrollTo().performClick()
+        waitForText("Helper reporting")
+        waitForText("Completed")
     }
 
     @Test
@@ -173,8 +193,9 @@ class AgentWorkTest : E2eTest() {
         send("$marker delegate in the background")
         waitForText("The helper is done")
 
-        // The sub-agent's page carries the resume hint's Continue (ticket 158).
-        compose.onAllNodes(hasContentDescription("Open sub-agent")).onFirst().performClick()
+        // The sub-agent's page carries the resume hint's Continue. The spawn row has
+        // scrolled above the list's top by now.
+        compose.onAllNodes(hasContentDescription("Open sub-agent")).onFirst().performScrollTo().performClick()
         waitForText("Found it")
         waitForText("Continue")
         compose.onAllNodes(hasText("Continue") and hasClickAction()).onFirst().performClick()
@@ -199,7 +220,7 @@ class AgentWorkTest : E2eTest() {
 
         send("$marker delegate a command")
 
-        waitForText("Sub-agent", substring = true)
+        waitForText("Sub-agent · Asker $marker") // its spawn description names it
         waitForText("Permission request")
         compose.onAllNodes(hasText("Allow") and hasClickAction()).onFirst().performClick()
         waitForText("The asker finished")

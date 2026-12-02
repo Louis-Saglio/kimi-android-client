@@ -71,8 +71,7 @@ internal fun JobsSummaryRow(
 }
 
 /** A null [onCancel] makes the sheet read-only; a null [onOpenJob] leaves bash rows
- * untappable. [onOpenSubagent] gets the whole [Job] because a job may lack an agentId
- * the caller must resolve ([subagentIdForTask]). */
+ * untappable. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun JobsSheet(
@@ -112,20 +111,6 @@ internal fun JobsSheet(
         }
     }
 }
-
-private val TASK_ID_PREFIX = "task_id:"
-
-/** For a job with no agentId (healed from a transcript): the spawning `Agent` row's
- * result carries a `task_id: <taskId>` line. Null when that row is not loaded. */
-internal fun subagentIdForTask(items: List<ChatItem>?, taskId: String): String? =
-    items?.filterIsInstance<ChatItem.ToolGroup>()
-        ?.flatMap { it.tools }
-        ?.firstOrNull { row ->
-            row.subagentId != null && row.output.lineSequence().any { line ->
-                line.startsWith(TASK_ID_PREFIX) && line.removePrefix(TASK_ID_PREFIX).trim() == taskId
-            }
-        }
-        ?.subagentId
 
 @Composable
 private fun JobRow(

@@ -83,6 +83,7 @@ class ConversationMapper @Inject constructor(
                 taskId = dto.taskId,
                 interactionId = dto.interactionId,
                 startedAt = instant(dto.startedAt),
+                agentRefs = agentRefs(dto.agentRefs).orEmpty(),
             )
             else -> Item.Other(id, running, outcome, dto.type.orEmpty())
         }
@@ -106,6 +107,7 @@ class ConversationMapper @Inject constructor(
         taskId = dto.taskId,
         interactionId = dto.interactionId,
         startedAt = instant(dto.startedAt),
+        agentRefs = agentRefs(dto.agentRefs),
     )
 
     fun deltaField(field: String?): ConversationFrame.ItemDelta.Field? = when (field) {
@@ -139,6 +141,20 @@ class ConversationMapper @Inject constructor(
 
     private fun skills(dtos: List<UserSkillDto>?): List<SkillActivation>? =
         dtos?.filter { it.name.isNotBlank() }?.map { SkillActivation(it.name, it.args?.takeIf { args -> args.isNotBlank() }) }
+
+    private fun agentRefs(dtos: List<AgentRefDto>?): List<AgentRef>? =
+        dtos?.filter { it.agentId.isNotBlank() }?.map { dto ->
+            AgentRef(
+                agentId = dto.agentId,
+                role = when (dto.role) {
+                    "child" -> AgentRef.Role.Child
+                    "member" -> AgentRef.Role.Member
+                    else -> AgentRef.Role.Other
+                },
+                swarmIndex = dto.swarmIndex,
+                taskId = dto.taskId?.takeIf { it.isNotBlank() },
+            )
+        }
 
     private fun outcome(wire: String?): Turn.Outcome? = when (wire) {
         null -> null

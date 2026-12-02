@@ -20,3 +20,7 @@ data class ModelUpgrade(
     val migrationMarkdown: String,
     val retirementAt: Instant? = null,
 )
+
+/** The managed Kimi provider's name in the model catalog: the only provider whose
+ * effort descriptions the client config supplies. */
+const val MANAGED_KIMI_PROVIDER = "managed:kimi-code"

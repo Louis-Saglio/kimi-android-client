@@ -1,38 +1,16 @@
 package fr.louissaglio.kimi.android.data.chat
 
 import java.time.Instant
-import kotlinx.serialization.json.JsonObject
 
-/** [createdAt] is null on splice echoes, which carry no timestamp. */
+/** A queued prompt's content. [createdAt] is null when the queue gives no readable
+ * time. */
 data class ChatMessage(
     val id: String,
-    val role: Role,
     val parts: List<Part>,
     val createdAt: Instant? = null,
 ) {
-    enum class Role { User, Assistant, Tool, Other }
-
     sealed interface Part {
         data class Text(val text: String) : Part
-        data class Thinking(val text: String) : Part
-
-        /** [input] is the pretty-printed input, the expanded row's fallback when the call
-         * carried no object [args]. */
-        data class ToolUse(
-            val toolCallId: String,
-            val toolName: String,
-            val preview: String = "",
-            val input: String = "",
-            val args: JsonObject? = null,
-        ) : Part
-
-        /** [media] is empty for a plain-string output. */
-        data class ToolResult(
-            val toolCallId: String,
-            val isError: Boolean,
-            val output: String = "",
-            val media: List<ToolMedia> = emptyList(),
-        ) : Part
 
         /** A non-image uploaded file. A null [fileId] means the bytes cannot be fetched
          * back and the chip is inert. */

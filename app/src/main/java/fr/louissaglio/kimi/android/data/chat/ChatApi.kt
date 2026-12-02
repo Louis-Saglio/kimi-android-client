@@ -43,21 +43,6 @@ class ChatApi @Inject constructor(
             }
         }
 
-    /** A null [beforeTurn] fetches the newest page. Turns come back ascending within the
-     * page. */
-    suspend fun transcript(
-        settings: ServerSettings,
-        sessionId: String,
-        agentId: String,
-        beforeTurn: String?,
-        pageSize: Int,
-    ): Result<TranscriptPage> {
-        val cursor = beforeTurn?.let { "&before_turn=$it" }.orEmpty()
-        return api.get(settings, "/api/v1/sessions/$sessionId/transcript?agent_id=$agentId&page_size=$pageSize$cursor") { body ->
-            api.json.decodeFromString<Envelope<TranscriptData>>(body).toResult().map(mapper::toDomain)
-        }
-    }
-
     suspend fun downloadFile(settings: ServerSettings, fileId: String): Result<FileDownload> =
         api.getResponse(settings, "/api/v1/files/$fileId") { response ->
             Result.success(

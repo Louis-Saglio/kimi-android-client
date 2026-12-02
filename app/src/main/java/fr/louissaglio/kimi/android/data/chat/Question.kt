@@ -1,7 +1,7 @@
 package fr.louissaglio.kimi.android.data.chat
 
 /** Answers route by [questionId], the interaction id; [toolCallId] links the question
- * to its transcript row. [agentId] is the asking agent. */
+ * to its tool row. [agentId] is the asking agent. */
 data class PendingQuestion(
     val questionId: String,
     val toolCallId: String,

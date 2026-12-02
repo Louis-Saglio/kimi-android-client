@@ -59,7 +59,7 @@ internal fun MessageList(
     onOpenFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
     onQuestionRowTapped: (toolCallId: String, input: String, output: String) -> Unit = { _, _, _ -> },
     /** By toolCallId; a call with a non-empty list renders as the swarm card. */
-    swarmMembers: Map<String, List<SubagentStreamStore.SubagentState>> = emptyMap(),
+    swarmMembers: Map<String, List<SwarmMember>> = emptyMap(),
     onOpenSwarm: (String) -> Unit = {},
     /** Called with the composer prefill: the hint's suggested `Agent(resume=…)` call. */
     onContinueSubagent: (String) -> Unit = {},
@@ -140,7 +140,7 @@ internal fun MessageList(
                     is ChatItem.CompactionDivider ->
                         CompactionDividerRow(item, onOpenSummary = { onOpenCompactionSummary(item) })
                     is ChatItem.TurnEnd -> TurnEndFooter(item.label)
-                    // ChatTimeline produces no bare rows; they stay renderable for previews.
+                    // The row function produces no bare rows; they stay renderable for previews.
                     is ChatItem.ToolActivity ->
                         ToolRow(
                             item, onOpenSubagent, onOpenJob, onQuestionRowTapped, onOpenEditDiff, onOpenFileContent,

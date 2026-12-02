@@ -144,7 +144,11 @@ private fun JobDetailContent(uiState: JobDetailViewModel.UiState) {
  * because a job can outlive a stale default. */
 @Composable
 private fun JobStatusLine(uiState: JobDetailViewModel.UiState, now: Instant) {
-    val status = uiState.status ?: return
+    val status = uiState.status
+    if (status == null) {
+        if (uiState.outcomeUnknown) Text(text = "ended · outcome unknown", style = MaterialTheme.typography.titleMedium)
+        return
+    }
     val label = when (status) {
         Job.Status.Running -> "running"
         Job.Status.Completed -> "completed"

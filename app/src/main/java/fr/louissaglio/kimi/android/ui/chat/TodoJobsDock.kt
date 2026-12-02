@@ -23,7 +23,6 @@ import fr.louissaglio.kimi.android.data.chat.Todo
 internal fun TodoJobsDock(
     todos: List<Todo>?,
     jobs: List<Job>,
-    items: List<ChatItem>?,
     onOpenSubagent: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenJob: ((String) -> Unit)? = null,
@@ -71,10 +70,7 @@ internal fun TodoJobsDock(
             jobs = jobs,
             onCancel = onCancelJob,
             onOpenSubagent = { job ->
-                // A job healed from the transcript has no agentId; the spawning
-                // `Agent` row links its task id to the sub-agent.
-                val agentId = job.agentId ?: subagentIdForTask(items, job.taskId)
-                if (agentId != null) {
+                job.agentId?.let { agentId ->
                     showJobs = false
                     onOpenSubagent(agentId)
                 }

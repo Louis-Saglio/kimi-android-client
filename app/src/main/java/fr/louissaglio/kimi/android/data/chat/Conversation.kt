@@ -94,7 +94,8 @@ sealed interface Item {
 
     /** [inputText] streams while [stage] is `input`, before [input] parses. [output]
      * is the live output while running and the result text after; a failed or
-     * interrupted call has [error] instead. */
+     * interrupted call has [error] instead. [taskId] is null on a foreground `Agent`
+     * call: its task is in [agentRefs]. */
     data class ToolCall(
         override val itemId: String,
         override val running: Boolean,
@@ -110,6 +111,7 @@ sealed interface Item {
         val taskId: String? = null,
         val interactionId: String? = null,
         val startedAt: Instant? = null,
+        val agentRefs: List<AgentRef> = emptyList(),
     ) : Item
 
     /** `notification`, `system` and any type this app does not render. */
@@ -119,6 +121,18 @@ sealed interface Item {
         override val outcome: Turn.Outcome?,
         val type: String,
     ) : Item
+}
+
+/** An agent a tool call spawned: the `Agent` call's [Role.Child], or one
+ * [Role.Member] of an `AgentSwarm` call. A member's [taskId] is null: its task id is
+ * its agent id. */
+data class AgentRef(
+    val agentId: String,
+    val role: Role,
+    val swarmIndex: Int? = null,
+    val taskId: String? = null,
+) {
+    enum class Role { Child, Member, Other }
 }
 
 /** A skill a prompt activated, with its arguments when it has any. */
@@ -155,6 +169,7 @@ data class ItemPatch(
     val taskId: String? = null,
     val interactionId: String? = null,
     val startedAt: Instant? = null,
+    val agentRefs: List<AgentRef>? = null,
 )
 
 /** The frames that change a conversation (docs/server-api.md → Conversation → Live
@@ -294,6 +309,7 @@ private fun Item.patched(patch: ItemPatch): Item {
             taskId = patch.taskId ?: taskId,
             interactionId = patch.interactionId ?: interactionId,
             startedAt = patch.startedAt ?: startedAt,
+            agentRefs = patch.agentRefs ?: agentRefs,
         )
         is Item.Other -> copy(running = running, outcome = outcome)
     }

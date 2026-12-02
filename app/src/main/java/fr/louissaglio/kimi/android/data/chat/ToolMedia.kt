@@ -1,6 +1,6 @@
 package fr.louissaglio.kimi.android.data.chat
 
-/** A session-media part of a tool result: docs/server-api.md → Messages → History.
+/** One `media[]` entry of a tool call (docs/server-api.md → Conversation → Items).
  * [name] is absent on `ReadMediaFile`'s captured results. */
 data class ToolMedia(
     val fileId: String,
@@ -17,9 +17,3 @@ data class ToolMedia(
             null
         }
 }
-
-/** A plain-string output is all [text]. */
-data class ToolOutput(
-    val text: String,
-    val media: List<ToolMedia> = emptyList(),
-)

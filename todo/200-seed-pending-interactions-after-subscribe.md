@@ -27,8 +27,8 @@ server's web client (2.8.1 bundle) does not call it: the frames after the
 ## Description
 
 - On every `response` with `code:0` to a subscribe, empty the session's
-  pending interactions (the state ticket 198 keeps,
-  `docs/conversation-store.md` rule 1). The pending frames that follow
+  pending interactions (the state ticket 198 keeps, `SessionState`;
+  `docs/conventions.md` → `data/chat/`). The pending frames that follow
   rebuild it; the server sends them before any live frame, so emptying there
   cannot drop a live interaction. The approval and question queues follow
   that state, so a card that is not sent again closes.

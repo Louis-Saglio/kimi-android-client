@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import fr.louissaglio.kimi.android.data.attachments.AttachmentStore
+import fr.louissaglio.kimi.android.data.chat.AgentState
 import fr.louissaglio.kimi.android.data.chat.AgentStatus
 import fr.louissaglio.kimi.android.data.chat.ChatMessage
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
@@ -22,6 +23,7 @@ import fr.louissaglio.kimi.android.data.chat.SentPrompt
 import fr.louissaglio.kimi.android.data.chat.ServerModel
 import fr.louissaglio.kimi.android.data.chat.SessionNotice
 import fr.louissaglio.kimi.android.data.chat.SessionState
+import fr.louissaglio.kimi.android.data.chat.TaskState
 import fr.louissaglio.kimi.android.data.chat.Todo
 import fr.louissaglio.kimi.android.data.sessions.Session
 import fr.louissaglio.kimi.android.data.sessions.SessionsRepository
@@ -39,14 +41,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -59,7 +57,6 @@ class ChatViewModel @Inject constructor(
     private val sessionsRepository: SessionsRepository,
     private val settingsRepository: SettingsRepository,
     private val attachmentStore: AttachmentStore,
-    private val subagentStore: SubagentStreamStore,
     savedStateHandle: SavedStateHandle,
     private val unreadStore: UnreadSessionsStore,
     @DefaultDispatcher
@@ -181,8 +178,8 @@ class ChatViewModel @Inject constructor(
         /** Background tasks of the main agent; finished ones stay for the sheet. */
         val jobs: List<Job> = emptyList(),
         /** toolCallId → the members of that swarm call. */
-        val swarmMembers: Map<String, List<SubagentStreamStore.SubagentState>> = emptyMap(),
-        /** subagentId → display name for the cards' sub-agent badge. */
+        val swarmMembers: Map<String, List<SwarmMember>> = emptyMap(),
+        /** Sub-agent id → its spawn description, which the cards' sub-agent badge shows. */
         val subagentNames: Map<String, String> = emptyMap(),
         /** Gates Compact: a second compaction is a silent no-op on the server. */
         val isCompacting: Boolean = false,
@@ -391,6 +388,9 @@ class ChatViewModel @Inject constructor(
     /** The main agent's conversation, as last received. */
     private val conversation = MutableStateFlow<Conversation?>(null)
 
+    /** The main agent's tasks, as last received. */
+    private val tasks = MutableStateFlow<Collection<TaskState>>(emptyList())
+
     /** Dropped once an item of [conversation] carries their prompt id. */
     private val echoes = MutableStateFlow<List<PromptEcho>>(emptyList())
 
@@ -399,42 +399,37 @@ class ChatViewModel @Inject constructor(
 
     private val conversationRows = ConversationRows()
 
+    private val swarmRosters = SwarmRosters()
+
     init {
         viewModelScope.launch {
-            combine(conversation.filterNotNull(), echoes, queuedPromptIds, ::RowsInput)
+            combine(conversation.filterNotNull(), tasks, echoes, queuedPromptIds, ::RowsInput)
                 .throttleLatest(ROWS_INTERVAL_MILLIS)
                 .map(::rowsOf)
                 .flowOn(rowsDispatcher)
-                .collect { rows -> uiState.update { it.copy(items = rows, error = null) } }
-        }
-        viewModelScope.launch {
-            subagentStore.swarmMembersByCall(sessionId).collect { byCall ->
-                uiState.update { it.copy(swarmMembers = byCall) }
-            }
-        }
-        viewModelScope.launch {
-            subagentStore.displayNames(sessionId).collect { names ->
-                uiState.update { it.copy(subagentNames = names) }
-            }
+                .collect { (rows, swarms) -> uiState.update { it.copy(items = rows, swarmMembers = swarms, error = null) } }
         }
     }
 
     private data class RowsInput(
         val conversation: Conversation,
+        val tasks: Collection<TaskState>,
         val echoes: List<PromptEcho>,
         val queue: List<String>,
     )
 
-    /** Runs on [rowsDispatcher], one input at a time. */
-    private fun rowsOf(input: RowsInput): List<ChatItem> {
-        val rows = conversationRows.rows(input.conversation)
-        if (input.echoes.isEmpty()) return rows
+    /** Runs on [rowsDispatcher], one input at a time. Returns the rows and the members
+     * of each swarm call. */
+    private fun rowsOf(input: RowsInput): Pair<List<ChatItem>, Map<String, List<SwarmMember>>> {
+        val swarms = swarmRosters.byCall(AgentState(conversation = input.conversation, tasks = input.tasks.associateBy { it.taskId }))
+        val rows = conversationRows.rows(input.conversation, input.tasks)
+        if (input.echoes.isEmpty()) return rows to swarms
         val carried = input.conversation.promptIds()
         val pending = input.echoes.filter { it.promptId !in carried }
-        if (pending.isEmpty()) return rows
+        if (pending.isEmpty()) return rows to swarms
         return rows + pending.map { echo ->
             echo.row.copy(queued = input.queue.indexOf(echo.promptId).takeIf { it >= 0 }?.plus(1))
-        }
+        } to swarms
     }
 
     /** The session's connection is held while the screen is started. */
@@ -467,7 +462,7 @@ class ChatViewModel @Inject constructor(
 
     /** The session is being left for good. */
     override fun onCleared() {
-        subagentStore.release(sessionId)
+        chatRepository.releaseSession(sessionId)
     }
 
     fun onRetry() {
@@ -502,11 +497,18 @@ class ChatViewModel @Inject constructor(
         if (main.status != previousMain?.status) onAgentStatus(main.status)
         if (main.contextUsage != previousMain?.contextUsage) uiState.update { it.copy(contextUsage = main.contextUsage) }
         if (main.todos != previousMain?.todos) uiState.update { it.copy(todos = main.todos) }
-        if (main.tasks != previousMain?.tasks) jobsStore.onTasks(main.tasks.values)
+        if (main.tasks != previousMain?.tasks) onTasks(main)
         if (state.approvals != previous?.approvals) approvals.onPending(state.approvals)
         if (state.questions != previous?.questions) questions.onPending(state.questions)
         val reconnecting = state.connection == SessionState.Connection.Reconnecting
         if (reconnecting != uiState.value.isReconnecting) uiState.update { it.copy(isReconnecting = reconnecting) }
+    }
+
+    private fun onTasks(main: AgentState) {
+        tasks.value = main.tasks.values
+        jobsStore.onTasks(main.tasks.values)
+        val names = main.childTasks().mapValues { it.value.description }.filterValues { it.isNotBlank() }
+        if (names != uiState.value.subagentNames) uiState.update { it.copy(subagentNames = names) }
     }
 
     private fun onConversation(update: Conversation?) {
@@ -716,17 +718,9 @@ class ChatViewModel @Inject constructor(
      * ordinal is the file-history `turn_id`. A session without turns snackbars instead.
      */
     fun onFilesChanged() {
+        val turn = conversation.value?.turns?.lastOrNull()
         viewModelScope.launch {
-            chatRepository.getTranscript(settingsRepository.current(), sessionId, MAIN_AGENT_ID, beforeTurn = null, pageSize = 5)
-                .onSuccess { page ->
-                    val turn = page.turns.lastOrNull()
-                    if (turn == null) {
-                        _effects.send(Effect.TurnChangesFailed("No turns yet"))
-                    } else {
-                        _effects.send(Effect.OpenTurnChanges(turn.ordinal))
-                    }
-                }
-                .onFailure { error -> _effects.send(Effect.TurnChangesFailed(error.toUserMessage())) }
+            _effects.send(if (turn == null) Effect.TurnChangesFailed("No turns yet") else Effect.OpenTurnChanges(turn.ordinal))
         }
     }
 
@@ -801,24 +795,11 @@ class ChatViewModel @Inject constructor(
                 }
         }
     }
-
-    private companion object {
-        /** Every published row list costs a Markdown parse per visible bubble. */
-        const val ROWS_INTERVAL_MILLIS = 100L
-    }
 }
 
 /** The prompt ids of every user input the conversation holds. */
 private fun Conversation.promptIds(): Set<String> = buildSet {
     for (turn in turns) {
         for (item in turn.items) if (item is Item.UserMessage) addAll(item.promptIds)
-    }
-}
-
-/** The first value at once, then the latest at most once per [periodMillis]. */
-private fun <T> Flow<T>.throttleLatest(periodMillis: Long): Flow<T> = flow {
-    conflate().collect { value ->
-        emit(value)
-        delay(periodMillis)
     }
 }

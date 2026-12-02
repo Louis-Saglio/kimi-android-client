@@ -105,7 +105,7 @@ internal fun ToolGroupCard(
     onQuestionRowTapped: (toolCallId: String, input: String, output: String) -> Unit = { _, _, _ -> },
     onOpenEditDiff: (toolCallId: String, payload: ToolPayload.Edit) -> Unit = { _, _ -> },
     onOpenFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
-    swarmMembers: Map<String, List<SubagentStreamStore.SubagentState>> = emptyMap(),
+    swarmMembers: Map<String, List<SwarmMember>> = emptyMap(),
     onOpenSwarm: (String) -> Unit = {},
     onContinueSubagent: (String) -> Unit = {},
     onImageClick: (ChatMessage.Part.Image) -> Unit = {},
@@ -156,7 +156,7 @@ internal fun ToolGroupCard(
 @Composable
 private fun SwarmCard(
     activity: ChatItem.ToolActivity,
-    members: List<SubagentStreamStore.SubagentState>,
+    members: List<SwarmMember>,
     onOpenSwarm: (String) -> Unit,
 ) {
     val detailColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -326,7 +326,7 @@ internal fun ToolRow(
     onQuestionRowTapped: (toolCallId: String, input: String, output: String) -> Unit = { _, _, _ -> },
     onOpenEditDiff: (toolCallId: String, payload: ToolPayload.Edit) -> Unit = { _, _ -> },
     onOpenFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
-    swarmMembers: Map<String, List<SubagentStreamStore.SubagentState>> = emptyMap(),
+    swarmMembers: Map<String, List<SwarmMember>> = emptyMap(),
     onOpenSwarm: (String) -> Unit = {},
     onContinueSubagent: (String) -> Unit = {},
     onImageClick: (ChatMessage.Part.Image) -> Unit = {},
@@ -840,13 +840,12 @@ internal sealed interface AgentSpawnTap {
     data class Job(val taskId: String) : AgentSpawnTap
 }
 
+/** The child's page, foreground or background; a background spawn whose child is not
+ * known yet opens its task's job page. */
 internal fun ChatItem.ToolActivity.agentSpawnTap(): AgentSpawnTap? {
     val call = agentCall ?: return null
-    return if (call.background) {
-        agentTaskId?.let(AgentSpawnTap::Job)
-    } else {
-        subagentId?.let(AgentSpawnTap::Subagent)
-    }
+    subagentId?.let { return AgentSpawnTap.Subagent(it) }
+    return if (call.background) agentTaskId?.let(AgentSpawnTap::Job) else null
 }
 
 /** The `resume_hint:` block's `Agent(resume=…)` call text, verbatim; null when there is

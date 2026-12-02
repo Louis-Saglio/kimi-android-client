@@ -72,7 +72,6 @@ fun SubagentScreen(
     viewModel: SubagentViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    // The registration keeps the store fed while any page of the session is open.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onScreenStarted() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onScreenStopped() }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -85,7 +84,7 @@ fun SubagentScreen(
     val jobs = uiState.jobs
     val onOpenJob = remember(onNavigateToJob, sessionId, timelineItems, jobs) {
         { taskId: String ->
-            val row = timelineItems.filterIsInstance<ChatItem.ToolGroup>()
+            val row = timelineItems.orEmpty().filterIsInstance<ChatItem.ToolGroup>()
                 .flatMap { it.tools }
                 .firstOrNull { it.bashTaskId == taskId }
             val timeout = row?.let { BashTimeout(it.timeoutSeconds, it.timeoutDisabled) }
@@ -223,7 +222,6 @@ internal fun SubagentContent(
                 TodoJobsDock(
                     todos = uiState.todos,
                     jobs = uiState.jobs,
-                    items = uiState.items,
                     onOpenSubagent = onOpenSubagent,
                     onOpenJob = onOpenJob,
                 )
@@ -232,14 +230,13 @@ internal fun SubagentContent(
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             val error = uiState.error
+            val items = uiState.items
             when {
-                error != null && uiState.items.isEmpty() ->
-                    ErrorState(error, onRetry = onRetry)
-                uiState.status == null && uiState.isLoading -> LoadingState()
-                uiState.status == null -> EmptyState("No transcript for this sub-agent.")
-                uiState.items.isEmpty() -> EmptyState("No activity yet")
+                error != null && items.isNullOrEmpty() -> ErrorState(error, onRetry = onRetry)
+                items == null -> LoadingState()
+                items.isEmpty() -> EmptyState("No activity yet")
                 else -> MessageList(
-                    uiState.items,
+                    items,
                     onOpenSubagent = onOpenSubagent,
                     onOpenJob = onOpenJob,
                     onOpenEditDiff = onOpenEditDiff,

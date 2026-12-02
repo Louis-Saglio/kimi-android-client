@@ -54,7 +54,7 @@ internal data class SwarmProgress(
 
     companion object {
         fun of(
-            members: List<SubagentStreamStore.SubagentState>,
+            members: List<SwarmMember>,
             expectedTotal: Int?,
             toolRunning: Boolean,
         ): SwarmProgress {
@@ -80,11 +80,11 @@ internal data class SwarmProgress(
             )
         }
 
-        private fun sharedModelLine(members: List<SubagentStreamStore.SubagentState>): String? {
+        private fun sharedModelLine(members: List<SwarmMember>): String? {
             val first = members.firstOrNull() ?: return null
             val model = first.model?.takeIf { it.isNotBlank() } ?: return null
-            val effort = first.thinkingEffort?.takeIf { it.isNotBlank() } ?: return null
-            val uniform = members.all { it.model == model && it.thinkingEffort == effort }
+            val effort = first.thinking?.takeIf { it.isNotBlank() } ?: return null
+            val uniform = members.all { it.model == model && it.thinking == effort }
             return if (uniform) "$model · $effort" else null
         }
     }

@@ -9,11 +9,11 @@ import kotlinx.serialization.json.JsonObject
 
 enum class ToolStatus { Running, Done, Error }
 
-/** [id] is the LazyColumn key; a streaming bubble uses a synthetic `live_N`. */
+/** [id] is the LazyColumn key: the item id, or a prompt id for a prompt echo. */
 sealed interface ChatItem {
     val id: String
 
-    /** [createdAt] is null on live spliced messages until the turn-end refetch.
+    /** [createdAt] is null on a prompt this client sent until its item arrives.
      * [queued] is the prompt's server-side queue position; null once it leaves it. */
     data class UserMessage(
         override val id: String,
@@ -32,11 +32,10 @@ sealed interface ChatItem {
 
     /** [preview] is blank when the server sent none, [output] while the call runs; the
      * definitive result replaces [output] and [media] wholesale. [input] is the
-     * fallback when [args] is null. An `AgentSwarm` row never has a [subagentId]: its
-     * card navigates by [id]. A row linked to a sub-agent or a job never expands.
-     * [agentCall] is null on history rows: history parts carry no display. REST never
-     * exposes the timeout, so the job screen's budget comes from [timeoutSeconds].
-     * Every row path sets the derived fields through [enriched]. */
+     * fallback when [args] is null. [subagentId] and [agentTaskId] link an `Agent` call
+     * to its child and the child's task; an `AgentSwarm` row has neither: its card
+     * navigates by [id]. A row linked to a sub-agent or a job never expands. No frame
+     * carries a bash timeout, so the job screen's budget comes from [timeoutSeconds]. */
     data class ToolActivity(
         override val id: String,
         val name: String,

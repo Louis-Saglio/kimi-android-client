@@ -55,10 +55,10 @@ data class Subagent(val sessionId: String, val subagentId: String)
 data class Swarm(val sessionId: String, val toolCallId: String)
 
 /**
- * The chat passes the budget and [timedOut] from its own state: REST never exposes the
- * timeout and collapses `timed_out` into `failed`. [description] and [command] let the
- * page render before the task's frame lands. [ownerAgentId] null or "main" reads the
- * session's task record; a sub-agent id reads the SubagentStreamStore (no output, no Stop).
+ * The chat passes the budget and [timedOut] from its own state: no frame carries the
+ * timeout. [description] and [command] let the page render before the task's frame
+ * lands. [ownerAgentId] null or "main" is a main-agent task; a sub-agent id is a task of
+ * that agent, shown without output and without Stop.
  */
 @Serializable
 data class JobDetail(

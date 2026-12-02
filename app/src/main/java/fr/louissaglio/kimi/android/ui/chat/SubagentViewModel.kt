@@ -5,11 +5,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import fr.louissaglio.kimi.android.data.chat.AGENT_SWARM_TOOL_NAME
+import fr.louissaglio.kimi.android.data.chat.AGENT_TOOL_NAME
+import fr.louissaglio.kimi.android.data.chat.AgentRef
 import fr.louissaglio.kimi.android.data.chat.ChatMessage
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
+import fr.louissaglio.kimi.android.data.chat.Conversation
+import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
+import fr.louissaglio.kimi.android.data.chat.SessionState
 import fr.louissaglio.kimi.android.data.chat.TaskControl
+import fr.louissaglio.kimi.android.data.chat.TaskState
 import fr.louissaglio.kimi.android.data.chat.Todo
-import fr.louissaglio.kimi.android.data.chat.TranscriptPage
+import fr.louissaglio.kimi.android.data.chat.agentNextStepOf
+import fr.louissaglio.kimi.android.data.chat.agentResumeCallOf
+import fr.louissaglio.kimi.android.data.chat.agentResumeHintOf
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import fr.louissaglio.kimi.android.data.toUserMessage
 import fr.louissaglio.kimi.android.di.DefaultDispatcher
@@ -20,23 +29,25 @@ import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Read-only sub-agent detail page, read from the per-agent transcript endpoint
- * (docs/server-api.md, Transcript) through [SubagentStreamStore], which nothing feeds
- * live. It holds the session's connection while started, for its task control.
+ * Read-only page of one sub-agent: its conversation, todos and tasks are its own
+ * agent's state, received while the page is started; its status, description and
+ * background flag are the main agent's task for it, and its continuation hints the
+ * result of the call that spawned it.
  */
 @HiltViewModel
 class SubagentViewModel @Inject constructor(
-    private val subagentStore: SubagentStreamStore,
     private val chatRepository: ChatRepository,
     private val settingsRepository: SettingsRepository,
     savedStateHandle: SavedStateHandle,
     @DefaultDispatcher
-    private val decodeDispatcher: CoroutineDispatcher,
+    private val rowsDispatcher: CoroutineDispatcher,
     private val imageBytesCache: ImageBytesCache,
 ) : ViewModel() {
 
@@ -45,68 +56,47 @@ class SubagentViewModel @Inject constructor(
     private val sessionId: String = routeArgs.sessionId
     private val subagentId: String = routeArgs.subagentId
 
-    /** [status] null = the store has no entry for [subagentId] yet (its spawn predates
-     * the app's subscription and the transcript fetch has not landed): the screen
-     * shows its loading/empty state. [sessionId] rides along so the screen's
-     * navigation callbacks (the job screen) can name it. */
+    /** [items] is null until the conversation arrives; [error] is shown only when
+     * there is nothing to display. [status] is null while nothing says it. */
     data class UiState(
         val subagentId: String,
         val sessionId: String,
-        /** The subagent type (e.g. "explore"). */
+        /** The sub-agent type, e.g. "coder". */
         val name: String? = null,
         val description: String? = null,
         val status: SubagentStatus? = null,
-        /** The spawn runs in the background (its task frame's `detached:true` —
-         * `run_in_background:true` or a `task.background` conversion):
-         * the top bar badges it; the main turn may be idle while it streams. */
         val runInBackground: Boolean = false,
-        val items: List<ChatItem> = emptyList(),
-        /** True while the initial transcript fetch runs with nothing to show yet. */
-        val isLoading: Boolean = false,
-        /** The initial transcript fetch failed and there is nothing to display. */
+        val items: List<ChatItem>? = null,
         val error: String? = null,
-        /** True while older transcript turns exist (scroll-to-top loads them). */
-        val hasMoreHistory: Boolean = false,
         val isLoadingMoreHistory: Boolean = false,
-        /** The sub-agent's own todo list (its TodoList calls) and its own background
-         * tasks — the dock at the page's bottom bar, same widgets as the chat's. */
         val todos: List<Todo>? = null,
         val jobs: List<Job> = emptyList(),
-        /** Ticket 138: the record's task id (the `task.background` target, null
-         * until a spawn task frame or the spawning call carried it) and the
-         * overflow's "To background" affordance — [detachable] mirrors the record's
-         * own rule (a running foreground member with a known task id), [detaching]
-         * latches the tap until the replied detached state hides the item. */
+        /** The `task.background` target. */
         val taskId: String? = null,
-        val detachable: Boolean = false,
+        /** Set from the tap until the task reads detached. */
         val detaching: Boolean = false,
-        /** Ticket 158: the run's continuation copy (its `Agent` result's
-         * `resume_hint:`/`next_step:` blocks, verbatim) and the composer prefill
-         * behind the "Next step" section's Continue action — [resumePrefill] is
-         * the hint's suggested `Agent(resume="agent-N", prompt="…")` call text.
-         * All null when the result carried no hint: nothing renders then. */
+        /** The spawning call's `resume_hint:` and `next_step:` blocks, verbatim. */
         val resumeHint: String? = null,
         val nextStep: String? = null,
-        val resumePrefill: String? = null,
     ) {
+        /** A running foreground sub-agent can be moved to the background. */
+        val detachable: Boolean
+            get() = status?.isRunning == true && taskId != null && !runInBackground
 
-        /** The "Next step" section's gate the finished page only —
-         *  the run settled AND its result carried continuation copy. */
+        /** The hint's `Agent(resume=…)` call, the composer prefill of Continue. */
+        val resumePrefill: String?
+            get() = resumeHint?.let(::agentResumeCallOf)
+
         val hasNextStep: Boolean
-            get() = (status == SubagentStatus.Completed || status == SubagentStatus.Failed ||
-                status == SubagentStatus.Cancelled) && (resumeHint != null || nextStep != null)
+            get() = status != null && !status.isRunning && (resumeHint != null || nextStep != null)
     }
 
-    /** One-shot snackbars (the ChatViewModel.Effect pattern). */
     sealed interface Effect {
         val message: String
 
-        /** The detach succeeded: the run now lives the background lifecycle — the
-         * jobs dock lists it, this page keeps streaming. */
         data class DetachedToBackground(override val message: String) : Effect
 
-        /** The detach POST failed: the menu item re-enables, the run stays
-         * foreground. */
+        /** The menu item is enabled again. */
         data class DetachFailed(override val message: String) : Effect
     }
 
@@ -116,140 +106,101 @@ class SubagentViewModel @Inject constructor(
     val uiState: StateFlow<UiState>
         field = MutableStateFlow(UiState(subagentId = subagentId, sessionId = sessionId))
 
-    /** Last status the entry collector observed — the reconcile trigger's edge detector. */
-    private var lastSeenStatus: SubagentStatus? = null
+    private val conversationRows = ConversationRows()
 
-    /** Last [SubagentStreamStore.SubagentState.resyncGeneration] observed (null before
-     * the first entry): a bump is a stale child journal — refetch. */
-    private var lastSeenResync: Int? = null
+    private class RowsOf(val conversation: Conversation, val tasks: Map<String, TaskState>, val rows: List<ChatItem>)
 
-    /** The paged-history loader: it owns the
-     * fetch jobs and their guards (newest-page latest-wins, the 061 race guards); the
-     * callbacks are this page's parameterization — transcript backing, the store-owned
-     * merge (the entry collector republishes it here), and the loading/error state of
-     * this UiState. */
-    private val historyPager = HistoryPager<TranscriptPage>(
-        scope = { viewModelScope },
-        fetch = { beforeTurn ->
-            chatRepository.getTranscript(
-                settingsRepository.current(), sessionId, subagentId, beforeTurn = beforeTurn, pageSize = PAGE_SIZE,
+    /** Used on [rowsDispatcher] only, like [conversationRows] and [swarmRosters]. */
+    private var rowsOf: RowsOf? = null
+
+    private val swarmRosters = SwarmRosters()
+
+    /** Observing the sub-agent subscribes it on the session's connection, which the
+     * first observer opens: a page restored alone works too. */
+    private var sessionJob: CoroutineJob? = null
+
+    fun onScreenStarted() {
+        if (sessionJob?.isActive == true) return
+        sessionJob = viewModelScope.launch {
+            chatRepository.observeSession(settingsRepository.current(), sessionId, subagentId)
+                .throttleLatest(ROWS_INTERVAL_MILLIS)
+                .map(::pageOf)
+                .flowOn(rowsDispatcher)
+                .collect { page -> uiState.update { page(it) } }
+        }
+    }
+
+    fun onScreenStopped() {
+        sessionJob?.cancel()
+        sessionJob = null
+    }
+
+    /** The page's state from the session's, all but the local [UiState.detaching]. */
+    private fun pageOf(state: SessionState): (UiState) -> UiState {
+        val main = state.agent(MAIN_AGENT_ID)
+        val child = state.agent(subagentId)
+        val task = main.childTasks()[subagentId]
+        val call = main.conversation?.spawnCallOf(subagentId, task)
+        val ref = call?.agentRefs?.firstOrNull { it.agentId == subagentId }
+        // An `AgentSwarm` call's description and task id are the swarm's, not a member's.
+        val agentCall = call?.takeIf { it.name == AGENT_TOOL_NAME }
+        // A swarm's result settles a member whose ended task this client did not see.
+        val settled = call?.takeIf { it.name == AGENT_SWARM_TOOL_NAME }
+            ?.let(swarmRosters::result)
+            ?.members?.firstOrNull { it.agentId == subagentId }
+        val fromResult = settled?.outcome?.toSubagentStatus()
+        val fromTask = task?.subagentStatus()
+        val status = when {
+            fromTask != null && !fromTask.isRunning -> fromTask
+            fromResult != null -> fromResult
+            fromTask != null -> fromTask
+            else -> child.conversation?.subagentStatus()
+        }
+        val conversation = child.conversation
+        val items = conversation?.let { rowsFor(it, child.tasks) }
+        val failure = state.failure ?: child.loadFailure
+        val output = call?.output.orEmpty()
+        val runInBackground = task?.detached ?: (call?.display?.background == true)
+        return { current ->
+            current.copy(
+                name = agentCall?.display?.agentName,
+                description = task?.description?.takeIf { it.isNotBlank() } ?: agentCall?.descriptionArgument() ?: settled?.item,
+                status = status,
+                runInBackground = runInBackground,
+                items = items,
+                error = failure?.toUserMessage(),
+                isLoadingMoreHistory = child.loadingOlder,
+                todos = child.todos,
+                jobs = child.tasks.values.mapNotNull { it.toBackgroundJob() },
+                taskId = task?.taskId ?: ref?.taskId ?: agentCall?.taskId ?: subagentId.takeIf { ref?.role == AgentRef.Role.Member },
+                detaching = current.detaching && !runInBackground,
+                resumeHint = call?.let { agentResumeHintOf(it.name, output) },
+                nextStep = call?.let { agentNextStepOf(it.name, output) },
             )
-        },
-        onNewestStart = {
-            val showLoading = uiState.value.items.isEmpty() && uiState.value.status == null
-            if (showLoading) uiState.update { it.copy(isLoading = true) }
-        },
-        applyNewest = { page, keepLive ->
-            subagentStore.applyTranscriptPage(sessionId, subagentId, page, keepLive)
-            uiState.update { it.copy(isLoading = false, error = null) }
-        },
-        applyOlder = { page ->
-            subagentStore.prependTranscriptPage(sessionId, subagentId, page)
-        },
-        onNewestError = { error ->
-            uiState.update {
-                it.copy(
-                    isLoading = false,
-                    // With nothing to show the fetch is the page's only data
-                    // source: surface the failure full-screen (retry via onRetry).
-                    // Otherwise the live stream keeps rendering and the next
-                    // reconcile/refetch heals.
-                    error = if (it.items.isEmpty() && it.status == null) error.toUserMessage() else it.error,
-                )
-            }
-        },
-        hasMore = { uiState.value.hasMoreHistory },
-        cursor = { subagentStore.oldestTurnId(sessionId, subagentId) },
-        setLoadingMore = { loading -> uiState.update { it.copy(isLoadingMoreHistory = loading) } },
-    )
-
-    init {
-        // The store entry arrives whenever the spawn did (typically while the chat was
-        // visible): collect from init, not from ON_START.
-        viewModelScope.launch {
-            subagentStore.entry(sessionId, subagentId).collect { entry ->
-                uiState.update {
-                    it.copy(
-                        name = entry?.name,
-                        description = entry?.description,
-                        status = entry?.status,
-                        runInBackground = entry?.runInBackground == true,
-                        items = entry?.items.orEmpty(),
-                        hasMoreHistory = entry?.hasMoreTurns == true,
-                        todos = entry?.todos,
-                        jobs = entry?.jobs.orEmpty(),
-                        taskId = entry?.taskId,
-                        detachable = entry?.detachable == true,
-                        resumeHint = entry?.resumeHint,
-                        nextStep = entry?.nextStep,
-                        resumePrefill = entry?.resumePrefill,
-                    )
-                }
-                maybeReconcile(entry?.status)
-                maybeResync(entry?.resyncGeneration)
-            }
-        }
-        // Cold open: nothing fetched yet for this sub-agent (a reopened page trusts the
-        // store — the chat's socket keeps its live tail fresh).
-        if (!subagentStore.hasTranscript(sessionId, subagentId)) {
-            historyPager.refresh(keepLive = true)
         }
     }
 
-    /** A sub-agent reaching a terminal state while the page is watched gets one
-     * canonical refetch: the transcript is the committed rendering of the
-     * run, the live rows are dropped. Cold opens (the first observed status already
-     * terminal) skip it — the initial load IS the canonical fetch. Cancelled
-     * is terminal like Completed/Failed. */
-    private fun maybeReconcile(status: SubagentStatus?) {
-        val previous = lastSeenStatus
-        lastSeenStatus = status
-        fun SubagentStatus?.isTerminal() =
-            this == SubagentStatus.Completed || this == SubagentStatus.Failed || this == SubagentStatus.Cancelled
-        if (previous == null || previous.isTerminal()) return
-        if (!status.isTerminal()) return
-        historyPager.refresh(keepLive = false)
+    /** [tasks] link the child's own `Agent` calls that have no `agent_refs` yet. */
+    private fun rowsFor(conversation: Conversation, tasks: Map<String, TaskState>): List<ChatItem> {
+        rowsOf?.let { last -> if (last.conversation === conversation && last.tasks === tasks) return last.rows }
+        return conversationRows.rows(conversation, tasks.values).also { rowsOf = RowsOf(conversation, tasks, it) }
     }
 
-    /** The child's op journal could not cover its resume watermark while this page
-     * is watched (the store bumps the record's resync generation): the
-     * live rows may hold a partial turn, so the newest page is refetched and replaces
-     * them (the store re-seeds the running turn and the child's fold from it). The
-     * first observed generation never refetches — the cold-open load covers it. */
-    private fun maybeResync(generation: Int?) {
-        val previous = lastSeenResync
-        lastSeenResync = generation
-        if (previous != null && generation != null && generation > previous) {
-            historyPager.refresh(keepLive = false)
-        }
+    /** A failure leaves the loaded turns as they are; reaching the top again retries. */
+    fun onHistoryTopReached() {
+        viewModelScope.launch { chatRepository.loadOlderTurns(settingsRepository.current(), sessionId, subagentId) }
     }
 
-    /** Scroll-to-top trigger on turn cursors: the
-     * pager fetches the next older page (`before_turn` = oldest loaded turn) and
-     * prepends it, deduplicated by turn id in the store's timeline. */
-    fun onHistoryTopReached() = historyPager.loadOlder()
-
-    /** Bytes of a tool-result image on this page (the child's
-     * `ReadMediaFile` results): the chat's own resolution, session media of THIS
-     * session. Pull-based display data, like the chat's `imageBytes`. */
     suspend fun imageBytes(image: ChatMessage.Part.Image): ByteArray? =
-        resolveImageBytes(chatRepository, settingsRepository, sessionId, image, decodeDispatcher, imageBytesCache)
+        resolveImageBytes(chatRepository, settingsRepository, sessionId, image, rowsDispatcher, imageBytesCache)
 
-    /** Retry of the failed initial load (the error state is the whole screen). */
     fun onRetry() {
         uiState.update { it.copy(error = null) }
-        historyPager.refresh(keepLive = true)
+        if (sessionJob?.isActive == true) chatRepository.reloadSession(sessionId, subagentId) else onScreenStarted()
     }
 
-    /** Moves the running foreground sub-agent to the background with the flat
-     * `task.background` control, through the same repository call the jobs sheet's stop
-     * uses, so error surfacing stays consistent. No confirmation (web parity). The
-     * menu item disables on tap and stays down on success — the code-0 reply's
-     * `detached:true` state reaches the store as a task update before this resumes and
-     * flips the record's runInBackground, which hides the item (and lists the task in
-     * the chat's jobs sheet); the page itself stays open and keeps streaming (the
-     * sub-agent id does not change). An error reply — `40933`, a foreground-only task
-     * such as a swarm member — or a dropped socket re-enables the item and snackbars. */
+    /** No confirmation, as on the web client. A refusal (`40933`, e.g. a swarm member)
+     * or a dropped connection enables the action again. */
     fun onDetachToBackground() {
         val state = uiState.value
         val taskId = state.taskId ?: return
@@ -265,28 +216,5 @@ class SubagentViewModel @Inject constructor(
                     _effects.send(Effect.DetachFailed(error.toUserMessage()))
                 }
         }
-    }
-
-    /** The task controls need the session's connection: it is held while started. */
-    private var holdJob: CoroutineJob? = null
-
-    /** Wired to ON_START. */
-    fun onScreenStarted() {
-        if (holdJob?.isActive == true) return
-        holdJob = viewModelScope.launch {
-            chatRepository.holdSession(settingsRepository.current(), sessionId)
-        }
-    }
-
-    /** Wired to ON_STOP. */
-    fun onScreenStopped() {
-        holdJob?.cancel()
-        holdJob = null
-    }
-
-    private companion object {
-        /** Transcript page size (server default and max are 20/100): 20 keeps pages
-         * small — a turn can hold several large frames. */
-        const val PAGE_SIZE = 20
     }
 }
