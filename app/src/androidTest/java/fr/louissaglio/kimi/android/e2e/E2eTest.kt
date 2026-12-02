@@ -131,12 +131,7 @@ abstract class E2eTest {
         }
     }
 
-    /**
-     * Waits until a node matching [matcher] is shown, scrolling the screen's list to
-     * it as a user would. Session list rows inserted above the first visible one
-     * land out of view (see docs/e2e-coverage.md, gaps), so a list row is never
-     * expected on screen without scrolling.
-     */
+    /** Waits until a node matching [matcher] is shown, scrolling the screen's list to it as a user would. */
     protected fun waitForInList(matcher: SemanticsMatcher, timeoutMs: Long = TIMEOUT_MS) {
         compose.waitUntil(timeoutMs) {
             runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(matcher) }

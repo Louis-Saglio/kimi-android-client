@@ -1,6 +1,7 @@
 package fr.louissaglio.kimi.android.e2e
 
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -20,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import fr.louissaglio.kimi.android.e2e.Model.bash
 import fr.louissaglio.kimi.android.e2e.Model.hold
 import fr.louissaglio.kimi.android.e2e.Model.say
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,7 +48,7 @@ class SessionListTest : E2eTest() {
         val id = Bench.createSession(cwd = Bench.createDirectory(folder))
 
         refreshList()
-        waitForRowInList(folder)
+        waitForRow(folder)
 
         App.openSession(id)
         compose.waitUntil(TIMEOUT_MS) {
@@ -60,7 +62,7 @@ class SessionListTest : E2eTest() {
         val long = "A rather long session name that the row has to cut short $marker the end"
         Bench.createSession(title = long)
         refreshList()
-        waitForInList(hasText(long.take(20), substring = true))
+        waitForText(long.take(20))
 
         firstNodeWithText(long.take(20)).performTouchInput { longClick() }
 
@@ -74,7 +76,7 @@ class SessionListTest : E2eTest() {
         Bench.script(marker, hold(hold, after = 1, step = say("Busy", " then done")))
         val id = Bench.createSession(title = title)
         refreshList()
-        waitForRowInList(title)
+        waitForRow(title)
 
         Bench.sendPrompt(id, "$marker work elsewhere")
         Bench.awaitHold(hold)
@@ -93,7 +95,7 @@ class SessionListTest : E2eTest() {
         Bench.script(marker, hold(hold, after = 1, step = say("Busy", " then read")))
         val id = Bench.createSession(title = title)
         refreshList()
-        waitForRowInList(title)
+        waitForRow(title)
         Bench.sendPrompt(id, "$marker work elsewhere")
         Bench.awaitHold(hold)
         waitForRow(title, hasContentDescription("Session running"))
@@ -120,7 +122,7 @@ class SessionListTest : E2eTest() {
         Bench.script(marker, bash("echo $marker-\$((40 + 2))"), say("Done"))
         val id = Bench.createSession(title = title)
         refreshList()
-        waitForRowInList(title)
+        waitForRow(title)
 
         Bench.sendPrompt(id, "$marker run something")
 
@@ -149,14 +151,14 @@ class SessionListTest : E2eTest() {
     fun sessionsCreatedArchivedOrDeletedElsewhereUpdateTheList() {
         refreshList()
         val created = Bench.createSession(title = title)
-        waitForRowInList(title) // no refresh: the server's created event
+        waitForRow(title) // no refresh: the server's created event
 
         Bench.sessionAction(created, "archive")
         waitUntilGone(title)
 
         Bench.sessionAction(created, "restore")
         refreshList()
-        waitForRowInList(title)
+        waitForRow(title)
 
         Bench.sessionAction(created, "delete")
         waitUntilGone(title)
@@ -166,13 +168,46 @@ class SessionListTest : E2eTest() {
     fun aSessionRestoredElsewhereReappearsWithoutARefresh() {
         refreshList()
         val id = Bench.createSession(title = title)
-        waitForRowInList(title) // the list's socket is live
+        waitForRow(title) // the list's socket is live
         Bench.sessionAction(id, "archive")
         waitUntilGone(title)
 
         Bench.sessionAction(id, "restore")
 
-        waitForRowInList(title)
+        waitForRow(title)
+    }
+
+    @Test
+    fun aSessionCreatedElsewhereShowsAtTheTopOfTheList() {
+        refreshList()
+        awaitLiveList() // scrolls to its rows, the newest: the list shows its top
+
+        Bench.createSession(title = title)
+
+        waitForRow(title)
+        compose.onAllNodes(row(title)).onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun aSessionCreatedElsewhereLeavesAScrolledListInPlace() {
+        val dir = Bench.createDirectory("scrolled-$marker")
+        val ids = List(FILLER_ROWS) { Bench.createSession(title = "Filler $it $marker", cwd = dir) }
+        refreshList()
+        awaitLiveList()
+        val anchor = "Filler 2 $marker"
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(row(anchor))
+        val top = compose.onAllNodes(row(anchor)).onFirst().fetchSemanticsNode().boundsInRoot.top
+
+        val created = "Created $marker"
+        Bench.createSession(title = created)
+        // One socket delivers frames in order: the rename showing means the insert was handled.
+        val renamed = "Renamed $marker"
+        Bench.renameSession(ids[2], renamed)
+        waitForRow(renamed)
+
+        assertEquals(top, compose.onAllNodes(row(renamed)).onFirst().fetchSemanticsNode().boundsInRoot.top, 1f)
+        assertFalse(isShown(created))
+        waitForRowInList(created)
     }
 
     @Test
@@ -181,7 +216,7 @@ class SessionListTest : E2eTest() {
         Bench.script(marker, say("Something to keep"))
         Bench.createSession(title = title, prompts = listOf("$marker keep this"))
         refreshList()
-        waitForRowInList(title)
+        waitForRow(title)
 
         rowAction(title, "Archive")
         waitUntilGone(title)
@@ -194,14 +229,14 @@ class SessionListTest : E2eTest() {
         waitUntilGone(title)
         compose.onNodeWithContentDescription("Back").performClick()
 
-        waitForRowInList(title)
+        waitForRow(title)
     }
 
     @Test
     fun aDeletedSessionIsGoneForGood() {
         Bench.createSession(title = title)
         refreshList()
-        waitForRowInList(title)
+        waitForRow(title)
 
         rowAction(title, "Delete")
         waitForText("This cannot be undone")
@@ -218,13 +253,13 @@ class SessionListTest : E2eTest() {
         Bench.script(marker, say("Original answer"))
         Bench.createSession(title = title, prompts = listOf("$marker original question"))
         refreshList()
-        waitForRowInList(title)
+        waitForRow(title)
 
         rowAction(title, "Fork session")
 
         // From the list, the fork lands next to its source and the list stays (ticket 128).
         waitForText("Session forked")
-        waitForInList(row("Fork: $title"))
+        waitForRow("Fork: $title")
         compose.onAllNodes(row("Fork: $title")).onFirst().performClick()
         waitForText("$marker original question")
         waitForText("Original answer")
@@ -238,7 +273,7 @@ class SessionListTest : E2eTest() {
         Bench.createSession(title = oldest, cwd = dir)
         repeat(PAGE_SIZE) { Bench.createSession(title = "Filler $it $marker", cwd = dir) }
         refreshList()
-        waitForInList(hasText("Filler ${PAGE_SIZE - 1} $marker"))
+        waitForText("Filler ${PAGE_SIZE - 1} $marker")
 
         compose.waitUntil(30_000) {
             runCatching {
@@ -260,14 +295,14 @@ class SessionListTest : E2eTest() {
         repeat(PAGE_SIZE) { Bench.createSession(title = "Filler $it $marker", cwd = dir) }
         Bench.sessionAction(id, "archive")
         refreshList()
-        waitForInList(hasText("Filler ${PAGE_SIZE - 1} $marker"))
+        waitForText("Filler ${PAGE_SIZE - 1} $marker")
         awaitLiveList()
 
         Bench.sessionAction(id, "restore")
         // One socket delivers frames in order: this row showing means the restore was handled.
         val after = "After $marker"
         Bench.createSession(title = after, cwd = dir)
-        waitForRowInList(after)
+        waitForRow(after)
 
         for (older in listOf(between, restored, oldest)) {
             compose.waitUntil(30_000) {
@@ -321,11 +356,19 @@ class SessionListTest : E2eTest() {
 
     private fun row(title: String): SemanticsMatcher = hasText(title) and hasClickAction()
 
+    /** Scrolling to it: for a row that can be out of view. */
     private fun waitForRowInList(title: String) = waitForInList(row(title))
 
+    /** On screen as it is: a row created while the list shows its top shows there. */
+    private fun waitForRow(title: String) {
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(row(title)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     /** The row of [title] matching [also] itself or in a descendant (the spinner keeps its own node). */
-    private fun waitForRow(title: String, also: SemanticsMatcher) =
-        waitForInList(row(title) and (also or hasAnyDescendant(also)))
+    private fun waitForRow(title: String, also: SemanticsMatcher) {
+        val matcher = row(title) and (also or hasAnyDescendant(also))
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+    }
 
     private fun rowAction(title: String, action: String) {
         compose.onAllNodes(row(title)).onFirst().performTouchInput { longClick() }
@@ -336,5 +379,6 @@ class SessionListTest : E2eTest() {
     private companion object {
         const val PAGE_SIZE = 50 // the server's default page
         const val GROUP_PAGE_SIZE = 5 // sessions per workspace before "Show more"
+        const val FILLER_ROWS = 30 // more than a screen holds
     }
 }

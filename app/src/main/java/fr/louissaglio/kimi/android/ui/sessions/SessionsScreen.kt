@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -399,6 +400,7 @@ private fun SessionList(
         }
     }
     LaunchedEffect(endReached) { if (endReached) onEndReached() }
+    StayAtTopWhenRowsArriveAbove(listState, firstKey = sessions.firstOrNull()?.id)
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         items(sessions, key = Session::id, contentType = { it::class }) { session ->
             SessionRow(
@@ -431,7 +433,9 @@ private fun GroupedSessionList(
     onArchiveSession: (String) -> Unit,
     onDeleteSession: (String) -> Unit,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    StayAtTopWhenRowsArriveAbove(listState, firstKey = uiState.groups?.firstOrNull()?.workspaceId)
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         uiState.groups.orEmpty().forEach { group ->
             val folded = group.workspaceId in uiState.foldedGroupIds
             item(key = "header_${group.workspaceId}", contentType = "header") {
@@ -473,6 +477,22 @@ private fun GroupedSessionList(
             }
         }
     }
+}
+
+/**
+ * A `LazyColumn` keeps its first visible item in place, so rows inserted above a list that
+ * shows its top would land out of view: when [firstKey] changes while the list shows its
+ * top, the new first row is put there. [LazyListState.requestScrollToItem] stops a scroll
+ * in progress, hence only on a change of [firstKey].
+ */
+@Composable
+private fun StayAtTopWhenRowsArriveAbove(listState: LazyListState, firstKey: Any?) {
+    val atTop by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
+    }
+    // Composition runs before the layout that applies the new rows: atTop still describes
+    // the rows the user sees.
+    remember(firstKey) { if (atTop) listState.requestScrollToItem(0) }
 }
 
 /** The label keeps the plain text color: primary reads as a link. */

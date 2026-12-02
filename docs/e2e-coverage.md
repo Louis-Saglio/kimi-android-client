@@ -34,6 +34,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A stopped last turn shows the interrupted badge | 159 | ✅ `SessionListTest` |
 | A session created, archived or deleted elsewhere updates the list | 105, 126, 129 | ✅ `SessionListTest` |
 | A session restored elsewhere reappears in the list without a refresh | 208 | ✅ `SessionListTest` |
+| A session created elsewhere shows at the top of a list showing its top, without scrolling | 219 | ✅ `SessionListTest` |
+| A session created elsewhere leaves a scrolled list's rows in place | 219 | ✅ `SessionListTest` |
 | An old session restored elsewhere leaves no gap in the older pages | 208 | ✅ `SessionListTest` |
 | A turn read in the chat while it ends leaves no unread dot | 208 | ✅ `SessionListTest` |
 | Archive a session, find it in Archived, restore it | 131, 132 | ✅ `SessionListTest` |
@@ -156,7 +158,6 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 | Gap | Ticket |
 |---|---|
-| A session created elsewhere lands above the visible part of the list, even when the list is at its top | 219 |
 | Relative dates read "In 0 minutes" when the device clock lags the server's by a few seconds | 220 |
 | Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
 | The session list reads unread marks for the server it was opened with: after the server is changed in Settings, its unread dots stop showing until the list screen is recreated | 228 |
@@ -170,7 +171,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202) and the session
 list's socket its global events (ticket 208), and the grouped list reads the v1
-list (ticket 207); a few routes still speak 2.5.3. The suite holds 91 scenarios, 1 of
+list (ticket 207); a few routes still speak 2.5.3. The suite holds 95 scenarios, none of
 them ignored. Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.
