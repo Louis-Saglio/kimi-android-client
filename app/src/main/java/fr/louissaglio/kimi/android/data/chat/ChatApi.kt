@@ -25,20 +25,23 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 class ChatApi @Inject constructor(
     private val api: ApiClient,
     private val mapper: ChatMessageMapper,
+    private val conversations: ConversationMapper,
 ) {
-    /** A null [beforeId] fetches the newest page. */
-    suspend fun messages(settings: ServerSettings, sessionId: String, beforeId: String? = null): Result<MessagePage> {
-        val cursor = beforeId?.let { "&before_id=$it" }.orEmpty()
-        return api.get(settings, "/api/v1/sessions/$sessionId/messages?page_size=100$cursor") { body ->
-            api.json.decodeFromString<Envelope<MessageListData>>(body).toResult().map { data ->
-                MessagePage(
-                    // Wire order is newest-first; domain messages are oldest-first.
-                    items = data.items.asReversed().map { mapper.toDomain(it) },
-                    hasMore = data.hasMore,
-                )
+    /** One page of [agentId]'s turns, oldest first: the turns below [beforeOrdinal].
+     * The page can hold fewer than [pageSize] turns (the server caps it at 1 MiB). An
+     * unknown session or agent fails with [DataError.Api] 40401. */
+    suspend fun turns(
+        settings: ServerSettings,
+        sessionId: String,
+        agentId: String,
+        beforeOrdinal: Int,
+        pageSize: Int,
+    ): Result<Conversation> =
+        api.get(settings, "/api/v1/sessions/$sessionId/agents/$agentId/turns?before_ordinal=$beforeOrdinal&page_size=$pageSize") { body ->
+            api.json.decodeFromString<Envelope<TurnsPageDto>>(body).toResult().map { page ->
+                Conversation(page.turns.map(conversations::toDomain), page.hasMore)
             }
         }
-    }
 
     /** A null [beforeTurn] fetches the newest page. Turns come back ascending within the
      * page. */

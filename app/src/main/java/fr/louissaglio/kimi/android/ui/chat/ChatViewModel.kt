@@ -117,6 +117,8 @@ class ChatViewModel @Inject constructor(
         val sessionId: String,
         val items: List<ChatItem>? = null,
         val error: String? = null,
+        /** The page before the first loaded turn is being read. */
+        val isLoadingMoreHistory: Boolean = false,
         /** Top-bar label source (title → cwd basename); null until loaded. */
         val sessionTitle: String? = null,
         /** Null when the server sent no cwd. */
@@ -496,6 +498,7 @@ class ChatViewModel @Inject constructor(
             if (failure != null) reportLoadFailure(failure)
         }
         if (main.conversation !== previousMain?.conversation) onConversation(main.conversation)
+        if (main.loadingOlder != uiState.value.isLoadingMoreHistory) uiState.update { it.copy(isLoadingMoreHistory = main.loadingOlder) }
         if (main.status != previousMain?.status) onAgentStatus(main.status)
         if (main.contextUsage != previousMain?.contextUsage) uiState.update { it.copy(contextUsage = main.contextUsage) }
         if (main.todos != previousMain?.todos) uiState.update { it.copy(todos = main.todos) }
@@ -602,6 +605,12 @@ class ChatViewModel @Inject constructor(
         } else {
             _effects.send(Effect.RefreshFailed(error.toUserMessage()))
         }
+    }
+
+    /** A failure leaves the loaded turns as they are; reaching the top again retries.
+     * An unknown session or agent shows as the load failure. */
+    fun onHistoryTopReached() {
+        viewModelScope.launch { chatRepository.loadOlderTurns(settingsRepository.current(), sessionId) }
     }
 
     fun onDismissNotice() {

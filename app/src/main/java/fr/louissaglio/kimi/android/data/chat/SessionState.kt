@@ -24,9 +24,11 @@ data class SessionState(
 /** One agent of the session. Every field is null until its first frame. */
 data class AgentState(
     val conversation: Conversation? = null,
-    /** `turns.failed`: the conversation could not be loaded. The next `turns` page
-     * clears it. */
+    /** `turns.failed`, or an older page answered 40401: the conversation could not be
+     * loaded. The next `turns` page clears it. */
     val loadFailure: DataError? = null,
+    /** The page before the first held turn is being read. */
+    val loadingOlder: Boolean = false,
     val status: AgentStatus? = null,
     val contextUsage: ContextUsage? = null,
     val todos: List<Todo>? = null,

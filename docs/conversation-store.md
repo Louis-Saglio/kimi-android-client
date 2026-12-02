@@ -156,10 +156,12 @@ assembles from several sources is read where the server puts it:
   keep-alive collection and the chat's use of `TranscriptColdStart`,
   `SeedGuard`, `DeltaCoalescer`, `HistoryPager` and `ChatTimeline`. Those five
   stay in the tree for the sub-agent page only, which receives nothing until
-  202. The chat has no scroll-to-top paging until 199.
-- **199** adds "load the page before the first held turn" to the state
-  (prepend, dropped if a `turns` frame arrived meanwhile) and deletes the REST
-  code of the old protocol.
+  202.
+- **199** (done) adds "load the page before the first held turn" to the state
+  (`SessionSocket.loadOlder`, `Conversation.withOlder`, `AgentState.loadingOlder`:
+  one read at a time, prepended, dropped if a `turns` frame arrived meanwhile),
+  hooks the chat's scroll-to-top to it and deletes the `/messages` read. The
+  sub-agent page calls the same function with the child's id in 202.
 - **200**, **201**, **205** and **210** are small changes to the state or to
   the row function.
 - **202** moves the sub-agent, swarm and job pages onto the store and deletes

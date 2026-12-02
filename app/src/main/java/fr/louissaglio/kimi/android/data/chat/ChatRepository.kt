@@ -19,11 +19,6 @@ class ChatRepository @Inject constructor(
     private val activity: SessionActivityStore,
 ) {
 
-    /** Messages come back oldest-first; the wire order is newest-first. A null [beforeId]
-     * fetches the newest page. */
-    suspend fun getMessages(settings: ServerSettings, sessionId: String, beforeId: String? = null): Result<MessagePage> =
-        chatApi.messages(settings, sessionId, beforeId)
-
     /** A null [beforeTurn] fetches the newest page. */
     suspend fun getTranscript(
         settings: ServerSettings,
@@ -237,4 +232,16 @@ class ChatRepository @Inject constructor(
 
     /** Loads the main conversation again after a failure. */
     fun reloadSession(sessionId: String) = socket.reload(sessionId)
+
+    /** Puts the page before the first turn held of [agentId]'s conversation ahead of it,
+     * in the session's state; [AgentState.loadingOlder] is set meanwhile. */
+    suspend fun loadOlderTurns(settings: ServerSettings, sessionId: String, agentId: String = MAIN_AGENT_ID): Result<Unit> =
+        socket.loadOlder(sessionId, agentId) { beforeOrdinal ->
+            chatApi.turns(settings, sessionId, agentId, beforeOrdinal, OLDER_TURNS_PAGE_SIZE)
+        }
+
+    private companion object {
+        /** The server's web client reads older turns 20 at a time. */
+        const val OLDER_TURNS_PAGE_SIZE = 20
+    }
 }

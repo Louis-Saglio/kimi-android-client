@@ -215,6 +215,13 @@ fun Conversation?.apply(frame: ConversationFrame): Conversation? = when (frame) 
     }
 }
 
+/** Puts [page], the turns before the first one held, ahead of them; its `hasMore`
+ * replaces this one's. A turn already held is not added twice. */
+fun Conversation.withOlder(page: Conversation): Conversation {
+    val held = turns.mapTo(HashSet()) { it.turnId }
+    return Conversation(page.turns.filterNot { it.turnId in held } + turns, page.hasMore)
+}
+
 private fun Conversation?.joinPage(page: ConversationFrame.Page): Conversation {
     val first = page.turns.firstOrNull()
     val held = if (this == null || first == null) -1 else turns.indexOfFirst { it.turnId == first.turnId }

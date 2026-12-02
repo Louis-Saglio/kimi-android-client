@@ -108,6 +108,13 @@ data class ItemMediaDto(
     @SerialName("file_id") val fileId: String? = null,
 )
 
+/** The `data` of `GET .../agents/{agent_id}/turns`. */
+@Serializable
+data class TurnsPageDto(
+    val turns: List<TurnDto> = emptyList(),
+    @SerialName("has_more") val hasMore: Boolean = false,
+)
+
 @Serializable
 data class TurnsFrame(
     @SerialName("agent_id") val agentId: String = MAIN_AGENT_ID,

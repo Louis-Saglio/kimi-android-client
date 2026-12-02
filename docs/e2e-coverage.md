@@ -46,7 +46,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | The session title shows in the top bar | 026 | ✅ `ChatTest` |
 | Markdown renders without its syntax | 020, 021 | ✅ `ChatTest` |
 | Thinking shows apart from the answer | 005 | ✅ `ChatTest` |
-| Older history pages in when scrolling up | 043 | ✅ `ChatTest` |
+| Older history pages in when scrolling up | 043, 199 | ✅ `ChatTest` |
 | Copy an answer and a prompt | 024, 039 | ✅ `ChatTest` |
 | A prompt sent during a turn steers it | 014, 154 | ✅ `ChatTest` |
 | A stopped turn shows its interrupt reason | 155 | ✅ `TurnTest` |
@@ -139,6 +139,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 | Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
 | Running tool output only shows when the tool ends (server 2.5.3 sends it then) | 205 |
 | On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
+| Fixed while covering: the paging scenario passed without paging, its check matching the session's title (named after the first prompt) and its three turns fitting the subscribe's page; it now titles the session and creates 12 turns, two more than that page holds | ticket 199 |
 | Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
 
 ## Migration to server 2.8.1

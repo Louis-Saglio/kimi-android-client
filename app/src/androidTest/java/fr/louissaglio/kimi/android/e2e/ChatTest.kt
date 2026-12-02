@@ -67,10 +67,13 @@ class ChatTest : E2eTest() {
 
     @Test
     fun olderHistoryPagesInWhenScrollingUp() {
-        for (i in 1..3) Bench.script("$marker-$i", say("Answer number $i"))
-        val id = Bench.createSession(prompts = (1..3).map { "$marker-$it question" })
+        // The subscribe's `turns` frame holds the latest 10 turns: the first two only
+        // come from an older page. The title keeps the first prompt out of the top bar.
+        val turns = 12
+        for (i in 1..turns) Bench.script("$marker-$i", say("Answer number $i done"))
+        val id = Bench.createSession(title = "Paging $marker", prompts = (1..turns).map { "$marker-$it question" })
         App.openSession(id)
-        waitForText("Answer number 3")
+        waitForText("Answer number $turns done")
 
         compose.waitUntil(TIMEOUT_MS) {
             if (!isShown("$marker-1 question")) {
@@ -78,7 +81,7 @@ class ChatTest : E2eTest() {
             }
             isShown("$marker-1 question")
         }
-        waitForText("Answer number 1")
+        waitForText("Answer number 1 done")
     }
 
     @Test

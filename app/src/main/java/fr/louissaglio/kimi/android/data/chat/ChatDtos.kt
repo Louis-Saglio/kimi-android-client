@@ -8,61 +8,11 @@ import kotlinx.serialization.json.JsonPrimitive
 
 // Only what the app consumes is declared; unknown fields are ignored.
 
-@Serializable
-data class MessageListData(
-    val items: List<MessageDto> = emptyList(),
-    @SerialName("has_more") val hasMore: Boolean = false,
-)
-
-@Serializable
-data class MessageDto(
-    // Absent on the steered user message of a steer echo and on the compaction summary.
-    val id: String? = null,
-    val role: String = "",
-    val content: List<ContentPartDto> = emptyList(),
-    // ISO-8601; absent on splice echoes.
-    @SerialName("created_at") val createdAt: String? = null,
-    // History puts the origin under metadata, the context.spliced echo at top level.
-    val metadata: MessageMetadataDto? = null,
-    val origin: MessageOriginDto? = null,
-) {
-    val originKind: String? get() = metadata?.origin?.kind ?: origin?.kind
-
-    val originAttachments: List<OriginAttachmentDto>? get() = metadata?.origin?.attachments ?: origin?.attachments
-}
-
-@Serializable
-data class MessageMetadataDto(
-    val origin: MessageOriginDto? = null,
-)
-
-@Serializable
-data class MessageOriginDto(
-    val kind: String = "",
-    val attachments: List<OriginAttachmentDto>? = null,
-)
-
-/** [path] is server-local: never displayed, only mined for the file id of an upload's
- * `<sessionDir>/attachments/<fileId>-<name>` copy. */
-@Serializable
-data class OriginAttachmentDto(
-    val name: String = "",
-    val mediaType: String = "",
-    val size: Long = 0,
-    val path: String = "",
-)
-
-/** Flat part shape: each `type` fills only its own fields, the rest stay null. */
+/** A prompt content part, flat: each `type` fills only its own fields. */
 @Serializable
 data class ContentPartDto(
     val type: String = "",
     val text: String? = null,
-    val thinking: String? = null,
-    @SerialName("tool_call_id") val toolCallId: String? = null,
-    @SerialName("tool_name") val toolName: String? = null,
-    val input: JsonObject? = null,
-    val output: JsonElement? = null,
-    @SerialName("is_error") val isError: Boolean? = null,
     val source: MediaSourceDto? = null,
     val name: String? = null,
 )

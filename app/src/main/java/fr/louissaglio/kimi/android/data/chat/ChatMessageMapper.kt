@@ -15,8 +15,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
- * Wire DTO → domain mapping for history messages and socket payloads (the single
- * mapping layer shared by ChatApi and SessionSocket). Also owns the display
+ * Wire DTO → domain mapping for the prompt queue and socket payloads (the single
+ * mapping layer shared by the REST APIs and SessionSocket). Also owns the display
  * renderings derived from payloads (previews, summaries, pretty-printed details).
  */
 @Singleton
@@ -137,56 +137,24 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
         agentId = agentId?.takeIf { it.isNotBlank() } ?: MAIN_AGENT_ID,
     )
 
-    fun toDomain(dto: MessageDto): ChatMessage {
-        val domainRole = when (dto.role) {
-            "user" -> ChatMessage.Role.User
-            "assistant" -> ChatMessage.Role.Assistant
-            "tool" -> ChatMessage.Role.Tool
-            else -> ChatMessage.Role.Other
-        }
-        // The prompt's file attachments ride the origin's structured array (ticket 160 —
-        // 0.39.1, docs/server-api.md, Prompts): they become the bubble's chips. The
-        // server still rewrites each file part into its "Attached file" notice text
-        // part, fully determined by the same entry — that sentence drops out of the
-        // text, recognized by exact reconstruction, never pattern-matched.
-        val attachments = dto.originAttachments.orEmpty()
-        val notices = attachments.mapTo(HashSet()) { it.noticeText() }
-        return ChatMessage(
-            id = dto.id.orEmpty(),
-            role = domainRole,
-            parts = dto.content.mapNotNull { toDomain(it, stripEnvelopes = domainRole == ChatMessage.Role.User, notices) } +
-                attachments.map { it.toDomain() },
+    /** A queued prompt's submitted content as the user message [id]. Its text and image
+     * parts render; a file part has no bubble content. */
+    fun queuedMessage(id: String, content: List<ContentPartDto>, createdAt: String?): ChatMessage =
+        ChatMessage(
+            id = id,
+            role = ChatMessage.Role.User,
+            parts = content.mapNotNull(::userPart),
             // A malformed timestamp must not fail the whole message: drop it, keep the rest.
-            createdAt = dto.createdAt?.let { parseOrNull { Instant.parse(it) } },
-            originKind = dto.originKind,
+            createdAt = createdAt?.let { parseOrNull { Instant.parse(it) } },
         )
-    }
 
-    private fun toDomain(dto: ContentPartDto, stripEnvelopes: Boolean, attachmentNotices: Set<String>): ChatMessage.Part? = when (dto.type) {
-        // Internal envelopes are stripped here — the single domain boundary every
-        // ingestion path (history, context.spliced echoes) flows through. A part
-        // left blank is dropped so ChatTimeline never sees an empty bubble's text.
+    /** A part left blank once its internal envelopes are stripped is dropped. */
+    private fun userPart(dto: ContentPartDto): ChatMessage.Part? = when (dto.type) {
         "text" -> dto.text
-            ?.let { if (stripEnvelopes) InternalEnvelopes.strip(it) else it }
-            ?.takeIf { it.isNotBlank() && it !in attachmentNotices }
+            ?.let(InternalEnvelopes::strip)
+            ?.takeIf { it.isNotBlank() }
             ?.let { ChatMessage.Part.Text(it) }
-        "thinking" -> dto.thinking?.let { ChatMessage.Part.Thinking(it) }
-        // 0.42.0: the media part carries the original file's `name` (ticket 160).
         "image" -> dto.source?.let { toDomain(it)?.copy(name = dto.name) }
-        "tool_use" -> dto.toolCallId?.let {
-            ChatMessage.Part.ToolUse(
-                it,
-                dto.toolName.orEmpty(),
-                ToolPreview.of(dto.toolName, dto.input),
-                formatDetail(dto.input),
-                args = dto.input,
-            )
-        }
-        "tool_result" -> dto.toolCallId?.let {
-            // 2.5.1 (ticket 184): a media result's `output` is a content-part array.
-            val output = toolOutput(dto.output)
-            ChatMessage.Part.ToolResult(it, dto.isError ?: false, output.text, output.media)
-        }
         else -> null
     }
 
@@ -194,40 +162,18 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
         "base64" -> dto.data?.let { ChatMessage.Part.Image(base64Data = it, fileId = null) }
         "url" -> dto.url?.let { parseDataUrl(it) }
         "file" -> dto.fileId?.let { ChatMessage.Part.Image(base64Data = null, fileId = it) }
-        // 0.37.2 (ticket 104): history and the prompt ACK echo project uploaded images
-        // as session-owned media; the id is session-scoped, hence the explicit marker
-        // (docs/server-api.md, Files → Session media).
+        // The id is session-scoped (docs/server-api.md, Files → Session media).
         "session_media" -> dto.fileId?.let {
             ChatMessage.Part.Image(base64Data = null, fileId = it, isSessionMedia = true)
         }
         else -> null
     }
 
-    /** History inlines images as `data:<mime>;base64,…` urls (docs/server-api.md). */
+    /** Only a `data:<mime>;base64,…` url is shown: the image is never fetched. */
     private fun parseDataUrl(url: String): ChatMessage.Part.Image? =
         DATA_URL_RE.matchEntire(url)?.let {
             ChatMessage.Part.Image(base64Data = it.groupValues[2], fileId = null)
         }
-
-    /** An `origin.attachments` entry → the bubble's chip (ticket 160). [OriginAttachmentDto.path]
-     * is server-local and never displayed; the file id hides in the materialized
-     * `<fileId>-<name>` basename prefix for uploads — a server-local path has none,
-     * leaving the chip inert. */
-    private fun OriginAttachmentDto.toDomain(): ChatMessage.Part.Attachment =
-        ChatMessage.Part.Attachment(
-            name = name,
-            mimeType = mediaType,
-            sizeBytes = size,
-            fileId = FILE_STORE_ID_AT_START_RE.find(path.split('/', '\\').last())?.value,
-        )
-
-    /** The notice sentence the server rewrote this file part into (docs/server-api.md,
-     * Prompts) — a pure function of the same four fields the origin carries, so a text
-     * part equal to it is the rewritten part, not user text (ticket 160). A wording
-     * drift fails visible (the raw sentence renders next to the chip), never a wrong
-     * chip. */
-    private fun OriginAttachmentDto.noticeText(): String =
-        "Attached file \"$name\" ($mediaType, $size bytes): $path — open it with the Read tool"
 
     /** Transcript page (docs/server-api.md, Transcript): marker items are dropped here,
      * turns keep their ascending wire order. */
@@ -483,12 +429,6 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
         /** One bare `<image …>`/`</image>` (or video) tag — the wrapper text the media
          * tools frame their media part with (docs/server-api.md, Messages → History). */
         val MEDIA_WRAPPER_TAG_RE = Regex("""^(?:<(?:image|video)(?:\s[^<>]*)?>|</(?:image|video)>)$""")
-
-        // File-store ids come in two shapes: v1 `f_`<26-char ULID> and v2 `f_`<randomUUID>.
-        // Anchored at the start of the `<fileId>-<name>` basename — splitting on the first
-        // '-' would truncate v2 UUID ids at their first inner hyphen.
-        val FILE_STORE_ID_AT_START_RE =
-            Regex("""^f_(?:[0-9A-Za-z]{26}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?=-)""")
     }
 }
 

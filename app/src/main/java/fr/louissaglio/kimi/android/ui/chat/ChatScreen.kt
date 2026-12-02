@@ -203,12 +203,14 @@ fun ChatScreen(
         { onNavigateToSearch(sessionId, sessionLabel) }
     }
     val onQuestionRowTapped = remember(viewModel) { viewModel::onQuestionRowTapped }
+    val onHistoryTopReached = remember(viewModel) { viewModel::onHistoryTopReached }
     ChatContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
         onRetry = viewModel::onRetry,
         onDismissNotice = viewModel::onDismissNotice,
+        onHistoryTopReached = onHistoryTopReached,
         onInputChange = viewModel::onInputChange,
         onSend = viewModel::onSend,
         onStop = viewModel::onStop,
@@ -375,6 +377,7 @@ private fun ChatContent(
     onNavigateBack: () -> Unit,
     onRetry: () -> Unit,
     onDismissNotice: () -> Unit = {},
+    onHistoryTopReached: () -> Unit = {},
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -630,6 +633,8 @@ private fun ChatContent(
                     onOpenCompactionSummary = onOpenCompactionSummary,
                     swarmMembers = uiState.swarmMembers,
                     onOpenSwarm = onOpenSwarm,
+                    isLoadingMoreHistory = uiState.isLoadingMoreHistory,
+                    onHistoryTopReached = onHistoryTopReached,
                     scrollToBottomTick = scrollToBottomTick,
                 )
             }

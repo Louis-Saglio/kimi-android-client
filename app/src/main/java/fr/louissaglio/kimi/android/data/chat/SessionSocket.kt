@@ -110,6 +110,10 @@ class SessionSocket @Inject constructor(
 
         /** Released while held: dropped once nothing holds it. */
         var evictWhenFree = false
+
+        /** `turns` frames received per agent: an older page read across one of them
+         * no longer joins the conversation. */
+        val pagesReceived = HashMap<String, Int>()
     }
 
     /** One open socket, its subscribe commands and its task controls awaiting a
@@ -181,6 +185,53 @@ class SessionSocket @Inject constructor(
             session.connectionJob = scope.launch {
                 previous?.join()
                 connect(settings, sessionId, session)
+            }
+        }
+    }
+
+    /**
+     * Reads the page before [agentId]'s first held turn with [fetch] and puts it ahead
+     * of the held turns. Does nothing while the agent has no page, no older turn or a
+     * read already running. A page that arrives after a `turns` frame is dropped: the
+     * frame may have replaced the turns it was read for. An unknown agent (40401)
+     * becomes the agent's [AgentState.loadFailure]; every failure is also returned.
+     */
+    suspend fun loadOlder(
+        sessionId: String,
+        agentId: String,
+        fetch: suspend (beforeOrdinal: Int) -> Result<Conversation>,
+    ): Result<Unit> {
+        val session = sessions[sessionId] ?: return Result.success(Unit)
+        val (beforeOrdinal, pages) = synchronized(session) {
+            val agent = session.state.value.agents[agentId] ?: return Result.success(Unit)
+            val first = agent.conversation?.takeIf { it.hasMore }?.turns?.firstOrNull()
+            if (first == null || agent.loadingOlder) return Result.success(Unit)
+            session.updateAgent(agentId) { it.copy(loadingOlder = true) }
+            first.ordinal to session.pagesReceived[agentId]
+        }
+        var page: Result<Conversation>? = null
+        try {
+            page = fetch(beforeOrdinal)
+            return page.map { }
+        } finally {
+            finishLoadingOlder(session, agentId, pages, page)
+        }
+    }
+
+    /** A null [page] is a read that was cancelled. */
+    private fun finishLoadingOlder(session: Session, agentId: String, pagesAtStart: Int?, page: Result<Conversation>?) {
+        synchronized(session) {
+            // An agent no longer observed is not brought back.
+            if (agentId !in session.state.value.agents) return
+            val older = page?.getOrNull()?.takeIf { session.pagesReceived[agentId] == pagesAtStart }
+            val error = page?.exceptionOrNull()
+            if (error != null) Log.w(TAG, "Older turns of agent '$agentId' failed to load", error)
+            session.updateAgent(agentId) { agent ->
+                agent.copy(
+                    loadingOlder = false,
+                    conversation = older?.let { agent.conversation?.withOlder(it) } ?: agent.conversation,
+                    loadFailure = if (error is DataError.Api && error.code == SESSION_NOT_FOUND) error else agent.loadFailure,
+                )
             }
         }
     }
@@ -521,13 +572,12 @@ class SessionSocket @Inject constructor(
                     session.updateAgent(frame.agentId ?: MAIN_AGENT_ID) { it.copy(loadFailure = DataError.MalformedResponse(e)) }
                     return null
                 }
-                session.updateAgent(page.agentId) {
-                    it.copy(
-                        conversation = it.conversation.apply(
-                            ConversationFrame.Page(page.turns.map(conversations::toDomain), page.hasMore),
-                        ),
-                        loadFailure = null,
-                    )
+                val turns = page.turns.map(conversations::toDomain)
+                synchronized(session) {
+                    session.pagesReceived[page.agentId] = (session.pagesReceived[page.agentId] ?: 0) + 1
+                    session.updateAgent(page.agentId) {
+                        it.copy(conversation = it.conversation.apply(ConversationFrame.Page(turns, page.hasMore)), loadFailure = null)
+                    }
                 }
             }
             "turn.started", "turn.ended" -> decodeFlat<TurnFrame>(frame.type, text)?.let { header ->

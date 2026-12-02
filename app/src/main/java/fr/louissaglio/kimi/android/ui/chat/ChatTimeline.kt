@@ -3,7 +3,6 @@ package fr.louissaglio.kimi.android.ui.chat
 import fr.louissaglio.kimi.android.data.chat.AGENT_TOOL_NAME
 import fr.louissaglio.kimi.android.data.chat.AgentCallDisplay
 import fr.louissaglio.kimi.android.data.chat.ChatMessage
-import fr.louissaglio.kimi.android.data.chat.ORIGIN_KIND_COMPACTION_SUMMARY
 import fr.louissaglio.kimi.android.data.chat.PromptStatus
 import fr.louissaglio.kimi.android.data.chat.SessionEvent
 import fr.louissaglio.kimi.android.data.chat.TODO_LIST_TOOL_NAME
@@ -573,11 +572,6 @@ class ChatTimeline(
      * bubbles would otherwise collide as LazyColumn keys. */
     private fun appendSpliced(message: ChatMessage) {
         if (message.role != ChatMessage.Role.User) return
-        // The compaction splice (ticket 056) carries the summary as an ID-LESS user
-        // message whose text is the model-facing prefix — internal content, dropped
-        // outright (web parity). The check must come first: id-less, it would
-        // otherwise fall into the steer-echo text dedup and could surface as a bubble.
-        if (message.originKind == ORIGIN_KIND_COMPACTION_SUMMARY) return
         if (message.id.isNotBlank()) {
             val index = (0 until liveStart).indexOfFirst { rows[it].id == message.id }
             if (index >= 0) {
@@ -802,12 +796,7 @@ class ChatTimeline(
                 val text = message.parts.filterIsInstance<ChatMessage.Part.Text>().joinToString("\n") { it.text }
                 val attachments = message.parts.filterIsInstance<ChatMessage.Part.Attachment>()
                 val images = message.parts.filterIsInstance<ChatMessage.Part.Image>()
-                if (message.originKind == ORIGIN_KIND_COMPACTION_SUMMARY) {
-                    // The persisted compaction summary (ticket 056): a done divider
-                    // holding the bare summary — never a user bubble (web parity).
-                    // The token numbers are not persisted, so the label goes without.
-                    target += ChatItem.CompactionDivider(message.id, pending = false, summary = text)
-                } else if (text.isNotBlank() || attachments.isNotEmpty() || images.isNotEmpty()) {
+                if (text.isNotBlank() || attachments.isNotEmpty() || images.isNotEmpty()) {
                     target += ChatItem.UserMessage(message.id, text, attachments, images, message.createdAt)
                 }
             }

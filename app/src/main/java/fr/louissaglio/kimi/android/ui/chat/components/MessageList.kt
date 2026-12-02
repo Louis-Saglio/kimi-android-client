@@ -106,8 +106,8 @@ internal fun MessageList(
     LaunchedEffect(scrollToBottomTick) {
         if (scrollToBottomTick > 0) listState.scrollToBottom(items.size)
     }
-    // The ViewModel guards re-triggers, so a list shorter than the viewport, always
-    // near the top, is safe.
+    // The callee ignores a trigger while a page loads or when no older one exists, so
+    // a list shorter than the viewport, always near the top, is safe.
     val nearTop by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
     LaunchedEffect(nearTop) {
         if (nearTop) onHistoryTopReached()

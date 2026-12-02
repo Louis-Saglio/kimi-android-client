@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
  */
 data class TranscriptPage(
     val agentId: String,
-    /** Ascending by ordinal — the wire intra-page order (opposite of `/messages`). */
+    /** Ascending by ordinal, the wire order. */
     val turns: List<TranscriptTurn>,
     /** True while older turns exist beyond [TranscriptTurn.id] of the first turn. */
     val hasMore: Boolean,

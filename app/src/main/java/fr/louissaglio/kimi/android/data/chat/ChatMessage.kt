@@ -9,8 +9,6 @@ data class ChatMessage(
     val role: Role,
     val parts: List<Part>,
     val createdAt: Instant? = null,
-    /** The message's `origin.kind`; null for regular user/assistant messages. */
-    val originKind: String? = null,
 ) {
     enum class Role { User, Assistant, Tool, Other }
 
@@ -55,12 +53,3 @@ data class ChatMessage(
         ) : Part
     }
 }
-
-data class MessagePage(
-    val items: List<ChatMessage>,
-    val hasMore: Boolean,
-)
-
-/** Marks the persisted compaction summary, and the id-less summary of a compaction's
- * `undo` rewrite: both render as a divider, never a user bubble. */
-const val ORIGIN_KIND_COMPACTION_SUMMARY = "compaction_summary"

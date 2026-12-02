@@ -477,8 +477,16 @@
   longer holds, active or queued, and the conversation does not carry was
   withdrawn and goes. A `user_message` that activated skills shows them as
   `/skill:<name>` ahead of its text, as the web client does: the server strips
-  the skill's instructions from the text. `TranscriptColdStart` and the REST transcript reads
-  remain for the sub-agent page's classes only.
+  the skill's instructions from the text. Older turns: when the list nears its
+  top, `ChatRepository.loadOlderTurns` has `SessionSocket.loadOlder` read the 20
+  turns before the first held one (`GET .../agents/{agent_id}/turns` with
+  `before_ordinal`), one read at a time, and prepend them
+  (`Conversation.withOlder`, which takes the page's `has_more`); a page read
+  while a `turns` frame arrived is dropped. `AgentState.loadingOlder` drives the
+  spinner overlay; a failed read leaves the turns as they are and the next
+  approach of the top retries, except 40401, which becomes the agent's load
+  failure. `TranscriptColdStart` and the REST transcript reads remain for the
+  sub-agent page's classes only.
 - Sub-agent streams (045, state model reimplemented in 091). Nothing feeds the
   store live: the session socket keeps a `SessionState` and produces no
   `SessionEvent`, so a page shows what its REST fetch returns. Sub-agent-scoped
@@ -599,15 +607,12 @@
   still-running newest turn: the running turn renders as LIVE rows
   (`ChatTimeline.seedRunningTurn`). Only a fully settled page under a live tail
   keeps the tail (pruned of what it committed). The top bar's subtitle
-  badges a background spawn (`UiState.runInBackground`). That paging
-  machinery is NOT a second implementation: both this page and the main chat
-  drive the shared `HistoryPager` (ui/chat, internal — ticket 074, the root
-  fix for the 061/062 drift), which owns the fetch jobs and their guards
-  (newest-page latest-wins, older-page in-flight/newest-page guards) while
-  each screen parameterizes the fetch (messages vs transcript), the merge
-  (`ChatTimeline` directly vs the store's `applyTranscriptPage`/
-  `prependTranscriptPage`, each flushing its own `DeltaCoalescer` before a
-  replace), and the cursor/hasMore ownership. The
+  badges a background spawn (`UiState.runInBackground`). The page drives
+  `HistoryPager` (ui/chat, internal), which owns the fetch jobs and their
+  guards (newest-page latest-wins, older-page in-flight/newest-page guards)
+  while the page supplies the transcript fetch, the merge (the store's
+  `applyTranscriptPage`/`prependTranscriptPage`, flushing its
+  `DeltaCoalescer` before a replace) and the cursor/hasMore. The
   task-prompt bubble lives outside the timeline (`SubagentRecord.prompt`) —
   the transcript never carries the task prompt.
 - Streaming: `ChatViewModel` publishes rows at most every 100 ms while frames

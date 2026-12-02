@@ -14,9 +14,8 @@ class PromptQueueApi @Inject constructor(
     private val api: ApiClient,
     private val mapper: ChatMessageMapper,
 ) {
-    /** The running prompt and the queued ones, in queue order. Each prompt's content
-     * maps through the message mapper, so a queued bubble renders like the echo of a
-     * prompt this client sent. */
+    /** The running prompt and the queued ones, in queue order. A queued bubble renders
+     * like the echo of a prompt this client sent. */
     suspend fun promptQueue(settings: ServerSettings, sessionId: String): Result<PromptQueue> =
         api.get(settings, "/api/v1/sessions/$sessionId/prompts") { body ->
             api.json.decodeFromString<Envelope<PromptQueueData>>(body).toResult().map { data ->
@@ -31,9 +30,7 @@ class PromptQueueApi @Inject constructor(
         val messageId = dto.userMessageId?.takeIf { it.isNotBlank() } ?: dto.promptId
         return QueuedPrompt(
             promptId = dto.promptId,
-            message = mapper.toDomain(
-                MessageDto(id = messageId, role = "user", content = dto.content, createdAt = dto.createdAt),
-            ),
+            message = mapper.queuedMessage(messageId, dto.content, dto.createdAt),
         )
     }
 }

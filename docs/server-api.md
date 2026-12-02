@@ -4396,9 +4396,18 @@ curl -s -H "Authorization: Bearer <token>" \
 ```
 
 Reading a finished sub-agent's turns loads it; an unknown agent answers
-`40401` (session or agent not found). There is no flattened history route on
-2.7.0 (`/messages` is gone — see Messages above): the turns route is the only
-conversation read, per agent and per turn.
+`40401` (session or agent not found) in an HTTP 200 envelope, e.g.
+`{"code":40401,"msg":"agent not found: agent-nope","data":null}`. There is no
+flattened history route on 2.7.0 (`/messages` is gone — see Messages above):
+the turns route is the only conversation read, per agent and per turn.
+
+The `turns` frame sent after a `subscribe` is this route's latest page with a
+fixed page size of 10 turns (`CONVERSATION_PAGE_TURNS`; verified live, see the
+verification log). The server's web client never reads the latest page over
+REST: it calls this route only to load the page before the first turn it holds
+(`before_ordinal` = that turn's `ordinal`, `page_size` 20), prepends it and
+takes its `has_more`, and drops the page when a `turns` frame arrived while it
+was in flight. The Android app does the same (`ChatRepository.loadOlderTurns`).
 
 ### Live conversation frames
 
@@ -6251,6 +6260,11 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
 
+- 2026-12-02 probes on `2.8.1` through the end-to-end bench, older pages: a
+  session with 12 ended turns sent a `turns` frame holding ordinals 2–11 with
+  `has_more:true`; `GET .../agents/main/turns?before_ordinal=2&page_size=20`
+  returned ordinals 0 and 1 with `has_more:false`; `agents/agent-nope/turns`
+  answered HTTP 200 with `code:40401`, `msg:"agent not found: agent-nope"`.
 - 2026-12-02 probes on `2.8.1` through the end-to-end bench:
   - **Subscribe.** A `subscribe` answered `{"type":"response","request_id":…,
     "code":0}` (no `session_id`), then `task.list`, `agent`, `goal`, `todo` and
