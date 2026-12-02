@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 class ChatRepository @Inject constructor(
     private val chatApi: ChatApi,
     private val fileHistory: FileHistoryApi,
-    private val transcriptSync: TranscriptSyncApi,
+    private val promptQueue: PromptQueueApi,
     private val models: ModelsRepository,
     private val prefs: SessionPrefsStore,
     private val socket: SessionSocket,
@@ -47,14 +47,14 @@ class ChatRepository @Inject constructor(
     ): Result<FileMeta> = chatApi.uploadFile(settings, name, mediaType, bytes)
 
     /** The response only acknowledges the prompt; the message and the reply arrive over
-     * the WebSocket. The returned prompt id is also the user message's id. */
+     * the WebSocket. */
     suspend fun sendPrompt(
         settings: ServerSettings,
         sessionId: String,
         text: String,
         attachments: List<FileMeta> = emptyList(),
         swarmMode: Boolean = false,
-    ): Result<String> {
+    ): Result<SentPrompt> {
         val model = promptModel(settings, sessionId)
         return chatApi.postPrompt(
             settings,
@@ -69,17 +69,17 @@ class ChatRepository @Inject constructor(
             .onSuccess { activity.record(sessionId) }
     }
 
-    /** The server queues the posted prompt while a turn runs; `prompts:steer` then injects
-     * it into that turn. */
+    /** The server queues the posted prompt while a turn runs; `prompts:steer` then has
+     * it open the next turn at once, so it is no longer queued. */
     suspend fun steer(
         settings: ServerSettings,
         sessionId: String,
         text: String,
         attachments: List<FileMeta> = emptyList(),
         swarmMode: Boolean = false,
-    ): Result<String> {
+    ): Result<SentPrompt> {
         val model = promptModel(settings, sessionId)
-        val promptId = chatApi.postPrompt(
+        val sent = chatApi.postPrompt(
             settings,
             sessionId,
             text,
@@ -90,8 +90,9 @@ class ChatRepository @Inject constructor(
             swarmMode,
         )
             .getOrElse { return Result.failure(it) }
-        return chatApi.postSteer(settings, sessionId, promptId)
-            .map { promptId }
+        if (sent.status != SentPrompt.Status.Queued) return Result.success(sent).onSuccess { activity.record(sessionId) }
+        return chatApi.postSteer(settings, sessionId, sent.promptId)
+            .map { sent.copy(status = SentPrompt.Status.Running) }
             .onSuccess { activity.record(sessionId) }
     }
 
@@ -167,30 +168,17 @@ class ChatRepository @Inject constructor(
         questionId: String,
     ): Result<Unit> = chatApi.dismissQuestion(settings, sessionId, questionId)
 
-    /** The progress arrives as `compaction` transcript markers over the WebSocket. */
+    /** The progress arrives over the WebSocket. */
     suspend fun compact(settings: ServerSettings, sessionId: String): Result<Unit> =
         chatApi.compact(settings, sessionId)
 
     suspend fun getPromptQueue(settings: ServerSettings, sessionId: String): Result<PromptQueue> =
-        transcriptSync.promptQueue(settings, sessionId)
-
-    /** Whether [agentId]'s op journal still covers every batch after [sinceSeq]. */
-    suspend fun getTranscriptCatchUp(
-        settings: ServerSettings,
-        sessionId: String,
-        agentId: String,
-        sinceSeq: Long,
-    ): Result<TranscriptCatchUp> = transcriptSync.catchUp(settings, sessionId, agentId, sinceSeq)
-
-    /** The page's `seq` becomes the resume watermark the next `subscribe_v2` sends. */
-    fun seedTranscript(sessionId: String, page: TranscriptPage) = socket.seedTranscript(sessionId, page)
-
-    fun transcriptWatermark(sessionId: String, agentId: String): Long? = socket.watermark(sessionId, agentId)
+        promptQueue.promptQueue(settings, sessionId)
 
     /** The socket keeps the state of the few most recently left sessions only. */
     fun releaseSession(sessionId: String) = socket.release(sessionId)
 
-    /** The replied task state has already been emitted as a [SessionEvent.TaskUpdated]. */
+    /** The replied task state is already in the session's state when this returns. */
     suspend fun sendTaskControl(
         sessionId: String,
         control: TaskControl,
@@ -235,9 +223,18 @@ class ChatRepository @Inject constructor(
     ): Result<FileContent?> =
         fileHistory.getContent(settings, sessionId, turnId, path, phase)
 
-    /** Cancelling the collection closes the socket. On a drop it reconnects with backoff
-     * and re-subscribes with the resume watermarks so the server replays the missed
-     * batches; [SocketEvent.Reconnected] lets the collector verify the journal covered them. */
-    fun observeSession(settings: ServerSettings, sessionId: String): Flow<SocketEvent> =
+    /** Collecting it holds the session's connection, shared with every other
+     * observer of the session; it closes a few seconds after the last one stops. */
+    fun observeSession(settings: ServerSettings, sessionId: String): Flow<SessionState> =
         socket.observe(settings, sessionId)
+
+    /** Only the notices that arrive while collected. */
+    fun observeNotices(sessionId: String): Flow<SessionNotice> = socket.observeNotices(sessionId)
+
+    /** Holds the session's connection until cancelled, for a screen that needs it
+     * (task controls) but not the session's state. */
+    suspend fun holdSession(settings: ServerSettings, sessionId: String): Nothing = socket.hold(settings, sessionId)
+
+    /** Loads the main conversation again after a failure. */
+    fun reloadSession(sessionId: String) = socket.reload(sessionId)
 }

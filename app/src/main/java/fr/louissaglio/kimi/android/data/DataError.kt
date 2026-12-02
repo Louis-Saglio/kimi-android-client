@@ -13,7 +13,7 @@ sealed class DataError(message: String, cause: Throwable? = null) : Exception(me
     data class Api(val code: Int, val serverMessage: String, val details: JsonObject? = null) :
         DataError("Server error $code: $serverMessage")
     data class MalformedResponse(override val cause: Throwable) : DataError("Malformed server response", cause)
-    /** `subscribe_v2` was acked `not_found`: deleted, or on another server. */
+    /** The session socket's `subscribe` answered 40401: deleted, or on another server. */
     data object SessionNotFound : DataError("Session not found")
     /** The server's search index is off (its default), so retrying cannot help. */
     data object SearchDisabled : DataError("Global search is disabled")

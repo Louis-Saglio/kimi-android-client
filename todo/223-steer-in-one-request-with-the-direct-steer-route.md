@@ -66,3 +66,7 @@ waits for the tool. There is no same-turn continuation.
 - The ACK reads `status:"running"` even while the steer waits for an
   insertion point: trust the conversation, not the ACK.
 - Ticket 194 adds a `prompt_id` to this request too.
+- Found in the review of ticket 198: a steer posted as a prompt that the server ACKs
+  `queued` can see `prompts:steer` fail when the running turn ends at that moment (the
+  server starts the queued prompt itself); `ChatRepository.steer` then reports a failure
+  for a prompt that runs, and sending it again runs it twice.

@@ -142,11 +142,6 @@ data class SessionListWsFrame(
 )
 
 @Serializable
-data class ServerHelloPayload(
-    @SerialName("heartbeat_ms") val heartbeatMs: Long? = null,
-)
-
-@Serializable
 data class WorkChangedPayload(
     val busy: Boolean = false,
     /** "none" | "approval" | "question". */

@@ -138,8 +138,7 @@ class SessionListSocket @Inject constructor(
         onEvent: suspend (SessionListEvent) -> Unit,
     ) {
         val signals = Channel<Signal>(Channel.UNLIMITED)
-        // One watchdog per connection (ticket 152): the timer and the server_hello
-        // heartbeat value reset across reconnects by construction.
+        // One watchdog per connection: its timer resets across reconnects by construction.
         val watchdog = SocketStallWatchdog(TAG)
         val webSocket = socketClient.newWebSocket(
             Request.Builder().url(url).build(),
@@ -294,10 +293,6 @@ class SessionListSocket @Inject constructor(
             "ping" -> frame.payload?.get("nonce")?.jsonPrimitive?.contentOrNull
                 ?.let { webSocket.send(pongFrame(it)) }
                 ?: Log.w(TAG, "Dropping 'ping' frame without a nonce")
-            // server_hello (docs/server-api.md, WebSocket): heartbeat_ms sets the stall
-            // watchdog's threshold (3× — ticket 152); the rest of the payload is unused.
-            "server_hello" -> frame.decodePayload<ServerHelloPayload>()
-                ?.heartbeatMs?.let { watchdog.onServerHello(it) }
             // Every other event type: ignored, but logged so a server rename shows up
             // during development.
             else -> Log.d(TAG, "Ignoring '${frame.type}' frame")

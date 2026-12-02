@@ -115,7 +115,7 @@ class ChatApi @Inject constructor(
         thinking: String?,
         permissionMode: String?,
         swarmMode: Boolean,
-    ): Result<String> {
+    ): Result<SentPrompt> {
         val body = api.jsonBody {
             putJsonArray("content") {
                 for (attachment in attachments) {
@@ -150,7 +150,16 @@ class ChatApi @Inject constructor(
             put("swarm_mode", swarmMode)
         }
         return api.post(settings, "/api/v1/sessions/$sessionId/prompts", body) { responseBody ->
-            api.json.decodeFromString<Envelope<PromptData>>(responseBody).toResult().map { it.promptId }
+            api.json.decodeFromString<Envelope<PromptData>>(responseBody).toResult().map { data ->
+                SentPrompt(
+                    promptId = data.promptId,
+                    status = when (data.status) {
+                        "running" -> SentPrompt.Status.Running
+                        "queued" -> SentPrompt.Status.Queued
+                        else -> SentPrompt.Status.Refused
+                    },
+                )
+            }
         }
     }
 

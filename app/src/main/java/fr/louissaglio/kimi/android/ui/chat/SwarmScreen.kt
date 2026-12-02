@@ -44,10 +44,12 @@ import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
 import fr.louissaglio.kimi.android.data.chat.TaskControl
+import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import fr.louissaglio.kimi.android.data.toUserMessage
 import fr.louissaglio.kimi.android.navigation.Swarm
 import fr.louissaglio.kimi.android.ui.common.EmptyState
 import javax.inject.Inject
+import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,12 +57,13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Holds no socket and no fetch: the roster comes from [SubagentStreamStore], whose
- * keep-alive also rebuilds it after process death. */
+/** No fetch: the roster comes from [SubagentStreamStore]. It holds the session's
+ * connection while started, for the member stops. */
 @HiltViewModel
 class SwarmViewModel @Inject constructor(
     private val subagentStore: SubagentStreamStore,
     private val chatRepository: ChatRepository,
+    private val settingsRepository: SettingsRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -104,12 +107,19 @@ class SwarmViewModel @Inject constructor(
         }
     }
 
+    /** The member stops need the session's connection: it is held while started. */
+    private var holdJob: CoroutineJob? = null
+
     fun onScreenStarted() {
-        subagentStore.pageOpened(sessionId)
+        if (holdJob?.isActive == true) return
+        holdJob = viewModelScope.launch {
+            chatRepository.holdSession(settingsRepository.current(), sessionId)
+        }
     }
 
     fun onScreenStopped() {
-        subagentStore.pageClosed(sessionId)
+        holdJob?.cancel()
+        holdJob = null
     }
 
     /** No optimistic status flip: the member settles when its ended task state (outcome

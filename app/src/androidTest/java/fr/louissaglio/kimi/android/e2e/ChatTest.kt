@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -180,10 +181,80 @@ class ChatTest : E2eTest() {
         compose.onNodeWithContentDescription("Session options").performClick()
         compose.onNodeWithText("Fork session").performClick()
 
-        // The chat moves into the fork (ticket 127), history and all.
+        // The chat moves into the fork, history and all.
         waitForText("Fork: Source $marker")
         waitForText("Before the fork")
         waitForDescription("Message input")
+    }
+
+    @Test
+    fun aPromptQueuedElsewhereShowsQueuedThenRunsWhenTheTurnEnds() {
+        val hold = "$marker-hold"
+        Bench.script("$marker-first", hold(hold, after = 1, step = say("First ", "reply")))
+        Bench.script("$marker-second", say("Second reply"))
+        val id = Bench.createSession()
+        Bench.sendPrompt(id, "$marker-first go")
+        Bench.awaitHold(hold)
+        Bench.sendPrompt(id, "$marker-second waits its turn")
+
+        App.openSession(id)
+
+        waitForText("$marker-second waits its turn")
+        waitForText("Queued #1")
+        Bench.releaseHold(hold)
+        waitForText("Second reply")
+        waitUntilGone("Queued #1")
+        // Once both turns are over, and the queue read their start triggers is in.
+        waitUntilNoDescription("Stop")
+        Thread.sleep(1_000)
+        assertEquals(1, compose.onAllNodesWithText("$marker-second waits its turn", substring = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aModelFailureShowsTheServersNoticeUntilDismissed() {
+        // 400 is not retried: the turn fails at once and the server sends a notice.
+        Bench.script(marker, httpError(400))
+        openNewSession()
+
+        send("$marker fail now")
+
+        waitForDescription("Dismiss notice")
+        waitForText("testkit error 400", substring = false)
+        // The turn's end and the frames after it leave the banner up.
+        waitForText("Stopped: error")
+        waitUntilNoDescription("Stop")
+        Thread.sleep(1_000)
+        assertTrue("the notice went away by itself", isShown("testkit error 400", exact = true))
+        compose.onNodeWithContentDescription("Dismiss notice").performClick()
+        waitUntilNoDescription("Dismiss notice")
+        assertFalse(isShown("testkit error 400", exact = true))
+        waitForText("Stopped: error")
+    }
+
+    @Test
+    fun aTurnThatEndsWhileTheAppIsAwayShowsItsReplyOnceOnReturn() {
+        val hold = "$marker-hold"
+        Bench.script(marker, hold(hold, after = 1, step = say("Begun ", "and finished while away")))
+        // Titled: an untitled session takes its first prompt as the top bar's title.
+        openNewSession("Away $marker")
+        send("$marker work while I am away")
+        Bench.awaitHold(hold)
+        waitForText("Begun")
+
+        App.goHome()
+        Bench.releaseHold(hold)
+        eventually { Bench.requestStates(marker).contains("finished") }
+        // Past the few seconds the connection outlives its last screen: the return
+        // opens a new one.
+        Thread.sleep(6_000)
+        App.bringBack()
+
+        waitForText("Begun and finished while away")
+        // The turn that ended while away no longer reads as running.
+        waitUntilNoDescription("Stop")
+        waitUntilGone("Thinking…")
+        assertEquals(1, compose.onAllNodesWithText("Begun and finished while away", substring = true).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("$marker work while I am away", substring = true).fetchSemanticsNodes().size)
     }
 
     private fun clipboard(): String {

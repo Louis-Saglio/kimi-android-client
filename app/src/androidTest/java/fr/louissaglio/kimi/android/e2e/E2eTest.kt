@@ -142,8 +142,14 @@ abstract class E2eTest {
         }
     }
 
-    protected fun isShown(text: String): Boolean =
-        compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    protected fun waitUntilNoDescription(description: String, timeoutMs: Long = TIMEOUT_MS) {
+        compose.waitUntil(timeoutMs) {
+            compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    protected fun isShown(text: String, exact: Boolean = false): Boolean =
+        compose.onAllNodesWithText(text, substring = !exact).fetchSemanticsNodes().isNotEmpty()
 
     protected fun firstNodeWithText(text: String): SemanticsNodeInteraction =
         compose.onAllNodesWithText(text, substring = true).onFirst()

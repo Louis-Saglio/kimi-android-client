@@ -30,10 +30,14 @@ class ModelTest : E2eTest() {
         compose.onAllNodes(hasText("Testkit Thinking") and hasClickAction()).onFirst().performClick()
         waitForDescription("Model: Testkit Thinking", substring = true)
         openModelSheet()
-        waitForText("Thinking")
+        // The effort options show once the sheet knows the new model's efforts.
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasText("high") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onAllNodes(hasText("high") and hasClickAction()).onFirst().performClick()
         compose.waitForIdle()
         pressBack()
+        waitForDescription("effort high", substring = true)
 
         send("$marker think hard")
 

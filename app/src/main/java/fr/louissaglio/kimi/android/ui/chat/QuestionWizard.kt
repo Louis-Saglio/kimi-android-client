@@ -4,7 +4,6 @@ import fr.louissaglio.kimi.android.data.chat.ChatRepository
 import fr.louissaglio.kimi.android.data.chat.PendingQuestion
 import fr.louissaglio.kimi.android.data.chat.QuestionAnswer
 import fr.louissaglio.kimi.android.data.chat.ResolvedQuestionParser
-import fr.louissaglio.kimi.android.data.chat.SessionEvent
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import fr.louissaglio.kimi.android.data.toUserMessage
 import kotlinx.coroutines.CoroutineScope
@@ -30,22 +29,6 @@ internal class QuestionWizard(
     private val updateState: ((ChatViewModel.UiState) -> ChatViewModel.UiState) -> Unit,
     private val sendEffect: suspend (ChatViewModel.Effect) -> Unit,
 ) {
-
-    /** Bumped on every live question event, so [applyColdStart] drops a fetch that a
-     * newer event has overtaken. */
-    private val seedGuard = SeedGuard()
-
-    /** A resumed subscribe's reset is empty, so a still-pending head only comes back
-     * with its re-sent frame a moment later; this keeps its drafts over that gap. */
-    private var droppedHeadDrafts: HeadDrafts? = null
-
-    private data class HeadDrafts(
-        val questionId: String,
-        val selections: Map<String, Set<String>>,
-        val otherTexts: Map<String, String>,
-        val step: Int,
-        val minimized: Boolean,
-    )
 
     fun onOptionPicked(itemId: String, optionId: String) {
         updateState { it.copy(questionSelections = it.questionSelections + (itemId to setOf(optionId))) }
@@ -172,71 +155,9 @@ internal class QuestionWizard(
         }
     }
 
-    /** Deduped in place: the post-ack re-send of a question the reset already queued
-     * must neither double it nor move it behind newer ones. */
-    fun onRequested(event: SessionEvent.QuestionRequested) {
-        seedGuard.bump()
-        val question = event.question
-        val stash = droppedHeadDrafts?.takeIf { it.questionId == question.questionId }
-        if (stash != null) droppedHeadDrafts = null
-        updateState {
-            val queue = it.pendingQuestions
-            val next = it.copy(
-                pendingQuestions = if (queue.any { q -> q.questionId == question.questionId }) {
-                    queue.map { q -> if (q.questionId == question.questionId) question else q }
-                } else {
-                    queue + question
-                },
-            ).prunedQuestionDrafts(it)
-            if (stash != null && next.pendingQuestions.firstOrNull()?.questionId == question.questionId) {
-                val itemIds = question.items.map { item -> item.id }.toSet()
-                next.copy(
-                    questionSelections = stash.selections.filterKeys { id -> id in itemIds },
-                    questionOtherTexts = stash.otherTexts.filterKeys { id -> id in itemIds },
-                    questionStep = stash.step.coerceIn(0, maxOf(question.items.lastIndex, 0)),
-                    questionCardMinimized = stash.minimized,
-                )
-            } else {
-                next
-            }
-        }
-    }
-
-    fun onResolved(event: SessionEvent.QuestionResolved) {
-        seedGuard.bump()
-        if (droppedHeadDrafts?.questionId == event.questionId) droppedHeadDrafts = null
-        updateState {
-            it.copy(
-                pendingQuestions = it.pendingQuestions.filterNot { q -> q.questionId == event.questionId },
-            ).prunedQuestionDrafts(it)
-        }
-    }
-
-    /** Replaces the queue, so a question answered elsewhere while disconnected
-     * clears. */
-    fun onReset(event: SessionEvent.QuestionsReset) {
-        seedGuard.bump()
-        val current = state()
-        val head = current.pendingQuestions.firstOrNull()
-        droppedHeadDrafts = head?.takeIf { h -> event.pending.none { it.questionId == h.questionId } }?.let {
-            HeadDrafts(
-                questionId = it.questionId,
-                selections = current.questionSelections,
-                otherTexts = current.questionOtherTexts,
-                step = current.questionStep,
-                minimized = current.questionCardMinimized,
-            )
-        }
-        updateState {
-            it.copy(pendingQuestions = event.pending.distinctBy { q -> q.questionId }).prunedQuestionDrafts(it)
-        }
-    }
-
-    /** Taken when the cold-start fetch fires. */
-    fun captureEvents(): Int = seedGuard.capture()
-
-    fun applyColdStart(questions: List<PendingQuestion>, eventsAtFetch: Int) {
-        if (seedGuard.isStale(eventsAtFetch)) return
+    /** The session's pending questions, in arrival order: the queue follows them, and
+     * the drafts of a question still pending are kept. */
+    fun onPending(questions: List<PendingQuestion>) {
         updateState { it.copy(pendingQuestions = questions).prunedQuestionDrafts(it) }
     }
 

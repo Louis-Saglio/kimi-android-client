@@ -20,7 +20,6 @@ internal class SendFailureRecovery(
     private val sessionsRepository: SessionsRepository,
     private val settingsRepository: SettingsRepository,
     private val sessionId: String,
-    private val resync: suspend () -> Result<Unit>,
     private val sendEffect: suspend (ChatViewModel.Effect) -> Unit,
 ) {
 
@@ -106,22 +105,13 @@ internal class SendFailureRecovery(
                     ),
                 )
             }
+            // The reopened session sends its conversation to every subscriber again.
             .onSuccess {
-                resync()
-                    .onSuccess {
-                        sendEffect(
-                            ChatViewModel.Effect.SessionReloaded(
-                                "The session was reloaded. Review the chat, then retry your message.",
-                            ),
-                        )
-                    }
-                    .onFailure { error ->
-                        sendEffect(
-                            ChatViewModel.Effect.SessionRecoveryFailed(
-                                "The session was reloaded, but the chat could not resync: ${error.toUserMessage()}",
-                            ),
-                        )
-                    }
+                sendEffect(
+                    ChatViewModel.Effect.SessionReloaded(
+                        "The session was reloaded. Review the chat, then retry your message.",
+                    ),
+                )
             }
     }
 }

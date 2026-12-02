@@ -4307,7 +4307,7 @@ call id.
 
 | Type | Fields |
 | --- | --- |
-| `user_message` | `prompt_ids[]`, `placement` (`opener` / `steer`), `origin`, `text`, `attachments[]`, `skills[]`, `metadata?`. `text` excludes bundled-skill instructions, hook output, file notices and image-compression notes |
+| `user_message` | `prompt_ids[]`, `placement` (`opener` / `steer`), `origin`, `text`, `attachments[]` (`{kind:"file"|"image", file_id, name, media_type?, size?, ordinal}`), `skills[]`, `metadata?`. `text` excludes bundled-skill instructions, hook output, file notices and image-compression notes |
 | `assistant_message` | `text` |
 | `reasoning` | `text`, `started_at`, `duration_ms?` (only after it ends). Hidden reasoning is never sent |
 | `tool_call` | `name`, `stage` (`input` / `awaiting_approval` / `executing`), `input`, `input_text` (while `stage:"input"`), `output` (live while running; the result text after), `fields` (handler field snapshot), `media[]` (`{kind, file_id?, url?, media_type?}`), `error` (failed/interrupted result text; no `output` then), `note` (model-facing extra text), `task_id?`, `interaction_id?`, `agent_refs[]` (`{agent_id, role:"child"|"member", swarm_index?, task_id?}`), `display?` (`ExitPlanMode` plan review), `started_at`, `ended_at?` |
@@ -4413,7 +4413,7 @@ conversation read, per agent and per turn.
 | `item.removed` | `turn_id`, `item_id` | Remove the item (verified live 2.6.3: a steer removed the interrupted step's partial streamed reply before `turn.updated`) |
 | `turns.removed` | `turn_ids[]` | Remove the turns (undo, context clear); ascending ordinal order |
 | `turns.failed` | `code`, `msg` | The conversation could not be loaded; the agent stays subscribed (schema-derived, not observed live) |
-| `notice` | `level`, `title`, `detail?`, `code?` | A live warning/error, not part of a turn (e.g. `compaction.cancelled`) |
+| `notice` | `level`, `title`, `detail?`, `code?` | A live warning/error, not part of a turn (e.g. `compaction.cancelled`; a model error that is not retried, after its `turn.ended`) |
 
 The frames may repeat content the `turns` page already holds; applying them as
 replacements keeps the result correct.
@@ -6245,6 +6245,29 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
 ## Verification log
 
 - 2026-12-02 probes on `2.8.1` through the end-to-end bench:
+  - **Subscribe.** A `subscribe` answered `{"type":"response","request_id":…,
+    "code":0}` (no `session_id`), then `task.list`, `agent`, `goal`, `todo` and
+    the `turns` page; a fresh session's page is `"turns":[]`. An unknown session
+    answered `code:40401`, `msg:"session not found: <id>"`, and nothing else.
+  - **A queued prompt has no item.** A prompt posted while a turn ran answered
+    `status:"queued"` and showed only in `GET .../prompts` (`queued[]`); the
+    `turns` page of a new subscriber held the running turn alone. When that turn
+    ended (`continuation:"turn"`, then an idle `agent` frame), `turn.started`
+    opened the next turn and its `user_message` carried the queued prompt's id in
+    `prompt_ids`; the queue read empty after.
+  - **A model error that is not retried.** An HTTP 400 from the model produced
+    `turn.updated` (step `failed`), `turn.ended` with `outcome:"failed"`,
+    `end_reason:"error"`, `error:{code:"provider.api_error", message,
+    name:"APIStatusError", status_code:400, retryable:false}`, then a `notice`
+    (`level:"error"`, `title` = the error message, `code:"provider.api_error"`,
+    `detail` a JSON text), then the idle `agent` frame.
+  - **`user_message.attachments`.** A prompt with a `file` part and an uploaded
+    `image` part carried `attachments:[{kind:"file", file_id, name, media_type,
+    size, ordinal}, {kind:"image", file_id, name, ordinal}]` and the typed text
+    alone in `text`; the image `file_id` is the upload's id, served by the
+    session media route. A finished Bash call's `output` was plain text.
+  - **Reasoning.** A thinking reply produced a `reasoning` item and an
+    `assistant_message` item in the same step, each started with its first text.
   - **Session list lag.** A session created in a new workspace listed at
     once, was missing from `GET /api/v1/sessions` from about 0.3 s after its
     creation, and listed again 20–58 s later (five trials), when the server

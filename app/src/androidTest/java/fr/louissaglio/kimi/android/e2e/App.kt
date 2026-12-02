@@ -35,6 +35,33 @@ object App {
 
     fun openSessionList() = open(SESSIONS_LINK)
 
+    /** Leaves the app for the device's home screen, as the Home button does, and
+     * returns once the app's activity is stopped. */
+    fun goHome() {
+        instrumentation.targetContext.startActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        val deadline = System.currentTimeMillis() + 10_000
+        while (true) {
+            var stopped = false
+            instrumentation.runOnMainSync {
+                stopped = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.STOPPED).isNotEmpty()
+            }
+            if (stopped) return
+            check(System.currentTimeMillis() < deadline) { "the app never went to the background" }
+            Thread.sleep(50)
+        }
+    }
+
+    /** Brings the app back from the launcher, as its icon does. */
+    fun bringBack() {
+        val context = instrumentation.targetContext
+        val launch = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        instrumentation.waitForIdleSync()
+        activity
+    }
+
     fun openSession(id: String) = open("$SESSION_LINK_BASE/${Uri.encode(id)}")
 
     private fun open(link: String) {

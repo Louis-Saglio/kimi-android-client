@@ -55,6 +55,9 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Search inside the session | 147 | ✅ `SearchTest` |
 | Fork the session from the chat | 127, 133 | ✅ `ChatTest` |
 | A turn from another client streams in live | 005, 060 | ✅ `ChatTest` |
+| A prompt another client queued shows "Queued #1", then runs as an ordinary bubble | 154, 198 | ✅ `ChatTest` |
+| A model failure that is not retried shows the server's notice until dismissed | 198 | ✅ `ChatTest` |
+| A turn that ends while the app is on the home screen shows its reply once on return | 048, 198 | ✅ `ChatTest` |
 
 ## Approvals and permission modes
 
@@ -119,7 +122,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 |---|---|---|
 | Attach files and see them in history | 033, 034, 059, 063, 160 | Needs the system file picker; to drive with UiAutomator. |
 | Images from `session_media` | 104, 184 | Needs a tool that returns media (a Bash call that writes a small PNG, then `ReadMediaFile`, would do). |
-| Re-sync after backgrounding, stalled socket, session-lock takeover | 048, 152, 168, 169 | Need the bench to cut or restart the server. Tickets 194 (lose an answer), 200 (reconnect) and 213 (restart) each bring a piece of it. |
+| Stalled socket, session-lock takeover | 152, 168, 169 | Need the bench to cut or restart the server. Tickets 194 (lose an answer), 200 (reconnect) and 213 (restart) each bring a piece of it. Returning from the background is covered (`ChatTest`). |
 | Cloud-gated model guidance | 166, 167, 170 | 167 and 170: the bench's managed-services stub can serve the client configs, ticket 212. 166 needs a Kimi account's model metadata. |
 | "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
 
@@ -139,8 +142,9 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 ## Migration to server 2.8.1
 
-The bench is pinned to server 2.8.1, the latest, while the app still speaks
-the 2.5.3 protocol: the chat receives nothing and several session routes are
-gone. The suite passes 9 scenarios out of 65 (55 fail, 1 is ignored). Each
-failing scenario is named in the acceptance criteria of the ticket in `todo/`
-that turns it green; the statuses above read ✅ again as those tickets land.
+The bench is pinned to server 2.8.1, the latest. The chat speaks its
+conversation protocol (ticket 198); the session list, the sub-agent pages and a
+few routes still speak 2.5.3. The suite passes 55 scenarios out of 69 (13 fail,
+1 is ignored). Each failing scenario is named in the acceptance criteria of the
+ticket in `todo/` that turns it green; the statuses above read ✅ again as those
+tickets land.

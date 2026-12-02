@@ -41,3 +41,6 @@ chat's context ring never receives a value.
 - `docs/server-api.md` → WebSocket → Session frames (`context`).
 - A frame without `max_context_tokens` leaves the ring in its "unknown limit"
   state, as today.
+- Found in the review of ticket 198: `SessionSocket` still matches the frame type
+  `usage`, which 2.7.0 renamed `context`; `UsageFrame` already decodes the same fields, so
+  only the type string and the name are wrong.

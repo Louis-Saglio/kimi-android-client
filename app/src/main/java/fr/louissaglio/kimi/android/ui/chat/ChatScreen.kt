@@ -9,11 +9,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -39,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +56,7 @@ import fr.louissaglio.kimi.android.data.chat.ChatMessage
 import fr.louissaglio.kimi.android.data.chat.ContextUsage
 import fr.louissaglio.kimi.android.data.chat.PendingQuestion
 import fr.louissaglio.kimi.android.data.chat.ServerModel
+import fr.louissaglio.kimi.android.data.chat.SessionNotice
 import fr.louissaglio.kimi.android.data.chat.ToolPayload
 import fr.louissaglio.kimi.android.data.chat.asCardModel
 import fr.louissaglio.kimi.android.data.chat.bashCommandOf
@@ -194,7 +198,6 @@ fun ChatScreen(
             )
         }
     }
-    val onHistoryTopReached = remember(viewModel) { viewModel::onHistoryTopReached }
     val sessionLabel = uiState.sessionLabel
     val onOpenSearch = remember(onNavigateToSearch, sessionId, sessionLabel) {
         { onNavigateToSearch(sessionId, sessionLabel) }
@@ -205,6 +208,7 @@ fun ChatScreen(
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
         onRetry = viewModel::onRetry,
+        onDismissNotice = viewModel::onDismissNotice,
         onInputChange = viewModel::onInputChange,
         onSend = viewModel::onSend,
         onStop = viewModel::onStop,
@@ -242,7 +246,6 @@ fun ChatScreen(
         onOpenEditDiff = onNavigateToEditDiff,
         onOpenFileContent = onNavigateToFileContent,
         onOpenSwarm = onOpenSwarm,
-        onHistoryTopReached = onHistoryTopReached,
         onCompact = viewModel::onCompact,
         onFork = viewModel::onFork,
         onFilesChanged = viewModel::onFilesChanged,
@@ -322,6 +325,48 @@ private fun StatusBanner(text: String) {
     }
 }
 
+/** A server notice stays until dismissed: it may explain why a turn stopped. Its
+ * detail shows under the title, as on the web client. */
+@Composable
+private fun NoticeBanner(notice: SessionNotice, onDismiss: () -> Unit) {
+    val error = notice.level == SessionNotice.Level.Error
+    Surface(
+        color = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = if (error) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 8.dp),
+            ) {
+                Text(
+                    text = notice.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                notice.detail?.let { detail ->
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Filled.Close, contentDescription = "Dismiss notice")
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatContent(
@@ -329,6 +374,7 @@ private fun ChatContent(
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
     onRetry: () -> Unit,
+    onDismissNotice: () -> Unit = {},
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -366,7 +412,6 @@ private fun ChatContent(
     onOpenEditDiff: (toolCallId: String, payload: ToolPayload.Edit) -> Unit = { _, _ -> },
     onOpenFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
     onOpenSwarm: (String) -> Unit = {},
-    onHistoryTopReached: () -> Unit = {},
     onCompact: () -> Unit = {},
     onFork: () -> Unit = {},
     onFilesChanged: () -> Unit = {},
@@ -554,6 +599,7 @@ private fun ChatContent(
             if (uiState.isReconnecting) {
                 StatusBanner("Connection lost — reconnecting…")
             }
+            uiState.notice?.let { notice -> NoticeBanner(notice, onDismissNotice) }
             uiState.stepRetry?.let { retry ->
                 StatusBanner(
                     "Model call failed — retrying (attempt ${retry.nextAttempt} of " +
@@ -584,8 +630,6 @@ private fun ChatContent(
                     onOpenCompactionSummary = onOpenCompactionSummary,
                     swarmMembers = uiState.swarmMembers,
                     onOpenSwarm = onOpenSwarm,
-                    isLoadingMoreHistory = uiState.isLoadingMoreHistory,
-                    onHistoryTopReached = onHistoryTopReached,
                     scrollToBottomTick = scrollToBottomTick,
                 )
             }

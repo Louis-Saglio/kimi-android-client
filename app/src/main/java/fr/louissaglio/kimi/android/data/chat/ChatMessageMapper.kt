@@ -37,10 +37,9 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
     }
 
     /**
-     * A tool result's `output` → the row's text plus its media (ticket 184 — server
-     * 2.5.1, docs/server-api.md, Messages → History and Transcript): the ONE parse every
-     * tool-result carrier shares (the history `tool_result` part, the REST transcript
-     * tool frame, the live `transcript.ops` fold). A content-part array — non-empty,
+     * A tool result's `output` → the row's text plus its media (docs/server-api.md,
+     * Messages → History and Transcript): the one parse the history `tool_result` part
+     * and the REST transcript tool frame share. A content-part array — non-empty,
      * every element an object with a string `type`, at least one of them
      * `text`/`image`/`video` — yields its `text` parts joined by "\n" and one
      * [ToolMedia] per `image`/`video` part whose source is `session_media`; any other
@@ -253,8 +252,7 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
         )
     }
 
-    /** A prompt entity's status (docs/server-api.md, Transcript protocol); null when the
-     * wire value is one this app predates. */
+    /** A transcript prompt entity's status; null for an unknown wire value. */
     fun promptStatus(status: String): PromptStatus? = when (status) {
         "running" -> PromptStatus.Running
         "queued" -> PromptStatus.Queued
@@ -265,11 +263,9 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
         else -> null
     }
 
-    /** The pending approvals of an interaction entity list — the REST transcript's
-     * (pre-filtered against `pending_interactions`) and `transcript.reset.snapshot.
-     * interactions`, which also holds ended entities (docs/server-api.md, Interactions):
-     * approval-kind entities whose state is `pending` or whose id is in [pendingIds],
-     * deduped by interaction id, in entity order. */
+    /** The pending approvals of the REST transcript's interaction entities, which also
+     * hold ended ones: approval-kind entities whose state is `pending` or whose id is in
+     * [pendingIds], deduped by interaction id, in entity order. */
     fun pendingApprovals(
         entities: List<InteractionEntityDto>,
         pendingIds: Set<String> = emptySet(),
@@ -280,9 +276,7 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
             .distinctBy { it.interactionId }
             .mapNotNull(::toPendingApproval)
 
-    /** The pending questions of an interaction entity list — [pendingApprovals]' filter
-     * for question-kind entities (ticket 172): the REST transcript's cold seed and the
-     * `transcript.reset` snapshots the subscribe ack's question reset carries. */
+    /** [pendingApprovals]' filter for question-kind entities. */
     fun pendingQuestions(
         entities: List<InteractionEntityDto>,
         pendingIds: Set<String> = emptySet(),
@@ -293,67 +287,43 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
             .distinctBy { it.interactionId }
             .mapNotNull(::toPendingQuestion)
 
-    /** The flat `interaction` frame → the card events of its [InteractionFrame.kind]:
-     * [toApprovalEvent] or [toQuestionEvent]; any other kind maps to nothing. */
-    fun toInteractionEvent(frame: InteractionFrame): SessionEvent? = when (frame.kind) {
-        "approval" -> toApprovalEvent(frame)
-        "question" -> toQuestionEvent(frame)
-        else -> null
-    }
-
     /**
-     * The flat `interaction` frame → the approval card's events (ticket 171): `pending`
-     * → [SessionEvent.ApprovalRequested] (card id = the interaction id, the one the
-     * response route takes; [summary] over the display command, else the action; the
-     * `plan_review` display's plan — ticket 173; the asking agent from the frame), `ended` → [SessionEvent.ApprovalResolved] whatever
-     * the outcome (`approved`/`rejected`/`cancelled`). A question frame maps to nothing
-     * here ([toQuestionEvent]'s), like an unknown status or an undecodable request.
+     * The flat `interaction` frame → the change it makes to the session's pending
+     * interactions: `pending` adds or replaces one (an approval's card id is the
+     * interaction id, the one the response route takes; its summary is the display
+     * command, else the action), `ended` removes it whatever the outcome. Null for
+     * another kind, an unknown status or an undecodable request.
      */
-    fun toApprovalEvent(frame: InteractionFrame): SessionEvent? {
-        if (frame.kind != "approval" || frame.interactionId.isBlank()) return null
+    fun toInteraction(frame: InteractionFrame): InteractionChange? {
+        if (frame.interactionId.isBlank() || frame.kind !in INTERACTION_KINDS) return null
         return when (frame.status) {
-            "pending" -> {
-                val request = frame.request?.let {
+            "pending" -> when (frame.kind) {
+                "approval" -> frame.request?.let {
                     parseOrNull(onFailure = { e -> Log.w(TAG, "Dropping undecodable approval '${frame.interactionId}'", e) }) {
                         json.decodeFromJsonElement<ApprovalInteractionRequestDto>(it)
                     }
-                } ?: return null
-                SessionEvent.ApprovalRequested(
-                    approvalId = frame.interactionId,
-                    toolName = request.toolName,
-                    summary = summary(request.toolInputDisplay, request.action),
-                    agentId = frame.agentId.takeIf { it.isNotBlank() } ?: MAIN_AGENT_ID,
-                    plan = planReview(request.toolInputDisplay),
-                )
-            }
-            "ended" -> SessionEvent.ApprovalResolved(frame.interactionId)
-            else -> null
-        }
-    }
-
-    /**
-     * The flat `interaction` frame → the question wizard's events (ticket 172):
-     * `pending` → [SessionEvent.QuestionRequested] (card id = the interaction id,
-     * `tool_call_id` links the `AskUserQuestion` row, `agent_id` is the asker, the
-     * `request.questions[]` items decode through [QuestionItemDto]), `ended` →
-     * [SessionEvent.QuestionResolved] whatever the outcome (`answered`/`dismissed`/
-     * `cancelled` — an abort ends a pending question `dismissed`). An approval frame, an
-     * unknown status or an undecodable request maps to nothing.
-     */
-    fun toQuestionEvent(frame: InteractionFrame): SessionEvent? {
-        if (frame.kind != "question" || frame.interactionId.isBlank()) return null
-        return when (frame.status) {
-            "pending" -> {
-                val request = frame.request?.let {
+                }?.let { request ->
+                    InteractionChange.ApprovalPending(
+                        PendingApprovalRequest(
+                            approvalId = frame.interactionId,
+                            toolName = request.toolName,
+                            summary = summary(request.toolInputDisplay, request.action),
+                            agentId = frame.agentId.takeIf { it.isNotBlank() } ?: MAIN_AGENT_ID,
+                            plan = planReview(request.toolInputDisplay),
+                        ),
+                    )
+                }
+                else -> frame.request?.let {
                     parseOrNull(onFailure = { e -> Log.w(TAG, "Dropping undecodable question '${frame.interactionId}'", e) }) {
                         json.decodeFromJsonElement<QuestionRequestDto>(it)
                     }
-                } ?: return null
-                SessionEvent.QuestionRequested(
-                    toPendingQuestion(request, frame.interactionId, frame.toolCallId, frame.agentId),
-                )
+                }?.let { request ->
+                    InteractionChange.QuestionPending(
+                        toPendingQuestion(request, frame.interactionId, frame.toolCallId, frame.agentId),
+                    )
+                }
             }
-            "ended" -> SessionEvent.QuestionResolved(frame.interactionId)
+            "ended" -> InteractionChange.Ended(frame.interactionId)
             else -> null
         }
     }
@@ -504,6 +474,7 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
     private companion object {
         const val TAG = "ChatMessageMapper"
         const val PLAN_REVIEW_KIND = "plan_review"
+        val INTERACTION_KINDS = setOf("approval", "question")
         val DATA_URL_RE = Regex("""^data:([^;,]+);base64,(.*)$""", RegexOption.DOT_MATCHES_ALL)
 
         /** The content-part types a tool-output array is recognized by (ticket 184). */
@@ -519,6 +490,13 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
         val FILE_STORE_ID_AT_START_RE =
             Regex("""^f_(?:[0-9A-Za-z]{26}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?=-)""")
     }
+}
+
+/** What one `interaction` frame does to the session's pending interactions. */
+sealed interface InteractionChange {
+    data class ApprovalPending(val approval: PendingApprovalRequest) : InteractionChange
+    data class QuestionPending(val question: PendingQuestion) : InteractionChange
+    data class Ended(val interactionId: String) : InteractionChange
 }
 
 /** A tool frame's rendered call ([ChatMessageMapper.toolRendering]). */

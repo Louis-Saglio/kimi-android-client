@@ -6,13 +6,11 @@
   aborts its OkHttp call (ticket 185 — `execute()` alone blocks until the response or
   the read timeout, so a cancelled read would still hold its parent); a POST is left
   to finish, since aborting a write mid-flight could drop a prompt the server
-  half-received. `SocketStallWatchdog`
-  (ticket 152) is the shared stalled-socket detection both WebSockets run: one
-  instance per connection, armed at socket open, fed `heartbeat_ms` from each
-  connection's `server_hello`; inbound silence past 3× it unwinds the connection
-  as an ordinary failure, so the existing reconnect loop (backoff, re-subscribe,
-  the collector's REST resync) treats a silently-stalled socket exactly like a
-  dropped one.
+  half-received. `SocketStallWatchdog` is the shared stalled-socket detection
+  both WebSockets run: one instance per connection, armed at socket open; 30 s of
+  inbound silence (three of the server's 10 s pings) unwinds the connection as an
+  ordinary failure, so the reconnect loop treats a silently-stalled socket
+  exactly like a dropped one.
 - `data/chat/` — `ChatRepository` is a thin facade over `ChatApi` (REST verbs),
   `FileHistoryApi` (the turn file-history REST routes, ticket 149 —
   `GET .../file-history/changes?turn_id=N` → domain `TurnFileChanges`/`FileChange`;
@@ -21,152 +19,58 @@
   `GET .../file-history/content?turn_id=N&path=<p>&phase=start|end` → domain
   `FileContent?` — null when the file did not exist at that phase, the path
   URL-encoded as the query param),
-  `SessionSocket` (WebSocket, reconnect, server 2.5.0's session subscription —
-  ticket 175: one `subscribe_v2` frame per connection, grade `delta` for every
-  agent (`{"*":"delta"}`); the subscription does not survive a drop, so each
-  reconnect re-subscribes and emits `SocketEvent.Reconnected` (the collector's
-  resume check). Ticket 176 adds the per-agent resume watermarks, held at
-  instance level next to the fold: the cold start seeds main's from the REST
-  transcript page (`seedTranscript` — the fold is reset to the page, its `seq`
-  becomes the watermark; a page without `seq`, a session that is not live, drops
-  it), every `transcript.ops` batch and `transcript.reset` advances its agent's,
-  and every `subscribe_v2` sends the whole map as `transcript_since`, so the
-  server replays the missed batches before the ack. A child never seen on this
-  process has no watermark and takes the server's baseline reset — its history
-  pages in over REST after the subscribe. A `transcript.reset` for an agent the
-  subscribe asked to RESUME is the stale signal: the journal could not cover the
-  watermark, so the agent's fold is reset and `SessionEvent.TranscriptStale`
-  emitted (the chat rebuilds from REST; the store ignores it — the page's own
-  fetch heals);
-  an ack listing the session in `not_found` ends the flow with
-  `SocketEvent.Failed(DataError.SessionNotFound)`, which the chat surfaces like a
-  failed load. `transcript.reset` is accepted and renders nothing — its `items`
-  are always empty, so it never touches REST-rendered history. `transcript.ops`
-  batches go through `TranscriptFold` (data/chat), one per session held at
-  instance level so it survives the ON_STOP/ON_START collection restarts (the
-  048 rationale): the fold turns entity upserts into the existing transition
-  events — text/thinking frames emit only their unseen suffix (`append`
-  offsets dedup, a gap drops), tool frames emit `ToolCallStarted` on first sight
-  and again when `input`/`display` become known (a partial `inputText` renders
-  no args — the row's first-writer-wins preview must not lock onto a fragment;
-  a complete one parses), `ToolCallResult` once on `done`/`error`; turn/step/
-  prompt upserts emit `TurnStarted`/`TurnEnded` (cancelled → `user_cancelled`,
-  failed → `error` + the turn's error text on the footer), `StepStarted`/
-  `StepCompleted` (+ `StepRetrying` from the schema-level `retry` object) and
-  `PromptUpdated` (status + derived queue length, replacing 154's
-  submitted/queued/started); an `undo` marker is the `ContextSpliced` echo
-  (injections dropped). Every event carries the batch's `agent_id`, so
-  sub-agent ops route to the store exactly as before. Since 175 the legacy
-  frame branches (approval/question/agent-status/task/subagent/compaction
-  families) are deleted, and the domain events documented below for those
-  features have no live feed until tickets 178–182 re-feed them from
-  the 2.5.0 frames (171/172 re-fed approvals and questions, 179 tasks, 181
-  compaction, below). Ticket 177 adds the main agent's flat `agent`/`usage`
-  state frames (decoded from the frame text — their fields sit beside `type`;
-  a child agent's are ignored until 182): `agent` → `SessionModelUpdated`
-  (only when it names a model or effort — a model-less session omits both, a
-  blank is "nothing said"), `SessionPermissionUpdated`,
-  `SessionSwarmModeUpdated` (ticket 174, `swarm_mode`; absent = nothing said —
-  `plan_mode`/`tower_mode` stay unmapped) and `AgentBusyUpdated`
-  (`running`/`idle`); `usage` → `ContextUsageUpdated` only with a positive
-  `max_context_tokens` (absent/zero = unknown, never a 0/0 ring). They precede
-  the subscribe ack, so the first pair is the chat's seed — there is no REST
-  status read (`/status` is gone). Ticket 178 decodes the flat `todo` frame
-  (`TodoFrame` → `toTodos()`: blank titles skipped, an unknown status is
-  Pending) into `SessionEvent.TodoUpdated(items, agentId)` for EVERY agent:
-  main's replaces `UiState.todos` wholesale (`[]` clears the widget; the first
-  frame precedes the ack, so it is the cold-start seed, and the server re-sends
-  it after an undo or a cold restore), a child's is sub-agent-scoped and
-  replaces its `SubagentRecord.todos`. The list is never derived from
-  `TodoList` tool calls — `ChatTimeline` only suppresses their rows and results
-  (ticket 042, by `TODO_LIST_TOOL_NAME`) and holds no todo state. Ticket 179
-  decodes the flat task frames for EVERY agent, tagged with the OWNING agent:
-  `task.list` (the agent's running tasks, before the ack on every connection) →
-  `SessionEvent.TaskListed(tasks, agentId)`, `task` (one task's full state on
-  every change) → `TaskUpdated(task, agentId)`, both mapped to the domain
-  `TaskState` (`data/chat/Tasks.kt`, `TaskStateDto.toTaskState()` — the frame's
-  own vocabulary: kind shell/subagent/other, status running/ended, the
-  `TaskOutcome`, `detached`, `child_agent_id`, …; a blank id or unknown status
-  drops the entry). The socket also keeps the latest state per (agent, task) at
-  instance level (`observeTask` — every frame and control reply upserts, a
-  `task.list` drops the agent's running entries it no longer names, ended ones
-  stay). That per-session state (tasks, output stream, open-connection id, folds,
-  watermarks) is bounded by an LRU (ticket 185, A1): `SubagentStreamStore.release`
-  → `ChatRepository.releaseSession` → `SessionSocket.release` keeps the
-  `RETAINED_SESSIONS` (5) most recently used left sessions — so a recent session's
-  ended task still shows on its job screen — and evicts older ones whole, closing a
-  connection still open and failing its in-flight controls. A session being
-  collected again leaves the LRU until its next release; a read of a left
-  session's state (`seedTranscript`, `observeTask`) makes it the most recent. The
-  socket also sends the flat task controls (`sendTaskControl` — `task.stop`/
-  `task.background`, `{type, request_id, session_id, agent_id, task_id}` on the
-  session's open connection): the `{type:"response", request_id, code, msg?,
-  task?}` reply is matched by `request_id`, a code-0 reply's task is emitted as
-  that agent's `TaskUpdated` (and recorded) BEFORE the call returns it, a
-  non-zero code fails with `DataError.Api` and applies nothing, and no
-  connection / a dropped one / no reply in 15 s fails with `DataError.Network`.
-  Ticket 180 adds the output stream on the same control path: `watchTask`
-  sends the flat `task.watch` (`since_offset?`, `tail_bytes?` beside the
-  control fields; reply handled like `sendTaskControl`'s), `unwatchTask` the
-  flat `task.unwatch` fire-and-forget (its reply is dropped as an unknown
-  request — the leaving screen cannot wait), and every `task.output` frame
-  (`TaskOutputFrame`) is emitted as a `TaskOutputChunk(agentId, taskId,
-  offset, text)` on a hot, replay-less per-session flow (`observeTaskOutput` —
-  a watcher subscribes BEFORE sending the watch; never a `SessionEvent`).
-  `observeConnection` is the open connection's id (null while none is open):
-  a watch dies with its connection, so a new id tells a watcher to re-watch. Ticket 171 decodes the flat `interaction`
-  frame (no `payload`, no `seq`; `InteractionFrame`, mapped by the pure
-  `ChatMessageMapper.toInteractionEvent`, which dispatches on `kind` to
-  `toApprovalEvent`/`toQuestionEvent`): an approval `pending` →
-  `ApprovalRequested` (card id = the interaction id, summary over
-  `tool_input_display`/`action`, the asking `agent_id`; a `plan_review`
-  display — `ExitPlanMode`, ticket 173 — also carries its plan Markdown,
-  `ChatMessageMapper.planReview`, which the card renders with the chat's
-  `MarkdownBody` in a height-capped scroll area above Allow/Deny — capped at 30% of
-  the window height the IME leaves, between 72 and 240 dp, and keyed by the
-  approval id so the next plan opens at its top (ticket 185); the
-  transcript entity's camelCase `display` maps the same way), `ended` →
-  `ApprovalResolved` for every outcome — the card closes on that frame, never
-  on the POST response, and a turn end does not clear it (an abort ends its
-  approvals with `outcome:"cancelled"`; a background sub-agent's outlives the
-  main turn). Ticket 172 does the same for questions: `pending` →
-  `QuestionRequested` (question id = the interaction id, `tool_call_id` links
-  the `AskUserQuestion` row, `agent_id` the asker, `request.questions[]`
-  through `QuestionRequestDto`/`QuestionItemDto`), `ended` →
-  `QuestionResolved` for every outcome (an abort ends a question
-  `outcome:"dismissed"`); a turn end clears nothing and nothing polls — the
-  `/questions` routes are gone. Each connection collects the pending
-  approvals and questions of its `transcript.reset` snapshots
-  (`snapshot.interactions` holds ended entities too —
-  `ChatMessageMapper.pendingApprovals`/`pendingQuestions` filter them), and an
-  ack accepting the session emits `ApprovalsReset` and `QuestionsReset` with
-  them (empty on a resumed subscribe, which sends no reset): the ViewModel
-  REPLACES both queues, and the standalone pending frames the server re-sends
-  right after the ack dedup into them by interaction id, in place.
-  `QuestionWizard` stashes the drafts of a head question the reset dropped and
-  restores them when its re-sent frame makes it the head again, so a network
-  blip never wipes a half-filled wizard. Both kinds answer through
-  `.../interactions/{interaction_id}` (`ChatApi.postApprovalDecision`:
-  `{"kind":"approval","decision":…}`; `answerQuestion`:
-  `{"kind":"question","answers":{…}}`; `dismissQuestion`:
-  `{"kind":"question","dismissed":true}`, an ordinary code-0 success); `40404`/
-  `40902` surface as `DataError.Api` with the server message). Ticket 181 folds
-  the `marker:"compaction"` items (`CompactionMarkerPayload`): `phase:"started"`
-  → `CompactionStarted(trigger, agentId)`, `phase:"completed"` →
-  `CompactionCompleted` with the `result` block (summary, counts, token delta);
-  both dedup by marker id like `undo`, so a resume replay never re-opens a
-  finished compaction. The context rewrite between them is a plain `undo`
-  splice (kept user messages dedup by id, the continuation injection is
-  dropped by the fold, the id-less `compaction_summary` by `ChatTimeline`).
-  There is no failure marker: the socket also emits the global
-  `event.session.work_changed` for its own session as
-  `SessionWorkChanged(busy)` (a payload without `busy` emits nothing), and the
-  ViewModel's `settleDroppedCompaction` ends a compacting state still open
-  when the session goes idle (`work_changed busy:false` or the `agent` frame's
-  idle `AgentBusyUpdated`) — `ChatTimeline.compactionAbandoned` removes only a
-  PENDING live divider. A done live divider is dropped by a keep-live refetch
-  whose history carries a divider with the same summary
-  (`pruneCoveredLiveRows`), so it never renders twice),
+  `SessionSocket` (the session WebSocket and the state it keeps —
+  `docs/conversation-store.md` is the design: one connection per session,
+  shared by every screen that collects `observe(settings, sessionId, agentId)`;
+  the first collector opens it on the application scope and it closes 5 s after
+  the last one leaves, so chat → page → chat costs no reconnect. Each connection
+  answers every bare `{"type":"ping"}` with `{"type":"pong"}`, sends one flat
+  `subscribe` (`request_id`, `session_id`, `agent_ids`: main plus every other
+  agent being observed; a later observer of another agent adds it with a second
+  `subscribe` and its last observer sends `unsubscribe`) and matches each
+  `response` by `request_id`: code 0 opens the session (and resets the
+  reconnect backoff), `40401` ends the connection for good with
+  `SessionState.failure = DataError.SessionNotFound`, `40001` and `40930` the
+  same way with `DataError.Api` (the web client's final codes), any other code
+  ends the attempt; task-control replies go through the same place. A drop
+  reconnects with backoff and subscribes again; the state stays meanwhile.
+  `hold` keeps the connection without receiving the state (the job, swarm and
+  sub-agent pages), and `reload` loads a failed conversation again (the chat's
+  Retry: a new connection for the main agent, a new `subscribe` for another).
+  A `turns` frame that does not decode is a load failure, not a silent drop. The state is a `SessionState` (`data/chat/SessionState.kt`): the
+  connection status, the pending approvals and questions (`interaction`
+  frames: `pending` upserts in place, `ended` removes — `ChatMessageMapper.
+  toInteraction`) and one `AgentState` per agent: its `Conversation`, the
+  `turns.failed` error, the `agent` frame (`AgentStatus`), the `usage` fill
+  (only with a positive limit), the `todo` list and the tasks by id (`task`
+  replaces one, `task.list` lists the running ones and drops the running ones
+  it no longer names; ended tasks stay). The conversation frames
+  (`ConversationDtos.kt` → `ConversationMapper` → the domain
+  `ConversationFrame`) are applied by the pure `Conversation?.apply` in
+  `Conversation.kt`, by the client rules of docs/server-api.md → Conversation
+  and the design note's rule 1; frames before the agent's first `turns` page are
+  dropped. `notice` frames are events (`observeNotices`). The state of left
+  sessions is bounded by an LRU: `SubagentStreamStore.release` →
+  `ChatRepository.releaseSession` → `SessionSocket.release` keeps the 5 most
+  recently left sessions, so a recent session's ended task still shows on its
+  job screen, and drops older ones whole; one still held is dropped when its
+  connection closes. The socket also sends
+  the flat task controls (`sendTaskControl` — `task.stop`/`task.background`,
+  `{type, request_id, session_id, agent_id, task_id}`): a code-0 reply's task is
+  recorded before the call returns it, a non-zero code fails with
+  `DataError.Api`, and no connection / a dropped one / no reply in 15 s fails with
+  `DataError.Network`. `watchTask` sends `task.watch` (`since_offset?`,
+  `tail_bytes?`), `unwatchTask` `task.unwatch` fire-and-forget, and every
+  `task.output` frame is a `TaskOutputChunk` on a hot, replay-less per-session
+  flow (`observeTaskOutput` — a watcher subscribes BEFORE sending the watch).
+  `observeConnection` is the open connection's id: a watch dies with its
+  connection, so a new id tells a watcher to watch again. Approvals and
+  questions answer through `.../interactions/{interaction_id}`
+  (`ChatApi.postApprovalDecision`: `{"kind":"approval","decision":…}`;
+  `answerQuestion`: `{"kind":"question","answers":{…}}`; `dismissQuestion`:
+  `{"kind":"question","dismissed":true}`); the cards close on the `ended`
+  frame, never on the POST response. `SessionEvent` (`ChatEvents.kt`) is what
+  the sub-agent page's old classes are built on; nothing produces it),
   `ModelsRepository` (models/config caches; catalog items map their optional
   `upgrade` retirement guidance — ticket 166 — and its `clientConfigs` fetches
   the two named cloud policies, `model_switch_confirm`/`effort_switch_confirm`,
@@ -464,23 +368,21 @@
   monospace body, extracted as the shared `SelectableCodeBlock`; a null side
   renders "File did not exist yet"/"File deleted" per tab, a `binary: true`
   side a placeholder.
-- Chat feature collaborators (the 065 `DeltaCoalescer` pattern, generalized by
-  072): a cohesive chat feature gets an `internal` class in `ui/chat`
-  (`DeltaCoalescer`, `SeedGuard`, `ChatAttachments`, `QuestionWizard`,
-  `ApprovalQueue`, `SessionPicks`, `SendFailureRecovery`, `HistoryPager`,
-  `JobsStore`) owned by the ViewModel. Collaborators are logic
+- Chat feature collaborators: a cohesive chat feature gets an `internal` class in
+  `ui/chat` (`ChatAttachments`, `QuestionWizard`, `ApprovalQueue`, `SessionPicks`,
+  `SendFailureRecovery`, `JobsStore`) owned by the ViewModel. They are fed from
+  the session state: `ApprovalQueue.onPending`/`QuestionWizard.onPending` take
+  the session's pending lists (the wizard keeps the drafts of a question still
+  pending), `JobsStore.onTasks` the main agent's tasks, and `SessionPicks` the
+  `agent` frame's model, permission and swarm mode. Collaborators are logic
   holders, NOT second state sources —
   the screen's `UiState`/`Effect` stay in the ViewModel; intents arrive as
   calls (one-line delegates keep the screen-facing API) and updates report back
   through constructor callbacks (a state-transform sink, an effect sink, a
   scope provider). New chat features grow a collaborator from day one instead
-  of landing in `ChatViewModel`. `JobsStore` (ticket 092, on task
-  frames since 179) backs the composer jobs pill/sheet (`UiState.jobs`,
-  event-driven, no polling, no REST): the main agent's `task.list` merges
-  (`onListed` — authoritative for running tasks only: listed jobs upsert, a
-  still-running job the list no longer names ended unseen and is dropped,
-  terminal rows stay — the server never re-lists an ended task) and its `task`
-  frames upsert the full state (`onUpdated`). The shared pure mapping
+  of landing in `ChatViewModel`. `JobsStore` backs the composer jobs pill/sheet
+  (`UiState.jobs`, no polling, no REST) from the main agent's tasks in the
+  session state. The shared pure mapping
   `TaskState.toBackgroundJob()` keeps only BACKGROUND (`detached:true`) shell
   (→ Bash) and subagent (→ Subagent, `child_agent_id` = the page link) tasks:
   `other` tasks (background questions) and foreground tasks (their waiting tool
@@ -518,26 +420,24 @@
   before the held end is a duplicate, a straddling one keeps its new bytes, a
   later one opens a segment rendered behind a `[… N bytes missing …]` marker,
   and at most 64 KiB is retained (oldest bytes cut on a character boundary,
-  `[… N earlier bytes not shown …]`). ON_STOP sends `task.unwatch` before the
-  page count drops; an ended task unwatches once the watch's first chunk (its
+  `[… N earlier bytes not shown …]`). The screen holds the session's connection
+  while started (`holdSession`), and ON_STOP sends `task.unwatch` before it lets
+  go; an ended task unwatches once the watch's first chunk (its
   final tail) is in and is never re-watched. A watch error (`40406`, `50003`)
   stops watching for good: `outputError` above the output (a polite live region —
   it lands while the user watches; `JobOutputBlock` is one root Column carrying the
   caller's weight), which falls back
   to the ended frame's `result_summary`/`error` like a task with no streamed
   text. The store-backed mode sends no watch.
-  The live activity status line (ticket 148) is smaller than a collaborator and
-  follows the 058 `StepRetry` precedent. Since 2.5.0 (ticket 177) the server
-  reports no phase — only the `agent` frame's busy `status` — so
-  `UiState.activityStatus` is a computed property over the transcript state:
-  null unless `agentActiveSince` is set (`running`; `idle` and a turn end
-  clear it), then a pending approval → "Waiting for approval", a pending
-  question → "Waiting for your answer", a step retry → "Retrying…", the
-  newest still-running main tool (`UiState.runningTool`, fed by the
-  ViewModel's `runningTools` map from the live tool events and re-seeded from
-  the cold start's running turn) → "Running X…", a running turn →
-  "Thinking…", else (busy with no turn — background work) "Working in
-  background…"; `ActivityStatusLine`
+  The live activity status line is a computed property, `UiState.activityStatus`:
+  null unless `agentActiveSince` is set (the `agent` frame's `running`), then a
+  pending approval → "Waiting for approval", a pending question → "Waiting for
+  your answer", the running turn's `retry` → "Retrying…", its last running
+  `tool_call` (`UiState.runningTool`, since its own `started_at`) → "Running
+  X…", a running turn → "Thinking…", else (busy with no turn — background work)
+  "Working in background…". The working state, the retry line and the running
+  tool are read from the conversation by `ChatViewModel.refreshTurnState`;
+  `ActivityStatusLine`
   (ui/chat/components) renders it directly above the composer — spinner leading
   icon, elapsed `mm:ss` ticking from a 1 s ticker that lives only while a status
   is shown.
@@ -556,73 +456,33 @@
   resubmits automatically: 40931 `SESSION_OCCUPIED` names the envelope
   `details.holder.clientDisplayName` (fallback: the server message) and offers
   takeover only on the SECOND consecutive 40931 (`onTakeOverSession` posts
-  `sessions/{id}:takeover` once); 40932 `SESSION_STALE` posts `:reload` then
-  applies one fresh cold-start resync and asks the user to retry. The envelope's
+  `sessions/{id}:takeover` once); 40932 `SESSION_STALE` posts `:reload` and asks
+  the user to retry (the reopened session sends its `turns` page to every
+  subscriber again). The envelope's
   `details` is carried only by `DataError.Api`, for 40931 only.
-- Cold start / resync (085, freshness model 091, rebuilt on the 2.5.0 surfaces by
-  176 — `/snapshot` is gone): `TranscriptColdStart` (ui/chat, session-scoped
-  singleton like the store, so the page-on-top restore path with no ChatViewModel
-  runs the same rebuild) owns the fetch — three parallel reads, `GET .../messages`
-  (the newest history page), `GET .../transcript?agent_id=main&page_size=1` (the
-  newest turn plus the session's global state: pending interactions, prompt
-  entities, the `agents` roster, the `seq` watermark — `TranscriptPage` carries
-  them, mapped in `ChatMessageMapper`) and `GET .../prompts` (the queue,
-  `TranscriptSyncApi`) — any failed read failing the whole cold start at once (ticket
-  185: the failure cancels the two sibling reads, whose GETs abort, instead of
-  waiting for the slowest). Its scope runs on the injected `@MainImmediateDispatcher`. It is taken
-  BEFORE the session's first socket subscribe (the chat's gate and the store's
-  keep-alive both await it; the chat claims the feeder role before awaiting, so the
-  keep-alive never folds the socket while the chat rebuilds). On success it seeds the
-  socket (main's fold + watermark from the transcript page), applies the roster to
-  the store (`applyRoster(sessionId, page.agents)` — the transcript `agents` carry
-  identity only: each child gets an identity-only record live ops accumulate into;
-  the spawn `task` frames fill the rest, ticket 182) and mines the messages page + the running turn's tool
-  frames for `Agent` calls (`applyAgentCall` — chat-independent, so the page-on-top
-  restore recovers prompts/links too), then hands the chat-side `Bundle` to the
-  calling ChatViewModel: `applyColdStart` replaces history (live tail cleared) and
-  seeds the running turn's steps/frames as ordinary live rows
-  (`ChatTimeline.seedRunningTurn` — consecutive text/thinking frames share a
-  bubble, a tool frame breaks it, settled tools carry their output; what history
-  already committed is pruned by the keep-live merge), so the replayed/live ops
-  after the watermark extend exactly those rows (no gap, no duplicate: the fold
-  knows the seeded frame texts and turn states). The working state is the running
-  turn or an active queue prompt; the queued prompts render as "Queued #N" bubbles
-  through the 154 echo registry (`seedQueuedPrompts` — the turn-start splice heals
-  them in place); the transcript's pending approval/question interactions replace
-  the cards' queues (approval request camelCase, question request the snake_case
-  question payload; card id = the interaction id), each guarded against a live
-  event overtaking the fetch. A turn event landing mid-fetch (a resync with the
-  socket open) keeps the live tail as-is. The bound model/effort, permission
-  mode, swarm mode, busy state, ring and todo list are not part of the cold start: the
-  subscribe's `agent`/`usage` frames seed them (ticket 177), and its `todo` frame
-  the widget (ticket 178).
-  The fetch is cached per session only until the session is LEFT:
-  `SubagentStreamStore.release` calls `TranscriptColdStart.forget`, which also
-  cancels a fetch still in flight (ticket 185 — applied late, it would re-seed the
-  socket and re-create the released session's store records; the apply step checks
-  `ensureActive()`, and a caller still awaiting the cancelled fetch gets a
-  `TranscriptColdStart.Interrupted` failure — the ordinary load error with Retry —
-  never a CancellationException of its own), so the next entry
-  re-fetches (one cheap round per entry — no process-lifetime cache of mutable
-  server state) while chat → page → chat costs zero fetches. A chat joining someone
-  else's fetch (`AlreadyFresh` — the keep-alive restoring a page on top) takes a
-  fresh `resync` of its own: the socket may have folded past that bundle. The 40932
-  recovery and a stale journal re-run it too (`resync`); a failed fetch is the
-  ordinary load-error state, never a fallback to any removed route.
-  The within-process resume (048, rebuilt by 176) is the watermark replay: every
-  gate reopen and reconnect re-subscribes with `transcript_since`, so a turn that
-  ended while away arrives as its own `turn.upsert` (its refetch clears the ghost
-  live rows). `verifyResume` (ON_START after the first, and every `Reconnected`)
-  probes `GET .../transcript/ops?agent_id=main&since_seq=<watermark>`; a stale
-  answer (`complete:false`, or a `latest_seq` behind the watermark — a restarted
-  server's fresh journal) or a `TranscriptStale` event rebuilds the chat from a
-  fresh cold start instead of trusting a partial replay. A failed probe proves
-  nothing; the replay stays the resume.
-  The transcript cold status reads the real turn states (`cancelled`/`failed`
-  → Failed, 0.31.1) for a child no live task frame describes.
-- Sub-agent streams (045, state model reimplemented in 091): `SessionSocket` tags
-  transcript events with the emitting agent (the ops batch's `agent_id` since 175 —
-  the server auto-subscribes children; no second `subscribe_v2` is sent); sub-agent-scoped events route to
+- Cold open and resume: there is no REST read of the latest conversation. The
+  chat collects `ChatRepository.observeSession` while started; the `turns` frame
+  after each `subscribe` is the cold open and the resume (it replaces the
+  conversation from its first turn on, keeping older turns it joins by
+  `turn_id`), and the state of a session stays in memory until the chat is
+  left, so a chat back from the background shows its last state until the new
+  page lands. `ConversationRows` (ui/chat) computes the `ChatItem` rows from the
+  conversation off the main thread, at most every 100 ms while frames arrive,
+  reusing the row of a `tool_call` whose item instance did not change; row keys
+  are item ids. A prompt shows as an echo until an item carries its id in
+  `prompt_ids`: the ViewModel appends echoes for the prompts it sent and for
+  those `GET .../prompts` lists (read at each start, after a `queued` ACK, when a
+  queued prompt starts and when a turn ends with no turn after it), the queued
+  ones marked "Queued #N" by their position in that list; an echo the list no
+  longer holds, active or queued, and the conversation does not carry was
+  withdrawn and goes. A `user_message` that activated skills shows them as
+  `/skill:<name>` ahead of its text, as the web client does: the server strips
+  the skill's instructions from the text. `TranscriptColdStart` and the REST transcript reads
+  remain for the sub-agent page's classes only.
+- Sub-agent streams (045, state model reimplemented in 091). Nothing feeds the
+  store live: the session socket keeps a `SessionState` and produces no
+  `SessionEvent`, so a page shows what its REST fetch returns. Sub-agent-scoped
+  events route to
   `SubagentStreamStore` (ui/chat, session-scoped singleton keyed by session, one
   `SubagentRecord` per sub-agent — metadata (identity, task prompt, row link,
   status) are first-class FIELDS, never rows in the replaceable timeline, so the
@@ -691,7 +551,7 @@
   count, the per-phase segmented bar, the running/settled subtitle, and a
   model line when every member agrees; `SwarmScreen` shows the same
   counts/model strip under its top bar and, with `SwarmViewModel`, mirrors the
-  sub-agent page's store access (pageOpened/pageClosed included). Ticket 137
+  sub-agent page's store access and connection hold. Ticket 137
   adds the roster row's stop action: a trailing Stop IconButton shows while the
   member is `SubagentState.stoppable` (Queued/Working/Suspended, `taskId` known,
   no ghost), tapping it disables the button and sends the member's `task.stop`
@@ -699,18 +559,9 @@
   already-ended task just replies with its state; an error reply or a dropped
   socket re-enables and snackbars via the screen's own Effect channel) — no
   optimistic flip, the row settles from the wire (the killed ended state's 135
-  pin, or the settled call's result per the refined tier above). The store is fed by
-  exactly ONE session-socket collection at a time (064): the chat's while its
-  socket gate holds the session (ChatViewModel signals
-  chatCollectionStarted/Stopped; the gate is a `CoroutineStart.LAZY` job started by
-  the first `onScreenStarted`, never during construction — with a page already open
-  it opens at once and runs its cold start inline, ticket 185), otherwise the store's own keep-alive
-  collection while a sub-agent page is open (SubagentViewModel registers via
-  pageOpened/pageClosed; the job screen registers the same page count so the
-  socket — and with it the live task frames — survives watching a job) — the keep-alive lives in the store because after
-  process death with a page on top the chat ViewModel is never recreated. Two
-  concurrent collections would double-feed on replay, so the keep-alive never
-  runs while a chat collection does; never open a page-owned socket. The
+  pin, or the settled call's result per the refined tier above). The sub-agent,
+  swarm and job pages hold the session's shared connection while started
+  (`holdSession`), which keeps their task controls working. The
   read-only `SubagentScreen` reuses `MessageList`/`ToolRows`; linked `Agent`
   rows carry `subagentId` — linked rows never expand (the page has all the
   details); tapping the row or its trailing open button navigates to the page.
@@ -721,9 +572,8 @@
   through `ChatRepository.sendTaskControl` (ticket 179; an error reply —
   `40933` for a foreground-only task such as a swarm member — snackbars as a
   failure; the in-flight latch mirrors 137's stop idiom). The code-0 reply's
-  `detached:true` state reaches the store as a main-owned `TaskUpdated` before
-  the call returns (routed there from `ChatViewModel`, or by the keep-alive)
-  and flips the record's `runInBackground` — no duplicate record, the
+  `detached:true` state was meant to reach the store as a main-owned
+  `TaskUpdated` and flip the record's `runInBackground` — no duplicate record, the
   main-owned job row itself is JobsStore's — which removes the affordance.
   The record also owns the page's dock data: the sub-agent's own todo list
   (`SubagentRecord.todos`, replaced by the child's agent-tagged `todo` frame —
@@ -747,11 +597,8 @@
   The newest page hands the live stream over (ticket 182) whenever it replaces the
   live rows — a reconcile, a cold open with no live rows, a stale flag, or a
   still-running newest turn: the running turn renders as LIVE rows
-  (`ChatTimeline.seedRunningTurn`) and the child's socket fold + watermark are
-  seeded from the page (`ChatRepository.seedTranscript`), so the ops after it
-  extend the rows instead of duplicating the in-flight bubble — the main cold
-  start's model. Only a fully settled page under a live tail keeps the tail
-  (pruned of what it committed) and leaves the fold alone. The top bar's subtitle
+  (`ChatTimeline.seedRunningTurn`). Only a fully settled page under a live tail
+  keeps the tail (pruned of what it committed). The top bar's subtitle
   badges a background spawn (`UiState.runInBackground`). That paging
   machinery is NOT a second implementation: both this page and the main chat
   drive the shared `HistoryPager` (ui/chat, internal — ticket 074, the root
@@ -763,15 +610,10 @@
   replace), and the cursor/hasMore ownership. The
   task-prompt bubble lives outside the timeline (`SubagentRecord.prompt`) —
   the transcript never carries the task prompt.
-- Streaming: `ChatViewModel` and `SubagentStreamStore` conflate assistant/thinking
-  deltas through the shared `DeltaCoalescer` (ui/chat, internal — ticket 065):
-  leading edge immediately, then one emission per ~100 ms window, flushed before any
-  non-delta event (`onEvent` carries the invariant) and before REST refetches
-  (`flush()`). With `StreamingMarkdownState` adopted (082), a published
-  snapshot costs a tail-only re-parse, so the 100 ms window now bounds
-  recomposition/layout churn rather than parse cost — the value stays
-  (no regression measured; the on-device look was checked by eye). The
-  window is injectable (`streamCoalesceWindowMillis`).
+- Streaming: `ChatViewModel` publishes rows at most every 100 ms while frames
+  arrive (`throttleLatest`: the first state at once, then the latest), since every
+  published list costs a Markdown parse per visible bubble. `SubagentStreamStore`
+  keeps its `DeltaCoalescer` for the events it no longer receives.
 - Tests: there are no unit tests and no simulated server. The only suite is
   `app/src/androidTest/.../e2e`: end-to-end scenarios that drive the real app on
   an emulator against a real Kimi Code server (the bench, `e2e/`), whose model is

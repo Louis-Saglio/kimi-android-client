@@ -63,3 +63,11 @@ does the same (`docs/conversation-store.md`, rule 1).
 - `docs/server-api.md` → Conversation → Read turns.
 - `before_ordinal` need not exist (an undo can remove the turn it names).
 - An unknown agent answers `40401`: show the existing load-failure state.
+- Left by ticket 198: `TranscriptSyncApi` became `PromptQueueApi` (the prompt
+  queue only) and `catchUp`/`TranscriptCatchUpData` are already deleted. The
+  chat has no scroll-to-top hook any more (`UiState.hasMoreHistory`,
+  `isLoadingMoreHistory` and `onHistoryTopReached` were removed with
+  `HistoryPager`); `Conversation.hasMore` is the flag to page on.
+  `ChatTest#olderHistoryPagesInWhenScrollingUp` passes after 198 without
+  paging: its three turns fit the `turns` frame's page. To prove paging it needs
+  more turns than one page holds (the frame's page size is the server's).

@@ -1,0 +1,64 @@
+package fr.louissaglio.kimi.android.data.chat
+
+import fr.louissaglio.kimi.android.data.DataError
+
+/** What the server keeps for one session, as the session's connection last saw it.
+ * It outlives the connection: a screen opened again shows it until the next
+ * subscribe replaces it. */
+data class SessionState(
+    val connection: Connection = Connection.Closed,
+    /** Set when the session cannot be received at all; nothing is retried after it. */
+    val failure: DataError? = null,
+    val agents: Map<String, AgentState> = emptyMap(),
+    /** In arrival order; an `ended` frame removes its entry. */
+    val approvals: List<PendingApprovalRequest> = emptyList(),
+    val questions: List<PendingQuestion> = emptyList(),
+) {
+    /** [Reconnecting] covers the time between a dropped connection and the next
+     * accepted subscribe. */
+    enum class Connection { Closed, Connecting, Open, Reconnecting }
+
+    fun agent(agentId: String): AgentState = agents[agentId] ?: AgentState()
+}
+
+/** One agent of the session. Every field is null until its first frame. */
+data class AgentState(
+    val conversation: Conversation? = null,
+    /** `turns.failed`: the conversation could not be loaded. The next `turns` page
+     * clears it. */
+    val loadFailure: DataError? = null,
+    val status: AgentStatus? = null,
+    val contextUsage: ContextUsage? = null,
+    val todos: List<Todo>? = null,
+    /** By task id, in first-seen order. Ended tasks stay: the server never lists them
+     * again. */
+    val tasks: Map<String, TaskState> = emptyMap(),
+)
+
+/** The `agent` frame. [model] and [thinking] are null when the frame names none (a
+ * model-less session). */
+data class AgentStatus(
+    val running: Boolean,
+    val compacting: Boolean,
+    val model: String?,
+    val thinking: String?,
+    val permissionMode: String?,
+    val swarmMode: Boolean?,
+)
+
+/** Context window fill of a session: used tokens out of the model's maximum. */
+data class ContextUsage(
+    val usedTokens: Long,
+    val maxTokens: Long,
+)
+
+/** A live warning or error the server sends outside any turn (`notice`). */
+data class SessionNotice(
+    val agentId: String,
+    val level: Level,
+    val title: String,
+    val detail: String? = null,
+    val code: String? = null,
+) {
+    enum class Level { Info, Warning, Error }
+}

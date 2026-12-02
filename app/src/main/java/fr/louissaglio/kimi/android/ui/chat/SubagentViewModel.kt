@@ -16,6 +16,7 @@ import fr.louissaglio.kimi.android.di.DefaultDispatcher
 import fr.louissaglio.kimi.android.navigation.Subagent
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,16 +25,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Read-only sub-agent detail page (ticket 045), transcript-backed since ticket 046:
- * the session socket's live tail streams on top of committed history fetched from the
- * per-agent transcript endpoint (docs/server-api.md, Transcript) — the same
- * committed-history + live-tail architecture as the main chat. This ViewModel holds
- * NO socket of its own — the store is fed by exactly one collection (ticket 064):
- * the chat's while its gate holds the session, otherwise the store's own keep-alive
- * collection, which the pageOpened/pageClosed pair below drives. The keep-alive is
- * what keeps this page streaming after process death with the page on top (the chat
- * ViewModel is never recreated then); a second, page-owned socket would double-feed
- * the store on every cursor replay.
+ * Read-only sub-agent detail page, read from the per-agent transcript endpoint
+ * (docs/server-api.md, Transcript) through [SubagentStreamStore], which nothing feeds
+ * live. It holds the session's connection while started, for its task control.
  */
 @HiltViewModel
 class SubagentViewModel @Inject constructor(
@@ -54,7 +48,7 @@ class SubagentViewModel @Inject constructor(
     /** [status] null = the store has no entry for [subagentId] yet (its spawn predates
      * the app's subscription and the transcript fetch has not landed): the screen
      * shows its loading/empty state. [sessionId] rides along so the screen's
-     * navigation callbacks (the job screen, ticket 098) can name it. */
+     * navigation callbacks (the job screen) can name it. */
     data class UiState(
         val subagentId: String,
         val sessionId: String,
@@ -63,7 +57,7 @@ class SubagentViewModel @Inject constructor(
         val description: String? = null,
         val status: SubagentStatus? = null,
         /** The spawn runs in the background (its task frame's `detached:true` —
-         * `run_in_background:true` or a `task.background` conversion, ticket 182):
+         * `run_in_background:true` or a `task.background` conversion):
          * the top bar badges it; the main turn may be idle while it streams. */
         val runInBackground: Boolean = false,
         val items: List<ChatItem> = emptyList(),
@@ -96,7 +90,7 @@ class SubagentViewModel @Inject constructor(
         val resumePrefill: String? = null,
     ) {
 
-        /** The "Next step" section's gate (ticket 158): the finished page only —
+        /** The "Next step" section's gate the finished page only —
          *  the run settled AND its result carried continuation copy. */
         val hasNextStep: Boolean
             get() = (status == SubagentStatus.Completed || status == SubagentStatus.Failed ||
@@ -126,10 +120,10 @@ class SubagentViewModel @Inject constructor(
     private var lastSeenStatus: SubagentStatus? = null
 
     /** Last [SubagentStreamStore.SubagentState.resyncGeneration] observed (null before
-     * the first entry): a bump is a stale child journal — refetch (ticket 182). */
+     * the first entry): a bump is a stale child journal — refetch. */
     private var lastSeenResync: Int? = null
 
-    /** The paged-history loader (ticket 074), shared with the main chat: it owns the
+    /** The paged-history loader: it owns the
      * fetch jobs and their guards (newest-page latest-wins, the 061 race guards); the
      * callbacks are this page's parameterization — transcript backing, the store-owned
      * merge (the entry collector republishes it here), and the loading/error state of
@@ -203,10 +197,10 @@ class SubagentViewModel @Inject constructor(
     }
 
     /** A sub-agent reaching a terminal state while the page is watched gets one
-     * canonical refetch (ticket 046): the transcript is the committed rendering of the
+     * canonical refetch: the transcript is the committed rendering of the
      * run, the live rows are dropped. Cold opens (the first observed status already
      * terminal) skip it — the initial load IS the canonical fetch. Cancelled
-     * (ticket 135) is terminal like Completed/Failed. */
+     * is terminal like Completed/Failed. */
     private fun maybeReconcile(status: SubagentStatus?) {
         val previous = lastSeenStatus
         lastSeenStatus = status
@@ -218,7 +212,7 @@ class SubagentViewModel @Inject constructor(
     }
 
     /** The child's op journal could not cover its resume watermark while this page
-     * is watched (ticket 182 — the store bumps the record's resync generation): the
+     * is watched (the store bumps the record's resync generation): the
      * live rows may hold a partial turn, so the newest page is refetched and replaces
      * them (the store re-seeds the running turn and the child's fold from it). The
      * first observed generation never refetches — the cold-open load covers it. */
@@ -230,12 +224,12 @@ class SubagentViewModel @Inject constructor(
         }
     }
 
-    /** Scroll-to-top trigger (ticket 043's mechanics on turn cursors): the shared
+    /** Scroll-to-top trigger on turn cursors: the
      * pager fetches the next older page (`before_turn` = oldest loaded turn) and
      * prepends it, deduplicated by turn id in the store's timeline. */
     fun onHistoryTopReached() = historyPager.loadOlder()
 
-    /** Bytes of a tool-result image on this page (ticket 184 — the child's
+    /** Bytes of a tool-result image on this page (the child's
      * `ReadMediaFile` results): the chat's own resolution, session media of THIS
      * session. Pull-based display data, like the chat's `imageBytes`. */
     suspend fun imageBytes(image: ChatMessage.Part.Image): ByteArray? =
@@ -248,8 +242,7 @@ class SubagentViewModel @Inject constructor(
     }
 
     /** Moves the running foreground sub-agent to the background with the flat
-     * `task.background` control (ticket 179 — server 2.5.0 dropped REST `:detach`;
-     * the ticket-138 action), through the same repository call the jobs sheet's stop
+     * `task.background` control, through the same repository call the jobs sheet's stop
      * uses, so error surfacing stays consistent. No confirmation (web parity). The
      * menu item disables on tap and stays down on success — the code-0 reply's
      * `detached:true` state reaches the store as a task update before this resumes and
@@ -274,14 +267,21 @@ class SubagentViewModel @Inject constructor(
         }
     }
 
+    /** The task controls need the session's connection: it is held while started. */
+    private var holdJob: CoroutineJob? = null
+
     /** Wired to ON_START. */
     fun onScreenStarted() {
-        subagentStore.pageOpened(sessionId)
+        if (holdJob?.isActive == true) return
+        holdJob = viewModelScope.launch {
+            chatRepository.holdSession(settingsRepository.current(), sessionId)
+        }
     }
 
     /** Wired to ON_STOP. */
     fun onScreenStopped() {
-        subagentStore.pageClosed(sessionId)
+        holdJob?.cancel()
+        holdJob = null
     }
 
     private companion object {

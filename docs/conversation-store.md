@@ -45,7 +45,9 @@ has any, rows computed from the turns, and notifications batched every 50 ms.
 | Tasks | `task.list`, `task`, command replies | as today (`SessionSocket` already keeps them) |
 
 and for the session: the pending interactions (`interaction` frames) and the
-connection status. One-shot signals (`notice`, `turns.failed`) are events.
+connection status. `notice` is an event. `turns.failed` is kept as the agent's
+load error until the next `turns` page, as the web client keeps it: a screen
+opened after it must still show the failure rather than wait forever.
 
 The conversation types (`Conversation`, `Turn`, `Item` with one subtype per
 item type) are domain types: DTOs stop at the socket, as today. The reducer is
@@ -88,7 +90,9 @@ Observing is holding:
 
 This replaces the socket gate, `chatCollectionStarted`/`Stopped`, the
 keep-alive collection and the page counts. State is replayed to a late
-observer, which events could not do.
+observer, which events could not do. The job, swarm and sub-agent pages hold
+the connection while they are started, which keeps their task controls working
+before they observe an agent of their own.
 
 The state of a session stays in memory until the chat is left (today's
 `release`), so a chat coming back from the background shows its last state
@@ -145,12 +149,14 @@ assembles from several sources is read where the server puts it:
 
 ## What each ticket does with it
 
-- **198** builds the connection, the state and the reducer for any agent id,
-  the row function, and moves the main chat onto them. It deletes
-  `TranscriptFold`, `TranscriptOpsDtos` and the chat's use of
-  `TranscriptColdStart`, `SeedGuard`, `DeltaCoalescer`, `HistoryPager` and
-  `ChatTimeline`. Those five stay in the tree for the sub-agent page only,
-  which receives nothing until 202.
+- **198** (done) builds the connection (`SessionSocket`), the state
+  (`SessionState`, `AgentState`) and the reducer (`Conversation?.apply`) for
+  any agent id, the row function (`ConversationRows`), and moves the main chat
+  onto them. It deletes `TranscriptFold`, `TranscriptOpsDtos`, the store's
+  keep-alive collection and the chat's use of `TranscriptColdStart`,
+  `SeedGuard`, `DeltaCoalescer`, `HistoryPager` and `ChatTimeline`. Those five
+  stay in the tree for the sub-agent page only, which receives nothing until
+  202. The chat has no scroll-to-top paging until 199.
 - **199** adds "load the page before the first held turn" to the state
   (prepend, dropped if a `turns` frame arrived meanwhile) and deletes the REST
   code of the old protocol.

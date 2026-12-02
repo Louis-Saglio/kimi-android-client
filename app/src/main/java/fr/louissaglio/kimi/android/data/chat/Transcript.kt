@@ -18,8 +18,7 @@ data class TranscriptPage(
     // --- The session's unpaginated global state, shipped with every page (2.5.0 —
     // the cold-start read model replacing the removed snapshot, ticket 176). Only the
     // main chat's cold start consumes it; the sub-agent page reads the turns.
-    /** The agent's op-batch watermark — the `transcript_since` resume point. Null on
-     * a session that is not live (the server ships `seq` for live sessions only). */
+    /** Null on a session that is not live. */
     val seq: Long? = null,
     /** Every agent of the session (main + children). */
     val agents: List<TranscriptAgent> = emptyList(),

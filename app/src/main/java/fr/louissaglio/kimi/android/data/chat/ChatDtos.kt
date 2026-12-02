@@ -130,6 +130,7 @@ data class ModelUpgradeDto(
 @Serializable
 data class PromptData(
     @SerialName("prompt_id") val promptId: String = "",
+    val status: String = "",
 )
 
 @Serializable
@@ -140,38 +141,26 @@ data class FileUploadData(
     val size: Long = 0,
 )
 
-/** The flat state frames (`agent`, `usage`, `interaction`, `task`…) carry their fields
- * beside `type` and no `payload`. */
+/** Every frame is flat: its fields sit beside `type`, decoded per type. */
 @Serializable
 data class WsFrame(
     val type: String = "",
-    // Null on control frames.
+    // Null on `ping`, `response` and the global events.
     @SerialName("session_id") val sessionId: String? = null,
-    // An `ack` echoes the subscribe_v2 frame's `id`.
-    val id: String? = null,
-    val code: Int = 0,
-    val msg: String? = null,
-    val payload: JsonObject? = null,
+    @SerialName("agent_id") val agentId: String? = null,
 )
 
-/** Sent before the subscribe ack and on every change; it replaces the client copy
- * wholesale. [status] stays `running` while background work keeps the agent busy.
- * [model] and [thinking] are null on a model-less session. */
+/** Sent when a connection starts receiving the agent and on every change; it replaces
+ * the client copy wholesale. [model] and [thinking] are null on a model-less session. */
 @Serializable
 data class AgentStateFrame(
     @SerialName("agent_id") val agentId: String = MAIN_AGENT_ID,
     val status: String? = null,
+    val compacting: Boolean = false,
     val model: String? = null,
     val thinking: String? = null,
     @SerialName("permission_mode") val permissionMode: String? = null,
     @SerialName("swarm_mode") val swarmMode: Boolean? = null,
-)
-
-/** A null [busy] means unreadable, not idle: a drifted frame must not end a running
- * compaction. */
-@Serializable
-data class ChatWorkChangedPayload(
-    val busy: Boolean? = null,
 )
 
 /** A null or `0` [maxContextTokens] means an unknown limit. */
@@ -241,16 +230,17 @@ data class TaskOutputFrame(
     val text: String = "",
 )
 
-/** [task] is the state after the control; some errors, such as `40933`, carry it too. */
+/** The one reply to a command. [task] is a task control's state after the control;
+ * some errors, such as `40933`, carry it too. */
 @Serializable
-data class TaskControlResponse(
+data class CommandResponse(
     @SerialName("request_id") val requestId: String? = null,
     val code: Int = 0,
     val msg: String? = null,
     val task: TaskStateDto? = null,
 )
 
-/** Re-sent for every still-pending interaction after each accepted `subscribe_v2`.
+/** Re-sent for every still-pending interaction after each accepted `subscribe`.
  * [request] stays raw: its shape depends on [kind]. */
 @Serializable
 data class InteractionFrame(
@@ -270,18 +260,6 @@ data class ApprovalInteractionRequestDto(
     @SerialName("tool_name") val toolName: String = "",
     val action: String = "",
     @SerialName("tool_input_display") val toolInputDisplay: ToolInputDisplayDto? = null,
-)
-
-/** An unknown session is acked with `code:0` and its id in [notFound]. */
-@Serializable
-data class AckPayload(
-    val accepted: List<String> = emptyList(),
-    @SerialName("not_found") val notFound: List<String> = emptyList(),
-)
-
-@Serializable
-data class ServerHelloPayload(
-    @SerialName("heartbeat_ms") val heartbeatMs: Long? = null,
 )
 
 /** Also the shape of a tool frame's `display`. [plan] and [path] come with kind
@@ -331,12 +309,31 @@ data class TranscriptData(
     val items: List<TranscriptItemDto> = emptyList(),
     @SerialName("has_more") val hasMore: Boolean = false,
     // Session-wide and unpaginated, shipped with every page. `interactions` includes
-    // ended ones. `seq`, the watermark for `transcript_since`, is null on a cold session.
+    // ended ones.
     val interactions: List<InteractionEntityDto> = emptyList(),
     @SerialName("pending_interactions") val pendingInteractions: List<String> = emptyList(),
     val prompts: List<PromptEntityDto> = emptyList(),
     val agents: List<TranscriptAgentDto> = emptyList(),
     val seq: Long? = null,
+)
+
+/** A prompt entity of the transcript page. */
+@Serializable
+data class PromptEntityDto(
+    val promptId: String = "",
+    val status: String = "",
+)
+
+/** An interaction entity of the transcript page, ended ones included. [request] stays
+ * raw: its shape differs per [interactionKind] (camelCase approval, snake_case
+ * question). */
+@Serializable
+data class InteractionEntityDto(
+    val interactionId: String = "",
+    val interactionKind: String = "",
+    val toolCallId: String? = null,
+    val state: String = "",
+    val request: JsonObject? = null,
 )
 
 @Serializable
@@ -369,17 +366,6 @@ data class QueuePromptDto(
     val status: String = "",
     val content: List<ContentPartDto> = emptyList(),
     @SerialName("created_at") val createdAt: String? = null,
-)
-
-// GET /api/v1/sessions/{id}/transcript/ops
-
-/** Only the journal coverage is read: `transcript_since` replays the batches over the
- * WebSocket. */
-@Serializable
-data class TranscriptCatchUpData(
-    @SerialName("agent_id") val agentId: String = "",
-    @SerialName("latest_seq") val latestSeq: Long = 0,
-    val complete: Boolean = false,
 )
 
 /** [kind] is `turn` or `marker`, each filling only its own fields. Markers are never

@@ -43,12 +43,15 @@ class SearchTest : E2eTest() {
         waitForText("The $word is noted")
 
         compose.onNodeWithContentDescription("Search in session").performClick()
-        search(word)
-
-        compose.waitUntil(TIMEOUT_MS) {
-            compose.onAllNodes(hasText(word, substring = true) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        // The search field holds the word too: only a result row may match.
+        val hit = hasText(word, substring = true) and hasClickAction() and !hasSetTextAction()
+        // The server's index lags a new session: search again until it has the message.
+        eventually {
+            search(word)
+            compose.waitForIdle()
+            compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onAllNodes(hasText(word, substring = true) and hasClickAction()).onFirst().performClick()
+        compose.onAllNodes(hit).onFirst().performClick()
         waitForDescription("Message input")
     }
 

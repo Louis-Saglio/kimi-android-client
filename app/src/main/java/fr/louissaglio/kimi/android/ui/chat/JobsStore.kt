@@ -39,40 +39,23 @@ internal class JobsStore(
     private val sendEffect: suspend (ChatViewModel.Effect) -> Unit,
 ) {
 
-    /** `task.list` holds running tasks only, so it merges rather than replaces. A
-     * running job missing from it ended unwatched, and the server never re-sends an
-     * ended task: its outcome is unknown, so it is dropped. */
-    fun onListed(tasks: List<TaskState>) {
-        val listed = tasks.mapNotNull { it.toBackgroundJob() }
-        val listedIds = listed.mapTo(HashSet()) { it.taskId }
+    /** The main agent's tasks, in first-seen order. A sub-agent page link survives a
+     * later state that omits it. */
+    fun onTasks(tasks: Collection<TaskState>) {
+        val fresh = tasks.mapNotNull { it.toBackgroundJob() }
         updateState { current ->
-            val kept = current.jobs.filter { !it.isRunning || it.taskId in listedIds }
-            current.copy(jobs = listed.fold(kept, ::upsert))
+            val links = current.jobs.associate { it.taskId to it.agentId }
+            current.copy(jobs = fresh.map { job -> job.copy(agentId = job.agentId ?: links[job.taskId]) })
         }
     }
 
-    fun onUpdated(task: TaskState) {
-        val job = task.toBackgroundJob() ?: return
-        updateState { current -> current.copy(jobs = upsert(current.jobs, job)) }
-    }
-
-    /** No optimistic flip: the job turns Cancelled when the ended state reaches
-     * [onUpdated]. */
+    /** No optimistic flip: the job turns Cancelled when its ended state arrives. */
     fun cancel(taskId: String) {
         val job = state().jobs.firstOrNull { it.taskId == taskId } ?: return
         if (!job.isRunning) return
         scope().launch {
             chatRepository.sendTaskControl(sessionId, TaskControl.Stop, taskId)
                 .onFailure { error -> sendEffect(ChatViewModel.Effect.JobCancelFailed(error.toUserMessage())) }
-        }
-    }
-
-    /** The sub-agent page link survives a later frame that omits it. */
-    private fun upsert(jobs: List<Job>, job: Job): List<Job> {
-        val index = jobs.indexOfFirst { it.taskId == job.taskId }
-        if (index < 0) return jobs + job
-        return jobs.mapIndexed { i, existing ->
-            if (i == index) job.copy(agentId = job.agentId ?: existing.agentId) else existing
         }
     }
 }

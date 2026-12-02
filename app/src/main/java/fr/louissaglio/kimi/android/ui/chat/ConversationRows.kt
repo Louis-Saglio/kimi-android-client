@@ -1,0 +1,216 @@
+package fr.louissaglio.kimi.android.ui.chat
+
+import fr.louissaglio.kimi.android.data.chat.AGENT_TOOL_NAME
+import fr.louissaglio.kimi.android.data.chat.AgentCallDisplay
+import fr.louissaglio.kimi.android.data.chat.Conversation
+import fr.louissaglio.kimi.android.data.chat.Item
+import fr.louissaglio.kimi.android.data.chat.TODO_LIST_TOOL_NAME
+import fr.louissaglio.kimi.android.data.chat.ToolDisplay
+import fr.louissaglio.kimi.android.data.chat.ToolPayloads
+import fr.louissaglio.kimi.android.data.chat.ToolPreview
+import fr.louissaglio.kimi.android.data.chat.Turn
+import fr.louissaglio.kimi.android.data.chat.agentNextStepOf
+import fr.louissaglio.kimi.android.data.chat.agentResumeHintOf
+import fr.louissaglio.kimi.android.data.chat.agentTaskIdOf
+import fr.louissaglio.kimi.android.data.chat.bashTaskIdOf
+import fr.louissaglio.kimi.android.data.chat.bashTimeoutOf
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/**
+ * The chat rows of a conversation. Row keys are item ids, stable while an item
+ * streams. A reasoning item shares the row of the reply that follows it, under the
+ * reasoning's id. Consecutive tool calls of a turn share one group; `TodoList` calls,
+ * notifications and system items render no row.
+ *
+ * Not thread-safe: one instance serves one flow of conversations. A tool call whose
+ * item did not change since the previous call reuses its row instead of being
+ * enriched again: the reducer keeps the instance of every item a frame does not touch.
+ */
+class ConversationRows {
+
+    private var toolRows = HashMap<String, CachedTool>()
+
+    private class CachedTool(val item: Item.ToolCall, val turnRunning: Boolean, val row: ChatItem.ToolActivity)
+
+    fun rows(conversation: Conversation): List<ChatItem> {
+        val rows = ArrayList<ChatItem>()
+        val reused = HashMap<String, CachedTool>()
+        for (turn in conversation.turns) {
+            if (turn.kind == Turn.Kind.System) continue
+            var thinkingId: String? = null
+            val thinking = StringBuilder()
+            var group: MutableList<ChatItem.ToolActivity>? = null
+            fun closeGroup() {
+                group?.let { tools -> rows += ChatItem.ToolGroup(tools.first().id, tools.toList()) }
+                group = null
+            }
+            fun flushThinking() {
+                val id = thinkingId ?: return
+                rows += ChatItem.AssistantMessage(id, text = "", thinking = thinking.toString())
+                thinkingId = null
+                thinking.clear()
+            }
+            for (item in turn.items) {
+                when (item) {
+                    is Item.UserMessage -> {
+                        closeGroup()
+                        flushThinking()
+                        val text = item.displayText()
+                        if (text.isNotBlank() || item.attachments.isNotEmpty() || item.images.isNotEmpty()) {
+                            rows += ChatItem.UserMessage(item.itemId, text, item.attachments, item.images, item.createdAt)
+                        }
+                    }
+                    is Item.Reasoning -> if (item.text.isNotBlank()) {
+                        closeGroup()
+                        if (thinkingId == null) thinkingId = item.itemId else thinking.append('\n')
+                        thinking.append(item.text)
+                    }
+                    is Item.AssistantMessage -> if (item.text.isNotBlank() || thinkingId != null) {
+                        closeGroup()
+                        rows += ChatItem.AssistantMessage(thinkingId ?: item.itemId, item.text, thinking.toString())
+                        thinkingId = null
+                        thinking.clear()
+                    }
+                    is Item.ToolCall -> if (item.name != TODO_LIST_TOOL_NAME) {
+                        flushThinking()
+                        val cached = toolRows[item.itemId]
+                        val row = if (cached != null && cached.item === item && cached.turnRunning == turn.running) {
+                            cached.row
+                        } else {
+                            toolRow(item, turn.running)
+                        }
+                        reused[item.itemId] = CachedTool(item, turn.running, row)
+                        (group ?: mutableListOf<ChatItem.ToolActivity>().also { group = it }).add(row)
+                    }
+                    is Item.Other -> Unit
+                }
+            }
+            closeGroup()
+            flushThinking()
+        }
+        conversation.turns.lastOrNull()
+            ?.takeIf { it.stoppedEarly }
+            ?.let { turnEndCopy(it.endReason, it.error?.message) }
+            ?.let { rows += ChatItem.TurnEnd(TURN_END_ROW_ID, it) }
+        toolRows = reused
+        return rows
+    }
+
+    /** A call still running in an ended turn was cut off with it. */
+    private fun toolRow(item: Item.ToolCall, turnRunning: Boolean): ChatItem.ToolActivity {
+        val args = item.input ?: item.inputText.takeIf { it.isNotBlank() }?.let(::parseObject)
+        val status = when {
+            item.running && turnRunning -> ToolStatus.Running
+            item.running || item.outcome != Turn.Outcome.Completed -> ToolStatus.Error
+            else -> ToolStatus.Done
+        }
+        return ChatItem.ToolActivity(
+            id = item.itemId,
+            name = item.name,
+            status = status,
+            preview = preview(item.name, args, item.display),
+            input = args?.let { prettyJson.encodeToString(JsonElement.serializer(), it) }.orEmpty(),
+            output = item.error?.takeIf { item.output.isBlank() } ?: item.output,
+            args = args,
+            payload = ToolPayloads.of(item.name, args),
+            agentCall = item.display?.agentCall(),
+            media = item.media,
+        ).enriched()
+    }
+
+    /** A partial argument stream renders no arguments rather than a fragment. */
+    private fun parseObject(text: String): JsonObject? =
+        try {
+            Json.parseToJsonElement(text) as? JsonObject
+        } catch (e: SerializationException) {
+            null
+        }
+
+    private companion object {
+        val prettyJson = Json { prettyPrint = true }
+    }
+}
+
+/** The server strips an activated skill's instructions from the text, so the skills
+ * show as the command that activates them, as the web client shows them:
+ * `/skill:<name>`, its arguments when the text does not already hold them. */
+private fun Item.UserMessage.displayText(): String {
+    if (skills.isEmpty()) return text
+    val commands = skills.joinToString(" ") { skill ->
+        val args = skill.args?.takeIf { it !in text }
+        if (args == null) "/skill:${skill.name}" else "/skill:${skill.name} $args"
+    }
+    return if (text.isBlank()) commands else "$commands $text"
+}
+
+/** A Bash call's own `description` wins, then the server's display command, else a
+ * preview derived from the arguments. */
+private fun preview(name: String, args: JsonObject?, display: ToolDisplay?): String {
+    if (name == "Bash") {
+        val description = (args?.get("description") as? JsonPrimitive)?.contentOrNull
+        if (!description.isNullOrBlank()) return ToolPreview.of(name, args)
+    }
+    return display?.command?.takeIf { it.isNotBlank() } ?: ToolPreview.of(name, args)
+}
+
+/** Null for any display but an `agent_call` naming its agent. */
+private fun ToolDisplay.agentCall(): AgentCallDisplay? {
+    if (kind != "agent_call") return null
+    val name = agentName?.takeIf { it.isNotBlank() } ?: return null
+    return AgentCallDisplay(name, prompt.orEmpty(), background)
+}
+
+/**
+ * Every [ChatItem.ToolActivity] field derived from the call's name, input and result
+ * text: the sub-agent and task links, the continuation hints and the bash timeout.
+ * First writer wins: a field already set is never overwritten.
+ */
+internal fun ChatItem.ToolActivity.enriched(
+    name: String = this.name,
+    input: String = this.input,
+    output: String = this.output,
+): ChatItem.ToolActivity {
+    val timeout = bashTimeoutOf(name, input)
+    return copy(
+        subagentId = subagentId ?: agentResultSubagentId(name, output),
+        bashTaskId = bashTaskId ?: bashTaskIdOf(name, output),
+        agentTaskId = agentTaskId ?: agentTaskIdOf(name, output),
+        resumeHint = resumeHint ?: agentResumeHintOf(name, output),
+        nextStep = nextStep ?: agentNextStepOf(name, output),
+        timeoutSeconds = timeoutSeconds ?: timeout?.seconds,
+        timeoutDisabled = timeoutDisabled || (timeout?.disabled == true),
+    )
+}
+
+/** Line prefix of the linkage marker in an `Agent` call's result text. */
+private const val AGENT_ID_PREFIX = "agent_id: "
+
+/** The footer of a turn that stopped early, by its `end_reason`. Null, an absent or
+ * unknown reason, shows no footer. */
+internal fun turnEndCopy(endReason: String?, errorMessage: String? = null): String? = when (endReason) {
+    "user_cancelled" -> "Cancelled"
+    "aborted" -> "Aborted"
+    "max_steps" -> "Stopped: max steps"
+    "error" -> errorMessage?.takeIf { it.isNotBlank() }?.let { "Stopped: error — $it" } ?: "Stopped: error"
+    "filtered" -> "Stopped: filtered"
+    "blocked" -> "Stopped: blocked"
+    else -> null
+}
+
+/** The `agent_id:` marker of an `Agent` call's result text: the first line of a
+ * foreground run's result, after the task fields of a background one. */
+private fun agentResultSubagentId(name: String, output: String): String? =
+    if (name != AGENT_TOOL_NAME) {
+        null
+    } else {
+        output.lineSequence()
+            .firstOrNull { it.startsWith(AGENT_ID_PREFIX) }
+            ?.removePrefix(AGENT_ID_PREFIX)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }

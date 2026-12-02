@@ -25,53 +25,22 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 /**
- * The session-scoped owner of the chat's cold start (ticket 176 — the server 2.5.0
- * replacement of 085's snapshot sync; next to [SubagentStreamStore], NOT inside
- * ChatViewModel, because the sub-agent page's cold path never recreates one, ticket
- * 064). One cold start is three parallel REST reads, taken BEFORE the session's first
- * socket subscribe — whichever collection opens first (the chat's socket gate or the
- * store's keep-alive) awaits the same fetch here:
+ * The REST cold start of the sub-agent page's classes: the newest history page, the
+ * main agent's newest transcript turns (with the session's roster and pending
+ * interactions) and the prompt queue, fetched once per session until [forget]. The
+ * chat does not use it: its conversation arrives with the session socket's `turns`
+ * frame.
  *
- * - `GET .../messages` — the newest history page (the unchanged bubble source);
- * - `GET .../transcript?agent_id=main` — the newest turn (a running turn ships its
- *   live steps/frames) plus the session's global state: pending interactions, prompt
- *   entities, the agent roster and the `seq` op watermark;
- * - `GET .../prompts` — the prompt queue, so a queued prompt shows on entry.
- *
- * Freshness (ticket 091): the fetch is cached per session only until the session is
- * LEFT — [SubagentStreamStore.release] calls [forget], so the next entry RE-FETCHES
- * instead of joining a process-lifetime cache of mutable server state (one cheap round
- * per entry). The cache still serves the within-process paths with zero added
- * fetches: chat → page → chat never releases (the ViewModel stays in the back stack),
- * and process death starts with an empty map by construction.
- *
- * On success the fetch applies the session-scope state itself — the main agent's fold
- * and resume watermark on the session socket (the next subscribe sends
- * `transcript_since` from the page's `seq`, so the live ops stitch gaplessly onto the
- * page), the sub-agent roster (the transcript `agents`, identity only) and the
- * `Agent`-call mining (the messages page and the running turn's tool frames —
- * chat-INDEPENDENT, so the page-on-top cold restore recovers prompts and links too) —
- * and hands the chat-side [Bundle] to the CALLER that created the fetch
- * ([Outcome.Fresh]). Callers joining an in-flight or completed fetch get
- * [Outcome.AlreadyFresh]: no bundle — the socket may have folded past it since.
- *
- * The forced re-fetch ([resync]) serves the 40932 SESSION_STALE recovery, a chat that
- * joined someone else's fetch, and a stale journal (the resume could not be covered —
- * a `transcript/ops` probe answering `complete:false`, or a `transcript.reset`
- * answering the subscribe's watermark).
- *
- * Failure handling: none beyond the ordinary load-error path — a failed fetch (any of
- * the three reads; the first failure cancels the other two) is forgotten, so the next
- * [sync] call retries; there is deliberately no fallback to the removed `/snapshot` or
- * a burst of ad-hoc REST calls. [forget] cancels a fetch still in flight: it applies
- * nothing, and whoever still awaits it gets a [Interrupted] failure.
+ * A failed fetch is forgotten, so the next [sync] retries. [forget] cancels a fetch
+ * still in flight: it applies nothing, and whoever awaits it gets an [Interrupted]
+ * failure.
  */
 @Singleton
 class TranscriptColdStart @Inject constructor(
     private val chatRepository: ChatRepository,
     private val settingsRepository: SettingsRepository,
-    // Provider-lazy: the store takes the cold start directly (its keep-alive awaits
-    // it), so the reverse edge must resolve at runtime, not at graph construction.
+    // Provider-lazy: the store takes the cold start directly, so the reverse edge
+    // must resolve at runtime, not at graph construction.
     private val subagentStore: Provider<SubagentStreamStore>,
     @MainImmediateDispatcher private val mainDispatcher: CoroutineDispatcher,
 ) {
@@ -128,11 +97,11 @@ class TranscriptColdStart @Inject constructor(
         return awaitFetch(sessionId, deferred).map { Outcome.Fresh(it) }
     }
 
-    /** Forgets the session's cold start (ticket 091): called from
+    /** Forgets the session's cold start called from
      * [SubagentStreamStore.release] — the session-left signal — so the next entry
      * re-fetches instead of reusing a state that predates everything that happened
      * while the session was away. A fetch still in flight is cancelled: applied late,
-     * it would re-seed the socket and re-create store records of the session just
+     * it would re-create store records of the session just
      * released. */
     fun forget(sessionId: String) {
         coldStarts.remove(sessionId)?.cancel()
@@ -158,11 +127,8 @@ class TranscriptColdStart @Inject constructor(
         return result
     }
 
-    /** The three reads in parallel, then the session-scope apply shared by both
-     * fetches: the socket seed, the roster and the `Agent`-call mining (the store
-     * records exist before any subscribe, so live frames accumulate from the first one
-     * — and the page-on-top cold restore recovers prompts/links without any
-     * ChatViewModel, ticket 091). */
+    /** The three reads in parallel, then the roster and the `Agent`-call mining into
+     * the sub-agent store. */
     private suspend fun fetchAndApply(sessionId: String): Result<Bundle> {
         val settings = settingsRepository.current()
         val bundle = try {
@@ -183,13 +149,11 @@ class TranscriptColdStart @Inject constructor(
         }
         // Forgotten after the reads returned: apply nothing.
         currentCoroutineContext().ensureActive()
-        chatRepository.seedTranscript(sessionId, bundle.transcript)
         val store = subagentStore.get()
         store.applyRoster(sessionId, bundle.transcript.agents)
         mineAgentCalls(bundle).forEach { call ->
             // The miner filters on AGENT_TOOL_NAME, so the call is always a plain
             // `Agent` one — AgentSwarm calls are mined by ChatViewModel only
-            // (ticket 134).
             store.applyAgentCall(
                 sessionId, call.toolCallId, call.argsJson, call.resultText, call.rowStatus,
                 toolName = AGENT_TOOL_NAME,
@@ -213,7 +177,7 @@ class TranscriptColdStart @Inject constructor(
         val rowStatus: ToolStatus,
     )
 
-    /** The cold start's `Agent` calls (ticket 091, carriers moved by 176): the newest
+    /** The cold start's `Agent` calls the newest
      * messages page carries the calls and their committed results; the running turn's
      * tool frames the in-flight ones (verbatim args, a settled frame's output). Older
      * pages are deliberately NOT mined: a call that scrolled past the newest page

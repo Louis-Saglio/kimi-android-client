@@ -12,11 +12,13 @@ import fr.louissaglio.kimi.android.data.chat.TaskControl
 import fr.louissaglio.kimi.android.data.chat.TaskOutcome
 import fr.louissaglio.kimi.android.data.chat.TaskOutputTail
 import fr.louissaglio.kimi.android.data.chat.TaskState
+import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import fr.louissaglio.kimi.android.data.toUserMessage
 import fr.louissaglio.kimi.android.navigation.JobDetail
 import java.time.Instant
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +38,7 @@ import kotlinx.coroutines.launch
 class JobDetailViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val subagentStore: SubagentStreamStore,
+    private val settingsRepository: SettingsRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -236,8 +239,15 @@ class JobDetailViewModel @Inject constructor(
         uiState.update { it.copy(isLoading = false) }
     }
 
+    /** The session's connection, held while started: the watch and Stop ride it. */
+    private var holdJob: CoroutineJob? = null
+
     fun onScreenStarted() {
-        subagentStore.pageOpened(sessionId)
+        if (holdJob?.isActive != true) {
+            holdJob = viewModelScope.launch {
+                chatRepository.holdSession(settingsRepository.current(), sessionId)
+            }
+        }
         if (storeBacked) return
         started = true
         startWatch()
@@ -249,7 +259,8 @@ class JobDetailViewModel @Inject constructor(
             started = false
             stopWatch()
         }
-        subagentStore.pageClosed(sessionId)
+        holdJob?.cancel()
+        holdJob = null
     }
 
     override fun onCleared() {

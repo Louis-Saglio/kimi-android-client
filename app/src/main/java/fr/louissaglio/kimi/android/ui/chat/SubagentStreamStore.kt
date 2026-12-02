@@ -7,7 +7,6 @@ import fr.louissaglio.kimi.android.data.chat.ChatMessage
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
 import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
 import fr.louissaglio.kimi.android.data.chat.SessionEvent
-import fr.louissaglio.kimi.android.data.chat.SocketEvent
 import fr.louissaglio.kimi.android.data.chat.SwarmResultParser
 import fr.louissaglio.kimi.android.data.chat.TaskOutcome
 import fr.louissaglio.kimi.android.data.chat.TaskState
@@ -20,7 +19,6 @@ import fr.louissaglio.kimi.android.data.chat.agentNextStepOf
 import fr.louissaglio.kimi.android.data.chat.agentResumeCallOf
 import fr.louissaglio.kimi.android.data.chat.agentResumeHintOf
 import fr.louissaglio.kimi.android.data.chat.bashDescriptionOf
-import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import fr.louissaglio.kimi.android.di.StreamCoalesceWindowMillis
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,8 +30,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
@@ -47,27 +43,18 @@ import kotlinx.serialization.json.jsonPrimitive
 enum class SubagentStatus { Queued, Working, Suspended, Completed, Failed, Cancelled }
 
 /**
- * Session-scoped store of every sub-agent's state (ticket 045, reimplemented in 091),
- * fed by exactly ONE session-socket collection at a time (ticket 064): the chat
- * screen's while its socket gate holds the session (signaled via [chatCollectionStarted] /
- * [chatCollectionStopped]), otherwise the store's own keep-alive collection while a
- * sub-agent page of the session is open ([pageOpened] / [pageClosed]). The keep-alive
- * ownership lives here — not in the chat's gate — because after process death with a
- * page on top the chat ViewModel is never recreated, so a gate-owned keep-alive would
- * never start and live streaming would be silently absent on the restored page. Two
- * concurrent collections would double-feed the store on every cursor replay, so the
- * keep-alive never runs while a chat collection does; [reconcileKeepAlive] runs on the
- * caller's thread (all entry points are Main-confined), so the keep-alive's cancel and
- * the chat collection's start can never interleave.
+ * Session-scoped store of every sub-agent's state. Nothing feeds it live: the
+ * session socket keeps a [fr.louissaglio.kimi.android.data.chat.SessionState] and
+ * produces no [SessionEvent], so a page shows what its transcript fetch returns.
  *
- * The model (ticket 091, the root fix for the vanishing-prompt / lost-row-link bugs):
+ * The model:
  *
  * 1. One [SubagentRecord] per sub-agent: metadata (identity, task prompt, row link,
  * status) are first-class FIELDS, never rows in a replaceable list — the prompt
  * survives the transcript fetch that replaces the timeline wholesale precisely
  * because it is not timeline data.
  * 2. Every source reaches the record through ONE funnel method per source kind
- * ([apply] for live frames — the spawn `task` frame above all, ticket 182 —,
+ * ([apply] for live frames — the spawn `task` frame above all —,
  * [applyRoster] for the transcript `agents` roster, [applyAgentCall] for `Agent` call
  * args/results from any carrier, [applyTranscriptPage]/[prependTranscriptPage] for
  * transcript pages). Each writes only the fields it is
@@ -77,15 +64,14 @@ enum class SubagentStatus { Queued, Working, Suspended, Completed, Failed, Cance
  * 3. The session's `toolCallId → subagentIds` link registry lives here (not in a
  * per-ViewModel timeline): populated by the funnel (the spawn task frame's
  * `parent_tool_call_id` / result marker), read by ChatViewModel via [linksFor] to re-drive the timeline's row
- * links after every store-affecting apply. One-to-many since ticket 134: every
- * member of an `AgentSwarm` call shares the call's toolCallId.
+ * links after every store-affecting apply. One-to-many: every member of an
+ * `AgentSwarm` call shares the call's toolCallId.
  *
  * Each record owns a [ChatTimeline] in non-history-backed mode (turn.started seals the
- * finished internal turn's live rows; ticket 046's transcript pages feed the committed
- * side via [applyTranscriptPage]/[prependTranscriptPage]) and a [DeltaCoalescer] — the
- * same streaming-delta conflation ChatViewModel delegates to (ticket 065): a
- * published state update costs a full MarkdownBody re-parse per sub-agent page, so
- * deltas publish at most once per window during a burst. All mutations are confined
+ * finished internal turn's live rows; transcript pages feed the committed side via
+ * [applyTranscriptPage]/[prependTranscriptPage]) and a [DeltaCoalescer]: a published
+ * state update costs a full MarkdownBody re-parse per sub-agent page, so deltas
+ * publish at most once per window during a burst. All mutations are confined
  * to the Main dispatcher (ViewModel callers and the flush jobs alike), keeping the
  * reducer single-threaded.
  */
@@ -93,13 +79,7 @@ enum class SubagentStatus { Queued, Working, Suspended, Completed, Failed, Cance
 class SubagentStreamStore @Inject constructor(
     private val json: Json,
     private val chatRepository: ChatRepository,
-    private val settingsRepository: SettingsRepository,
-    /** The transcript cold-start owner (ticket 176, 085's role): the keep-alive
-     * collection awaits the session's sync before its first subscribe — the roster
-     * seed and the resume watermark land first, so a cold-restored page streams
-     * gaplessly from frame one. [release] calls [TranscriptColdStart.forget]: the
-     * session's next entry re-fetches instead of joining a process-lifetime cache of
-     * mutable server state (091). */
+    /** [release] forgets the session's cold start: the next entry fetches again. */
     private val coldStart: TranscriptColdStart,
     // No default: an all-default @Inject constructor makes Kotlin generate a second,
     // no-arg synthetic constructor, which Dagger rejects (two injected constructors).
@@ -158,9 +138,8 @@ class SubagentStreamStore @Inject constructor(
         /** The `next_step:` block of a background spawn's result stub (ticket 158)
          * — what happens next automatically. Null on foreground results. */
         val nextStep: String? = null,
-        /** Bumped each time the child's op journal could not cover its resume
-         * watermark ([SessionEvent.TranscriptStale], ticket 182): the open page
-         * refetches the transcript, which re-seeds the live rows and the fold. */
+        /** Bumped by [SessionEvent.TranscriptStale]: the open page refetches the
+         * transcript, which re-seeds the live rows. */
         val resyncGeneration: Int = 0,
     ) {
 
@@ -458,20 +437,6 @@ class SubagentStreamStore @Inject constructor(
     // roster screen's supporting line; first writer wins.
     private val swarmDescriptions = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
 
-    // sessionId → number of open sub-agent pages. One of the two inputs of
-    // [reconcileKeepAlive]: a page needs the store fed from the socket.
-    private val openPages = MutableStateFlow<Map<String, Int>>(emptyMap())
-
-    // Sessions whose chat-screen socket collection is currently running (the other
-    // [reconcileKeepAlive] input): while the chat collects it is the feeder, and the
-    // store's keep-alive must stay off — two concurrent collections would double-apply
-    // replayed events.
-    private val chatCollecting = MutableStateFlow<Set<String>>(emptySet())
-
-    // sessionId → the store-owned keep-alive collection (ticket 064); present only
-    // while a page is open AND no chat collection runs.
-    private val keepAliveJobs = mutableMapOf<String, CoroutineJob>()
-
     /** The live state of one sub-agent; stays null when nothing ever reached the
      * funnel for it (the page shows its empty state). */
     fun entry(sessionId: String, subagentId: String): Flow<SubagentState?> =
@@ -519,69 +484,6 @@ class SubagentStreamStore @Inject constructor(
     fun swarmDescription(sessionId: String, toolCallId: String): Flow<String?> =
         swarmDescriptions.map { it[sessionId]?.get(toolCallId) }.distinctUntilChanged()
 
-    /** How many sub-agent pages of [sessionId] are currently open. */
-    fun openPageCount(sessionId: String): Flow<Int> =
-        openPages.map { it[sessionId] ?: 0 }.distinctUntilChanged()
-
-    fun pageOpened(sessionId: String) {
-        openPages.update { it + (sessionId to (it[sessionId] ?: 0) + 1) }
-        reconcileKeepAlive(sessionId)
-    }
-
-    fun pageClosed(sessionId: String) {
-        openPages.update { counts ->
-            val count = (counts[sessionId] ?: 1) - 1
-            if (count <= 0) counts - sessionId else counts + (sessionId to count)
-        }
-        reconcileKeepAlive(sessionId)
-    }
-
-    /** The chat screen's socket collection of [sessionId] started: it is the feeder
-     * now, so the store's keep-alive collection (if any) stops first. Called by
-     * ChatViewModel's socket gate before it starts collecting. */
-    fun chatCollectionStarted(sessionId: String) {
-        chatCollecting.update { it + sessionId }
-        reconcileKeepAlive(sessionId)
-    }
-
-    /** The chat screen's socket collection of [sessionId] ended (its gate closed);
-     * the keep-alive takes over when a page is still open. */
-    fun chatCollectionStopped(sessionId: String) {
-        chatCollecting.update { it - sessionId }
-        reconcileKeepAlive(sessionId)
-    }
-
-    /** The single-feeder arbiter (ticket 064): the store collects the session socket
-     * itself exactly while a page is open AND no chat collection runs. Runs on the
-     * caller's thread — all callers are Main-confined, and [CoroutineJob.cancel] is
-     * immediate, so a cancelled keep-alive collector never applies another event once
-     * the chat's collection starts. */
-    private fun reconcileKeepAlive(sessionId: String) {
-        val needed = (openPages.value[sessionId] ?: 0) > 0 && sessionId !in chatCollecting.value
-        val running = keepAliveJobs[sessionId]
-        if (!needed) {
-            running?.cancel()
-            keepAliveJobs.remove(sessionId)
-        } else if (running?.isActive != true) {
-            keepAliveJobs[sessionId] = scope.launch { runKeepAliveCollection(sessionId) }
-        }
-    }
-
-    /** The store-owned feeder: awaits the session's transcript cold start (tickets
-     * 085/176) BEFORE subscribing — the roster/watermark seed and the cold start's
-     * `Agent`-call mining land first, so a page restored after process death starts gapless (no
-     * "spawn missed" drop) with the prompt already backfilled — then routes every
-     * socket event through [apply]. A failed sync changes nothing: the page's
-     * transcript fetch owns its error state. Main-agent events are ignored here (the
-     * chat heals its own side from REST when it next opens). Connection lifecycle
-     * events carry nothing the page renders. */
-    private suspend fun runKeepAliveCollection(sessionId: String) {
-        coldStart.sync(sessionId)
-        chatRepository.observeSession(settingsRepository.current(), sessionId).collect { event ->
-            (event as? SocketEvent.Event)?.event?.let { apply(sessionId, it) }
-        }
-    }
-
     /** The live funnel: every sub-agent-scoped socket event reaches the record here,
      * plus the main-owned task frames (a spawn's record is its `task` frame —
      * ticket 182). */
@@ -595,25 +497,18 @@ class SubagentStreamStore @Inject constructor(
             is SessionEvent.TaskListed -> onTaskListed(sessionId, event.agentId, event.tasks)
             is SessionEvent.TaskUpdated -> onTaskUpdated(sessionId, event.agentId, event.task)
             is AgentScopedEvent -> if (event.agentId != MAIN_AGENT_ID) onTranscript(sessionId, event.agentId, event)
-            else -> Unit
         }
     }
 
     /** Releases the session's records when the whole session is left (the chat
-     * ViewModel is cleared), cancelling any open coalescing bursts and the keep-alive
-     * collection — and forgetting the session's cold start (ticket 091): the next
-     * entry rebuilds from a FRESH transcript cold start, not a process-lifetime cache.
-     * The socket-level state (tasks, folds, watermarks) is kept for the last few left
-     * sessions only, so a recent session's ended task still shows on its job screen
-     * ([ChatRepository.releaseSession]). */
+     * ViewModel is cleared), cancelling any open coalescing bursts and forgetting the
+     * session's cold start. The socket keeps the state of the last few left sessions
+     * only ([ChatRepository.releaseSession]). */
     fun release(sessionId: String) {
         records.remove(sessionId)?.values?.forEach { it.coalescer.cancel() }
         links.remove(sessionId)
         swarmDescriptions.update { it - sessionId }
-        keepAliveJobs.remove(sessionId)?.cancel()
         states.update { it - sessionId }
-        openPages.update { it - sessionId }
-        chatCollecting.update { it - sessionId }
         coldStart.forget(sessionId)
         chatRepository.releaseSession(sessionId)
     }
@@ -840,7 +735,7 @@ class SubagentStreamStore @Inject constructor(
         record(sessionId, subagentId)?.oldestTurnId
 
     /**
-     * Applies the newest transcript page (ticket 046): committed rows are replaced,
+     * Applies the newest transcript page: committed rows are replaced,
      * the in-flight live tail survives per [keepLive] (the completion reconcile passes
      * false — history is the canonical rendering of the finished run). Creates the
      * record when nothing seeded it (deep state loss: the page's transcript fetch is
@@ -849,18 +744,12 @@ class SubagentStreamStore @Inject constructor(
      * table (never over a live pin or result). Metadata-safe by construction: the
      * prompt and link are record FIELDS, not timeline rows.
      *
-     * The live hand-over (ticket 182): the page REPLACES the live rows — a reconcile
+     * The live hand-over: the page REPLACES the live rows — a reconcile
      * ([keepLive] false), a cold open with no live rows yet, a stale resume
-     * ([SessionEvent.TranscriptStale]) or a page whose newest turn still runs — and
-     * the child's socket fold is seeded from the page (its `seq` becomes the child's
-     * resume watermark); a running newest turn renders as live rows
-     * ([ChatTimeline.seedRunningTurn]), exactly like the main chat's cold start. The
-     * ops after the page then extend those rows in place instead of duplicating the
-     * in-flight bubble; ops folded between the page's capture and this call are
-     * forgotten and healed by their frames' final upserts (the cold start's accepted
-     * race). Only a page whose turns are all settled, landing under a live tail (a
-     * later turn the fold already feeds), keeps the tail — pruned of what the page
-     * committed — and leaves the fold alone.
+     * ([SessionEvent.TranscriptStale]) or a page whose newest turn still runs; a
+     * running newest turn renders as live rows
+     * ([ChatTimeline.seedRunningTurn]). Only a page whose turns are all settled,
+     * landing under a live tail, keeps the tail, pruned of what the page committed.
      */
     fun applyTranscriptPage(sessionId: String, subagentId: String, page: TranscriptPage, keepLive: Boolean) {
         val existing = record(sessionId, subagentId)
@@ -877,7 +766,6 @@ class SubagentStreamStore @Inject constructor(
         if (handOver) {
             record.timeline.replaceTranscript(if (running != null) page.turns.dropLast(1) else page.turns, keepLive = false)
             running?.let(record.timeline::seedRunningTurn)
-            chatRepository.seedTranscript(sessionId, page)
         } else {
             // The child's newest turn is settled and the live tail is a later turn
             // the fold keeps feeding: keep it, pruned of what the page committed.

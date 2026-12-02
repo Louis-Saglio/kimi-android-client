@@ -11,11 +11,6 @@ import fr.louissaglio.kimi.android.data.chat.ToolMedia
 import fr.louissaglio.kimi.android.data.chat.ToolPayloads
 import fr.louissaglio.kimi.android.data.chat.TranscriptFrame
 import fr.louissaglio.kimi.android.data.chat.TranscriptTurn
-import fr.louissaglio.kimi.android.data.chat.agentNextStepOf
-import fr.louissaglio.kimi.android.data.chat.agentResumeHintOf
-import fr.louissaglio.kimi.android.data.chat.agentTaskIdOf
-import fr.louissaglio.kimi.android.data.chat.bashTaskIdOf
-import fr.louissaglio.kimi.android.data.chat.bashTimeoutOf
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -997,70 +992,3 @@ private fun TranscriptFrame.Tool.toolStatus(): ToolStatus = when {
     failed -> ToolStatus.Error
     else -> ToolStatus.Done
 }
-
-/**
- * The ONE tool-row enrichment (ticket 098 — the root fix for transcript-backed rows
- * losing their links): every [ChatItem.ToolActivity] field computable from the call's
- * name/input and a result text is derived HERE — [ChatItem.ToolActivity.bashTaskId]
- * from the result's `task_id: bash-…` first line, [ChatItem.ToolActivity.agentTaskId]
- * from the `task_id: agent-…` first line of a background spawn's result (ticket 157),
- * [ChatItem.ToolActivity.subagentId] from the `agent_id:` result marker,
- * [ChatItem.ToolActivity.resumeHint]/[ChatItem.ToolActivity.nextStep] from the
- * result's continuation blocks (ticket 158),
- * [ChatItem.ToolActivity.timeoutSeconds]/[ChatItem.ToolActivity.timeoutDisabled]
- * from the call input's timeout knobs. All
- * four row construction/update sites in [ChatTimeline] route through it (the history
- * flatten's result branch, the transcript-turn flatten, the live `ToolCallResult`
- * handling, and [ChatTimeline]'s orphan completion), so no row path can forget a
- * derivation. First writer wins — an already-set field is never overwritten, so a
- * live/registry-learned link survives any later refetch-derived pass.
- */
-internal fun ChatItem.ToolActivity.enriched(
-    name: String = this.name,
-    input: String = this.input,
-    output: String = this.output,
-): ChatItem.ToolActivity {
-    val timeout = bashTimeoutOf(name, input)
-    return copy(
-        subagentId = subagentId ?: agentResultSubagentId(name, output),
-        bashTaskId = bashTaskId ?: bashTaskIdOf(name, output),
-        agentTaskId = agentTaskId ?: agentTaskIdOf(name, output),
-        resumeHint = resumeHint ?: agentResumeHintOf(name, output),
-        nextStep = nextStep ?: agentNextStepOf(name, output),
-        timeoutSeconds = timeoutSeconds ?: timeout?.seconds,
-        timeoutDisabled = timeoutDisabled || (timeout?.disabled == true),
-    )
-}
-
-/** Line prefix of the linkage marker in an `Agent` call's result text. */
-private const val AGENT_ID_PREFIX = "agent_id: "
-
-/** The turn-end footer's copy per the 0.31.1 `turn.ended.interruptReason`
- * (docs/server-api.md — ticket 155): a user abort reads "Cancelled" (the copy every
- * early stop wore before the reason existed); the server's own stops say which. Null
- * — absent or unknown, the app's ignore-unknown rule — means no footer: today's
- * behavior for a turn that simply completed. */
-internal fun turnEndCopy(interruptReason: String?, errorMessage: String? = null): String? = when (interruptReason) {
-    "user_cancelled" -> "Cancelled"
-    "aborted" -> "Aborted"
-    "max_steps" -> "Stopped: max steps"
-    // A failed turn's `error` text rides the footer (ticket 175 — the standalone
-    // `error` frame is gone).
-    "error" -> errorMessage?.takeIf { it.isNotBlank() }?.let { "Stopped: error — $it" } ?: "Stopped: error"
-    "filtered" -> "Stopped: filtered"
-    "blocked" -> "Stopped: blocked"
-    else -> null
-}
-
-/** The `agent_id:` linkage marker of an `Agent` call's result text (the version-pinned
- * wire format — first line for foreground runs, after the task fields for background
- * ones); null for non-`Agent` calls and unmarked results. This is the only sub-agent
- * linkage available when the spawn happened before the app subscribed; a result
- * without the marker leaves the row unlinked, hence non-tappable. */
-private fun agentResultSubagentId(name: String, output: String): String? =
-    if (name != AGENT_TOOL_NAME) null
-    else output.lineSequence()
-        .firstOrNull { it.startsWith(AGENT_ID_PREFIX) }
-        ?.removePrefix(AGENT_ID_PREFIX)
-        ?.trim()
-        ?.takeIf { it.isNotBlank() }
