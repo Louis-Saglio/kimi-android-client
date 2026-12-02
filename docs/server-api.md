@@ -5996,7 +5996,10 @@ booleans `plan_mode`/`swarm_mode`/`tower_mode`. Verbatim:
  "plan_mode":false,"swarm_mode":false,"tower_mode":false}
 ```
 
-A model-less session omits `model`/`thinking`. `compacting` is true for the
+A model-less session omits `model`/`thinking`. A session that has not run a
+prompt yet reports the server's default model and its thinking (on the bench:
+`"model":"testkit","thinking":"off"`); a model or effort the client picked
+shows here only once a prompt carried it. `compacting` is true for the
 whole of a context compaction, inside or outside a turn. **2.7.3:** a session
 whose saved model alias is no longer configured in `config.toml` also omits
 `model`/`thinking` (it used to fail to open), and the subscribe-time

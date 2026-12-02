@@ -52,6 +52,19 @@ class ModelTest : E2eTest() {
     }
 
     @Test
+    fun aModelPickedJustBeforeLeavingStaysWithTheSession() {
+        val id = openNewSession()
+
+        openModelSheet()
+        compose.onAllNodes(hasText("Testkit Thinking") and hasClickAction()).onFirst().performClick()
+        waitForDescription("Model: Testkit Thinking", substring = true)
+        App.openSessionList()
+        App.openSession(id)
+
+        waitForDescription("Model: Testkit Thinking", substring = true)
+    }
+
+    @Test
     fun theContextRingShowsTheTurnsUsage() {
         Bench.script(marker, withUsage(input = 52_000, output = 1_000, step = say("A big context")))
         openNewSession()

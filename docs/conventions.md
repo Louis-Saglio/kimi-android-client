@@ -89,7 +89,12 @@
   ticket 107: the `agent` frame — `/status` and `agent.status.updated` before
   ticket 177 — writes the session's bound model/effort through to it, so the chip and the prompt send
   path — both store-fed — follow bindings made from any client; a pick made
-  locally but not yet sent wins over server reports — plus the ticket-141
+  locally but not yet sent wins over server reports: `pickModel`/`pickEffort`
+  store it with an "unsent" mark that the repository clears once a prompt
+  carrying it is accepted, so the guard holds across visits of the chat
+  (ticket 227). The store owns its writes: they run on the application scope,
+  so a pick made just before leaving the chat lands, and reads and writes take
+  one fair mutex, so a read sees every write made before it — plus the ticket-141
   permission-mode pick, which is deliberately NOT server-synced: the server
   always reports a mode, so write-through would turn follow-the-server
   sessions into stamped ones; the stored pick wins over the report and

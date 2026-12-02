@@ -67,7 +67,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A denied command does not run, and the model is told | 007 | ✅ `ApprovalTest` |
 | Parallel tool calls ask one after the other | 007, 171 | ✅ `ApprovalTest` |
 | "Never Ask" runs commands without asking | 141 | ✅ `ApprovalTest` |
-| The permission mode stays with the session | 141, 165 | ✅ `ApprovalTest` |
+| The permission mode stays with the session | 141, 165, 227 | ✅ `ApprovalTest` |
 | A plan review card shows the plan; approving it ends planning | 173 | ✅ `ApprovalTest` |
 | Stop while an approval card is up closes the card; the command does not run | 209 | ✅ `ApprovalTest` |
 | A sub-agent's approval names the asking sub-agent | 139, 156, 202 | ✅ `AgentWorkTest` |
@@ -103,6 +103,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Scenario | Tickets | Status |
 |---|---|---|
 | The chosen model and effort reach the model request | 017, 031, 032, 038, 107, 108 | ✅ `ModelTest` |
+| A model picked just before leaving the chat stays with the session | 227 | ✅ `ModelTest` |
 | The context ring shows the turn's usage | 041, 053, 161 | ✅ `ModelTest` |
 | Compact from the menu: the pending divider, then the snackbar and the divider; the summary opens | 056, 130, 181, 201 | ✅ `ModelTest` |
 | A session compacted before it opened shows the divider with its counters; the summary opens | 201 | ✅ `ModelTest` |

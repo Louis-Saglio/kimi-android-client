@@ -52,7 +52,7 @@ class ChatRepository @Inject constructor(
             promptPermissionMode(sessionId),
             swarmMode,
         )
-            .onSuccess { activity.record(sessionId) }
+            .onSuccess { onSent(sessionId, it) }
     }
 
     /** The server queues the posted prompt while a turn runs; `prompts:steer` then has
@@ -76,10 +76,16 @@ class ChatRepository @Inject constructor(
             swarmMode,
         )
             .getOrElse { return Result.failure(it) }
-        if (sent.status != SentPrompt.Status.Queued) return Result.success(sent).onSuccess { activity.record(sessionId) }
+        if (sent.status != SentPrompt.Status.Queued) return Result.success(sent).onSuccess { onSent(sessionId, it) }
         return chatApi.postSteer(settings, sessionId, sent.promptId)
             .map { sent.copy(status = SentPrompt.Status.Running) }
-            .onSuccess { activity.record(sessionId) }
+            .onSuccess { onSent(sessionId, it) }
+    }
+
+    /** A queued prompt still carries the picks it was posted with when it starts. */
+    private fun onSent(sessionId: String, sent: SentPrompt) {
+        activity.record(sessionId)
+        if (sent.status != SentPrompt.Status.Refused) prefs.markPicksSent(sessionId)
     }
 
     private suspend fun promptModel(settings: ServerSettings, sessionId: String): String? =
@@ -101,17 +107,27 @@ class ChatRepository @Inject constructor(
     /** Null when the session follows the server default. */
     suspend fun getSessionModel(sessionId: String): String? = prefs.model(sessionId)
 
-    suspend fun setSessionModel(sessionId: String, model: String) = prefs.setModel(sessionId, model)
+    /** The value the server reports for the session. */
+    fun setSessionModel(sessionId: String, model: String) = prefs.setModel(sessionId, model)
+
+    /** The server's reports do not replace a pick until an accepted prompt carries it. */
+    fun pickSessionModel(sessionId: String, model: String) = prefs.pickModel(sessionId, model)
 
     /** Null when the session follows the server default. */
     suspend fun getSessionEffort(sessionId: String): String? = prefs.effort(sessionId)
 
-    suspend fun setSessionEffort(sessionId: String, effort: String) = prefs.setEffort(sessionId, effort)
+    /** The value the server reports for the session. */
+    fun setSessionEffort(sessionId: String, effort: String) = prefs.setEffort(sessionId, effort)
+
+    /** The server's reports do not replace a pick until an accepted prompt carries it. */
+    fun pickSessionEffort(sessionId: String, effort: String) = prefs.pickEffort(sessionId, effort)
+
+    suspend fun getUnsentPicks(sessionId: String): UnsentPicks = prefs.unsentPicks(sessionId)
 
     /** Null when the session follows the server. */
     suspend fun getSessionPermission(sessionId: String): String? = prefs.permission(sessionId)
 
-    suspend fun setSessionPermission(sessionId: String, permission: String) = prefs.setPermission(sessionId, permission)
+    fun setSessionPermission(sessionId: String, permission: String) = prefs.setPermission(sessionId, permission)
 
     suspend fun getModels(settings: ServerSettings): Result<List<ServerModel>> = models.models(settings)
 

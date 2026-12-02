@@ -151,7 +151,7 @@ internal class SessionPicks(
     fun onPermissionModeSelected(mode: PermissionMode) {
         pendingPermissionPick = true
         updateState { it.copy(sessionPermission = mode.wire) }
-        scope().launch { chatRepository.setSessionPermission(sessionId, mode.wire) }
+        chatRepository.setSessionPermission(sessionId, mode.wire)
     }
 
     /** Nothing is persisted: the next prompt carries the value as `swarm_mode`. */
@@ -169,15 +169,18 @@ internal class SessionPicks(
     }
 
     /** Written through to the store so bindings made from any client reach the send
-     * path. Null means the server said nothing (fresh session). */
-    fun onServerModel(model: String?, effort: String?) {
-        if (model != null && !pendingModelPick) {
+     * path. Null means the server said nothing (fresh session). The stored marks keep a
+     * pick made in an earlier visit of the chat; the in-memory flags one made while the
+     * marks were read. */
+    suspend fun onServerModel(model: String?, effort: String?) {
+        val unsent = chatRepository.getUnsentPicks(sessionId)
+        if (model != null && !pendingModelPick && !unsent.model) {
             updateState { it.copy(sessionModel = model) }
-            scope().launch { chatRepository.setSessionModel(sessionId, model) }
+            chatRepository.setSessionModel(sessionId, model)
         }
-        if (effort != null && !pendingEffortPick) {
+        if (effort != null && !pendingEffortPick && !unsent.effort) {
             updateState { it.copy(sessionEffort = effort) }
-            scope().launch { chatRepository.setSessionEffort(sessionId, effort) }
+            chatRepository.setSessionEffort(sessionId, effort)
         }
     }
 
@@ -198,13 +201,13 @@ internal class SessionPicks(
     private fun selectModel(model: String) {
         pendingModelPick = true
         updateState { it.copy(sessionModel = model) }
-        scope().launch { chatRepository.setSessionModel(sessionId, model) }
+        chatRepository.pickSessionModel(sessionId, model)
     }
 
     private fun selectEffort(effort: String) {
         pendingEffortPick = true
         updateState { it.copy(sessionEffort = effort) }
-        scope().launch { chatRepository.setSessionEffort(sessionId, effort) }
+        chatRepository.pickSessionEffort(sessionId, effort)
     }
 
     /** The gate only runs while idle, so no optimistic echo is pending here. */
