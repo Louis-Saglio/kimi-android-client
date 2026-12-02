@@ -91,22 +91,11 @@ class ChatApi @Inject constructor(
         }
     }
 
-    /** [permissionMode] binds the session for its remaining turns. [swarmMode] is always
-     * sent: an omitted field leaves the session's mode unchanged, so `false` must be
-     * explicit. The caller guarantees [text] and [attachments] are not both empty. */
-    suspend fun postPrompt(
-        settings: ServerSettings,
-        sessionId: String,
-        text: String,
-        attachments: List<FileMeta>,
-        model: String?,
-        thinking: String?,
-        permissionMode: String?,
-        swarmMode: Boolean,
-    ): Result<SentPrompt> {
+    suspend fun postPrompt(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> {
         val body = api.jsonBody {
+            put("prompt_id", request.promptId)
             putJsonArray("content") {
-                for (attachment in attachments) {
+                for (attachment in request.attachments) {
                     if (attachment.isImage) {
                         addJsonObject {
                             put("type", "image")
@@ -125,17 +114,17 @@ class ChatApi @Inject constructor(
                         }
                     }
                 }
-                if (text.isNotBlank()) {
+                if (request.text.isNotBlank()) {
                     addJsonObject {
                         put("type", "text")
-                        put("text", text)
+                        put("text", request.text)
                     }
                 }
             }
-            if (model != null) put("model", model)
-            if (thinking != null) put("thinking", thinking)
-            if (permissionMode != null) put("permission_mode", permissionMode)
-            put("swarm_mode", swarmMode)
+            if (request.model != null) put("model", request.model)
+            if (request.thinking != null) put("thinking", request.thinking)
+            if (request.permissionMode != null) put("permission_mode", request.permissionMode)
+            put("swarm_mode", request.swarmMode)
         }
         return api.post(settings, "/api/v1/sessions/$sessionId/prompts", body) { responseBody ->
             api.json.decodeFromString<Envelope<PromptData>>(responseBody).toResult().map { data ->

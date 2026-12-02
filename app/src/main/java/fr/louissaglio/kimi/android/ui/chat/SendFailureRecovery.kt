@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 private const val SESSION_OCCUPIED_CODE = 40931
 private const val SESSION_STALE_CODE = 40932
+private const val PROMPT_ID_CONFLICT_CODE = 40927
 
 /** No path here resubmits the prompt or touches the draft: the user's Retry is the
  * resubmission. */
@@ -32,9 +33,15 @@ internal class SendFailureRecovery(
         occupiedFailureStreak = 0
     }
 
-    suspend fun onSendFailed(error: Throwable) {
+    /** False when a retry must not repeat the failed request: the next send is a new one. */
+    suspend fun onSendFailed(error: Throwable): Boolean {
         val api = error as? DataError.Api
         when (api?.code) {
+            PROMPT_ID_CONFLICT_CODE -> {
+                occupiedFailureStreak = 0
+                sendEffect(ChatViewModel.Effect.SendRejected(error.toUserMessage()))
+                return false
+            }
             SESSION_OCCUPIED_CODE -> {
                 occupiedFailureStreak++
                 sendEffect(
@@ -53,6 +60,7 @@ internal class SendFailureRecovery(
                 sendEffect(ChatViewModel.Effect.SendFailed(error.toUserMessage()))
             }
         }
+        return true
     }
 
     /** Success only clears the lock; the user decides when to retry. */

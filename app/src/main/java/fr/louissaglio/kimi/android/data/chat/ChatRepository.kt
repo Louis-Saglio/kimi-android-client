@@ -32,49 +32,36 @@ class ChatRepository @Inject constructor(
         bytes: ByteArray,
     ): Result<FileMeta> = chatApi.uploadFile(settings, name, mediaType, bytes)
 
-    /** The response only acknowledges the prompt; the message and the reply arrive over
-     * the WebSocket. */
-    suspend fun sendPrompt(
+    /** Reads the session's picks now: every send of the returned request carries them. */
+    suspend fun newPrompt(
         settings: ServerSettings,
         sessionId: String,
         text: String,
-        attachments: List<FileMeta> = emptyList(),
-        swarmMode: Boolean = false,
-    ): Result<SentPrompt> {
+        attachments: List<FileMeta>,
+        swarmMode: Boolean,
+    ): PromptRequest {
         val model = promptModel(settings, sessionId)
-        return chatApi.postPrompt(
-            settings,
-            sessionId,
-            text,
-            attachments,
-            model,
-            promptThinking(settings, sessionId, model),
-            promptPermissionMode(sessionId),
-            swarmMode,
+        return PromptRequest(
+            promptId = PromptRequest.newPromptId(),
+            text = text,
+            attachments = attachments,
+            model = model,
+            thinking = promptThinking(settings, sessionId, model),
+            permissionMode = promptPermissionMode(sessionId),
+            swarmMode = swarmMode,
         )
-            .onSuccess { onSent(sessionId, it) }
     }
+
+    /** The response only acknowledges the prompt; the message and the reply arrive over
+     * the WebSocket. */
+    suspend fun sendPrompt(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> =
+        chatApi.postPrompt(settings, sessionId, request)
+            .onSuccess { onSent(sessionId, it) }
 
     /** The server queues the posted prompt while a turn runs; `prompts:steer` then has
      * it open the next turn at once, so it is no longer queued. */
-    suspend fun steer(
-        settings: ServerSettings,
-        sessionId: String,
-        text: String,
-        attachments: List<FileMeta> = emptyList(),
-        swarmMode: Boolean = false,
-    ): Result<SentPrompt> {
-        val model = promptModel(settings, sessionId)
-        val sent = chatApi.postPrompt(
-            settings,
-            sessionId,
-            text,
-            attachments,
-            model,
-            promptThinking(settings, sessionId, model),
-            promptPermissionMode(sessionId),
-            swarmMode,
-        )
+    suspend fun steer(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> {
+        val sent = chatApi.postPrompt(settings, sessionId, request)
             .getOrElse { return Result.failure(it) }
         if (sent.status != SentPrompt.Status.Queued) return Result.success(sent).onSuccess { onSent(sessionId, it) }
         return chatApi.postSteer(settings, sessionId, sent.promptId)

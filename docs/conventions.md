@@ -475,8 +475,13 @@
   A null/disabled config, unknown alias, nonmatching rule, running turn or
   same-value pick commits immediately. The effort sheet additionally shows
   `effortDescriptions[effectiveEffort]` for `managed:kimi-code` models only.
-  The send failure path (`SendFailureRecovery`) keeps the draft and never
-  resubmits automatically: 40931 `SESSION_OCCUPIED` names the envelope
+  A send is built once (`ChatRepository.newPrompt` → `PromptRequest`, with its
+  `prompt_id`) and kept by the ViewModel until it succeeds: sending the same
+  draft again (the snackbar's Retry) reposts the same request on the same route,
+  which the server answers with the first acceptance; an edited text or
+  attachment list builds a new one. The send failure path (`SendFailureRecovery`)
+  keeps the draft and never resubmits automatically: 40927 (the id was used by
+  another request) shows without Retry and drops the kept request; 40931 `SESSION_OCCUPIED` names the envelope
   `details.holder.clientDisplayName` (fallback: the server message) and offers
   takeover only on the SECOND consecutive 40931 (`onTakeOverSession` posts
   `sessions/{id}:takeover` once); 40932 `SESSION_STALE` posts `:reload` and asks

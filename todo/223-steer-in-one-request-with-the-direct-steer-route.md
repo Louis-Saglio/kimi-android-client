@@ -65,7 +65,14 @@ waits for the tool. There is no same-turn continuation.
 - `docs/server-api.md` → Steer → Steer message content.
 - The ACK reads `status:"running"` even while the steer waits for an
   insertion point: trust the conversation, not the ACK.
-- Ticket 194 adds a `prompt_id` to this request too.
+- Ticket 194 (done) sends a `prompt_id` with every prompt and keeps the
+  route a send took in the ViewModel's `UnsentPrompt.steer`: the server's
+  fingerprint covers the route, so `postDirectSteer` must take the same
+  `PromptRequest` and a retried steer must go to `/steer` again. Until this
+  ticket, a retried steer reposts to `/prompts` (replayed) and then calls
+  `prompts:steer` again, which answers `40402` when the first attempt was
+  already steered or its turn ended: the retry reports a failure for a prompt
+  that ran (gap listed in `docs/e2e-coverage.md`).
 - Found in the review of ticket 198: a steer posted as a prompt that the server ACKs
   `queued` can see `prompts:steer` fail when the running turn ends at that moment (the
   server starts the queued prompt itself); `ChatRepository.steer` then reports a failure

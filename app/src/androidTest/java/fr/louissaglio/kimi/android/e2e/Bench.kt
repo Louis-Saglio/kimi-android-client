@@ -99,6 +99,15 @@ object Bench {
     fun createDirectory(name: String): String =
         JSONObject(call("POST", "/dir", JSONObject().put("name", name))).getString("path")
 
+    /** From now on the app gets no answer to a [method] request whose path ends with
+     * [path]: the server handles it, then the connection is cut. */
+    fun dropAnswers(method: String, path: String) {
+        call("POST", "/drop", JSONObject().put("method", method).put("path", path))
+    }
+
+    /** Ends [dropAnswers]; returns how many answers were dropped. */
+    fun passAnswers(): Int = JSONObject(call("POST", "/drop/stop", JSONObject())).getInt("dropped")
+
     /** Blocks until the model has stopped at the hold point [name]. */
     fun awaitHold(name: String) {
         call("GET", "/hold/$name/reached")

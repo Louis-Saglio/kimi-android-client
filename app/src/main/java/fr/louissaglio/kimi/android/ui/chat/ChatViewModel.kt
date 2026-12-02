@@ -19,6 +19,7 @@ import fr.louissaglio.kimi.android.data.chat.Item
 import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
 import fr.louissaglio.kimi.android.data.chat.MANAGED_KIMI_PROVIDER
 import fr.louissaglio.kimi.android.data.chat.PendingQuestion
+import fr.louissaglio.kimi.android.data.chat.PromptRequest
 import fr.louissaglio.kimi.android.data.chat.QueuedPrompt
 import fr.louissaglio.kimi.android.data.chat.ResolvedQuestion
 import fr.louissaglio.kimi.android.data.chat.SentPrompt
@@ -260,6 +261,10 @@ class ChatViewModel @Inject constructor(
 
         /** The typed text stays in [UiState.inputText]; the snackbar's Retry re-calls [onSend]. */
         data class SendFailed(override val message: String) : Effect
+
+        /** 40927: the server refused the prompt id; repeating the request cannot succeed,
+         * so no Retry is offered. The draft stays. */
+        data class SendRejected(override val message: String) : Effect
 
         /** The send was refused with 40931: another client holds the session's
          * occupancy lock. Only a second consecutive refusal offers the takeover. */
@@ -678,6 +683,18 @@ class ChatViewModel @Inject constructor(
 
     fun onOpenAttachmentFailed(name: String) = attachments.onOpenFailed(name)
 
+    /** A send whose answer did not arrive: the server may have accepted it. [steer] is
+     * the route it took; the server tells a repeat from a new prompt by route and body. */
+    private data class UnsentPrompt(
+        val text: String,
+        val attachmentIds: List<String>,
+        val steer: Boolean,
+        val request: PromptRequest,
+    )
+
+    /** Sending the draft it was built from repeats its request; an edit makes a new one. */
+    private var unsent: UnsentPrompt? = null
+
     /**
      * POSTs the current input: a new prompt while the session is idle, a steer into the
      * running turn while it is busy (docs/server-api.md, Steer). No-ops when text and
@@ -692,34 +709,44 @@ class ChatViewModel @Inject constructor(
         uiState.update { it.copy(isSending = true) }
         viewModelScope.launch {
             val settings = settingsRepository.current()
-            val uploaded = attachments.uploadAll(settings, state.attachments) ?: return@launch
-            // Sent true and false: an omitted swarm_mode leaves the server's mode unchanged.
-            val swarmMode = uiState.value.swarmMode
-            val result = if (state.isWorking) {
-                chatRepository.steer(settings, sessionId, text, uploaded, swarmMode)
+            val attachmentIds = state.attachments.map { it.localId }
+            val prompt = unsent?.takeIf { it.text == text && it.attachmentIds == attachmentIds } ?: run {
+                val uploaded = attachments.uploadAll(settings, state.attachments) ?: return@launch
+                val request = chatRepository.newPrompt(settings, sessionId, text, uploaded, uiState.value.swarmMode)
+                UnsentPrompt(text, attachmentIds, steer = state.isWorking, request)
+            }
+            unsent = prompt
+            val request = prompt.request
+            val result = if (prompt.steer) {
+                chatRepository.steer(settings, sessionId, request)
             } else {
-                chatRepository.sendPrompt(settings, sessionId, text, uploaded, swarmMode)
+                chatRepository.sendPrompt(settings, sessionId, request)
             }
             result
                 .onSuccess { sent ->
+                    unsent = null
                     if (sent.status == SentPrompt.Status.Refused) {
                         uiState.update { it.copy(isSending = false) }
                         _effects.send(Effect.SendFailed("The server did not run the prompt"))
                         return@onSuccess
                     }
-                    picks.onPromptSent(swarmMode)
+                    picks.onPromptSent(request.swarmMode)
                     sendRecovery.onSendSucceeded()
-                    // The turn and its user message can arrive before this answer.
+                    // The turn and its user message can arrive before this answer, and a
+                    // queue read can have listed the prompt before a repeat's answer.
                     if (conversation.value?.promptIds()?.contains(sent.promptId) != true) {
-                        val echo = ChatItem.UserMessage(
-                            id = sent.promptId,
-                            text = text,
-                            attachments = uploaded.filterNot { it.isImage }
-                                .map { ChatMessage.Part.Attachment(it.name, it.mediaType, it.sizeBytes, it.id) },
-                            images = uploaded.filter { it.isImage }
-                                .map { ChatMessage.Part.Image(base64Data = null, fileId = it.id, name = it.name) },
+                        val echo = PromptEcho(
+                            sent.promptId,
+                            ChatItem.UserMessage(
+                                id = sent.promptId,
+                                text = request.text,
+                                attachments = request.attachments.filterNot { it.isImage }
+                                    .map { ChatMessage.Part.Attachment(it.name, it.mediaType, it.sizeBytes, it.id) },
+                                images = request.attachments.filter { it.isImage }
+                                    .map { ChatMessage.Part.Image(base64Data = null, fileId = it.id, name = it.name) },
+                            ),
                         )
-                        echoes.update { it + PromptEcho(sent.promptId, echo) }
+                        echoes.update { current -> if (current.any { it.promptId == sent.promptId }) current else current + echo }
                     }
                     if (sent.status == SentPrompt.Status.Queued) loadPromptQueue()
                     uiState.update { it.copy(inputText = "", attachments = emptyList(), isSending = false) }
@@ -727,7 +754,7 @@ class ChatViewModel @Inject constructor(
                 }
                 .onFailure { error ->
                     uiState.update { it.copy(isSending = false) }
-                    sendRecovery.onSendFailed(error)
+                    if (!sendRecovery.onSendFailed(error)) unsent = null
                 }
         }
     }

@@ -4853,8 +4853,19 @@ curl -s -X POST http://127.0.0.1:58627/api/v1/sessions/<session>/prompts \
   (256 records, oldest ended evicted; cleared on restart or session delete).
   Verified live on 2.6.0 and again on 2.6.3: an identical resend returned the
   same `prompt_id` and `created_at`; a changed body answered `40927`. Requests
-  without `prompt_id` have no idempotency protection. This is the behaviour the
-  Android app's retry path should rely on (ticket 194).
+  without `prompt_id` have no idempotency protection. The fingerprint is
+  `{route, body}` (`route` `prompts` or `steer`), so a resend must take the same
+  route. A submission that fails before its prompt is enqueued (a validation
+  error, an unknown session) forgets its record: resending the id submits again.
+  An empty `prompt_id` answers `40001`. (2.8.1 source, `beginPromptAttempt`.)
+- **The app sends a `prompt_id` with every prompt** (`msg_` + 32 hex digits, the
+  shape the web client generates) and builds each send once
+  (`PromptRequest`: text, attachments, model, thinking, permission mode, swarm
+  mode, route): the composer's Retry posts it unchanged, so a send whose answer
+  was lost is not run twice. OkHttp itself re-sends a POST whose connection
+  was cut after the request went out (seen on the bench: four re-sends for one
+  tap); the id makes those safe too. `40927` is shown without a Retry and the
+  next send gets a new id.
 - `content` is a typed union. For user prompts the client may send:
   - `{"type":"text","text":"…"}`
   - `{"type":"image","source":{"kind":"file","file_id":"f_…"}}` (also `video`)

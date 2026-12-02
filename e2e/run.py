@@ -18,7 +18,9 @@ Settings come from the environment or from the gitignored e2e/local.env
   KIMI_E2E_SYSTEM_IMAGE     emulator image, installed on first use
   KIMI_E2E_GPU              host | swiftshader_indirect (default: host when a display is reachable)
   KIMI_E2E_EMULATOR_PORT    emulator console port (default 5584)
-  KIMI_E2E_SERVER_PORT, KIMI_E2E_CONTROL_PORT   bench ports (default 58740, 58741)
+  KIMI_E2E_SERVER_PORT, KIMI_E2E_CONTROL_PORT, KIMI_E2E_PROXY_PORT
+                            bench ports: server, control API, the server as the app
+                            reaches it (default 58740, 58741, 58742)
 """
 import argparse
 import datetime
@@ -63,6 +65,7 @@ EMU_PORT = int(os.environ.get("KIMI_E2E_EMULATOR_PORT", "5584"))
 SERIAL = f"emulator-{EMU_PORT}"
 SERVER_PORT = os.environ.get("KIMI_E2E_SERVER_PORT", "58740")
 CONTROL_PORT = os.environ.get("KIMI_E2E_CONTROL_PORT", "58741")
+PROXY_PORT = os.environ.get("KIMI_E2E_PROXY_PORT", "58742")
 AVD_HOME = f"{STATE}/avd"
 
 PROCS = []
@@ -174,7 +177,8 @@ def build(ref, work):
 
 # ------------------------------------------------------------------ bench
 def start_bench():
-    env = dict(ENV, KIMI_E2E_SERVER_PORT=SERVER_PORT, KIMI_E2E_CONTROL_PORT=CONTROL_PORT, KIMI_E2E_CACHE=STATE)
+    env = dict(ENV, KIMI_E2E_SERVER_PORT=SERVER_PORT, KIMI_E2E_CONTROL_PORT=CONTROL_PORT,
+               KIMI_E2E_PROXY_PORT=PROXY_PORT, KIMI_E2E_CACHE=STATE)
     logfile = f"{REPORT_DIR}/bench.log"
     p = spawn(NICE + [f"{REPO}/e2e/bench.sh"], logfile, env=env)
     end = time.time() + 600       # the first run installs the server and the testkit

@@ -14,9 +14,20 @@
 // script; a sub-agent's requests go to the marker in the prompt its Agent call
 // gave it (script it as "<marker>-sub", say).
 //
+// The app reaches the server through a forwarding port ($KIMI_E2E_PROXY_PORT): it
+// passes every request and WebSocket through unchanged, except the answers the
+// control API asks it to drop.
+//
 // Control API (JSON, http://127.0.0.1:$KIMI_E2E_CONTROL_PORT, which the
 // emulator reaches at 10.0.2.2):
 //   GET  /bench                 -> { serverUrl, token, workspace, serverVersion }
+//                               serverUrl is the forwarding port
+//   POST /drop                  {method, path} -> {} from now on, every request with that
+//                               method whose path ends with `path` reaches the server, and
+//                               once the server has answered, its connection is cut
+//                               instead of the answer being passed on
+//   POST /drop/stop             -> {dropped} passes answers again; dropped counts the
+//                               requests whose answer was lost
 //   POST /script                {match, steps: Step[]} -> {}
 //   POST /session               {title?, cwd?, permissionMode?, planMode?, prompts?: string[]} -> {id, cwd}
 //                               creates a session through the server's API and
@@ -60,7 +71,8 @@
 //   {"usage": {input, output, cacheRead?}, "step": Step} reports that token usage
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -69,6 +81,7 @@ const testkitDir = need('KIMI_E2E_TESTKIT');
 const kimiBin = need('KIMI_E2E_KIMI');
 const serverPort = Number(process.env.KIMI_E2E_SERVER_PORT ?? '58740');
 const controlPort = Number(process.env.KIMI_E2E_CONTROL_PORT ?? '58741');
+const proxyPort = Number(process.env.KIMI_E2E_PROXY_PORT ?? '58742');
 // How the emulator reaches this machine's loopback interface.
 const deviceHost = process.env.KIMI_E2E_DEVICE_HOST ?? '10.0.2.2';
 
@@ -96,7 +109,7 @@ function toStep(step: Step): unknown {
 
 // The server moves to the next free port when its own is taken, which the tests
 // would never find: fail clearly instead (usually a bench left running).
-for (const port of [serverPort, controlPort]) {
+for (const port of [serverPort, controlPort, proxyPort]) {
   await new Promise<void>((resolve, reject) => {
     const probe = createServer();
     probe.once('error', () => reject(new Error(`port ${port} is in use (another bench still running?)`)));
@@ -270,6 +283,49 @@ function startServer(): ChildProcess {
   return child;
 }
 
+
+/** The requests whose answer the forwarding port drops, while armed. */
+let dropRule: { method: string; path: string; dropped: number } | undefined;
+
+// The port the app talks to. A request reaches the server even when its answer is
+// dropped: the answer is lost on the way back, as on a mobile network.
+const proxy = createServer((req, res) => {
+  const path = (req.url ?? '/').split('?')[0];
+  const drop = dropRule !== undefined && req.method === dropRule.method && path.endsWith(dropRule.path) ? dropRule : undefined;
+  const upstream = httpRequest(
+    { host: '127.0.0.1', port: serverPort, method: req.method, path: req.url, headers: req.headers },
+    (answer) => {
+      if (drop) {
+        answer.resume();
+        answer.on('end', () => {
+          drop.dropped++;
+          req.socket.destroy();
+        });
+        return;
+      }
+      res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
+      answer.pipe(res);
+    },
+  );
+  upstream.on('error', () => req.socket.destroy());
+  req.pipe(upstream);
+});
+proxy.on('upgrade', (req, socket, head) => {
+  const upstream = connect(serverPort, '127.0.0.1', () => {
+    const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+    for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+    upstream.write(lines.join('\r\n') + '\r\n\r\n');
+    if (head.length > 0) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
+  upstream.on('error', () => socket.destroy());
+  socket.on('error', () => upstream.destroy());
+  upstream.on('close', () => socket.destroy());
+  socket.on('close', () => upstream.destroy());
+});
+proxy.listen(proxyPort, '127.0.0.1');
+
 let server = startServer();
 let token = await waitForToken();
 const meta = await api('GET', '/api/v1/meta');
@@ -384,7 +440,14 @@ const control = createServer(async (req, res) => {
     const compaction = url.pathname.match(/^\/session\/([^/]+)\/compact$/);
     const rename = url.pathname.match(/^\/session\/([^/]+)\/title$/);
     if (req.method === 'GET' && url.pathname === '/bench') {
-      send(res, 200, { serverUrl: `http://${deviceHost}:${serverPort}`, token, workspace, serverVersion });
+      send(res, 200, { serverUrl: `http://${deviceHost}:${proxyPort}`, token, workspace, serverVersion });
+    } else if (req.method === 'POST' && url.pathname === '/drop') {
+      const { method, path } = await bodyOf(req);
+      dropRule = { method: String(method), path: String(path), dropped: 0 };
+      send(res, 200, {});
+    } else if (req.method === 'POST' && url.pathname === '/drop/stop') {
+      send(res, 200, { dropped: dropRule?.dropped ?? 0 });
+      dropRule = undefined;
     } else if (req.method === 'POST' && url.pathname === '/script') {
       const { match, steps } = await bodyOf(req);
       script(String(match), steps as Step[]);
@@ -476,13 +539,14 @@ const control = createServer(async (req, res) => {
 });
 control.listen(controlPort, '127.0.0.1');
 
-console.log(`BENCH_READY server=${serverVersion} serverPort=${serverPort} controlPort=${controlPort} workspace=${workspace}`);
+console.log(`BENCH_READY server=${serverVersion} serverPort=${serverPort} proxyPort=${proxyPort} controlPort=${controlPort} workspace=${workspace}`);
 
 let closing = false;
 async function shutdown(code: number): Promise<void> {
   if (closing) return;
   closing = true;
   control.close();
+  proxy.close();
   services.close();
   server.removeAllListeners('exit');
   server.kill('SIGTERM');

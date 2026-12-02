@@ -57,6 +57,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Copy an answer and a prompt | 024, 039 | ✅ `ChatTest` |
 | A prompt sent during a turn steers it | 014, 154 | ✅ `ChatTest` |
 | From a steer until the steered reply shows, the composer never offers Send | 215 | ✅ `ChatTest` |
+| A send whose answer is lost keeps the text and offers Retry; after Retry the reply shows, the prompt has one bubble and the model got it once | 194 | ✅ `ChatTest` |
 | A stopped turn shows its interrupt reason | 155 | ✅ `TurnTest` |
 | A stopped reply offers Continue; tapping it resumes the turn: the model gets a request with no new user text, its reply shows, no user bubble is added | 214 | ✅ `TurnTest` |
 | A completed turn offers no Continue | 214 | ✅ `TurnTest` |
@@ -150,7 +151,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 |---|---|---|
 | Attach files and see them in history | 033, 034, 059, 063, 160 | Needs the system file picker; to drive with UiAutomator. |
 | Images from `session_media` | 104, 184 | Needs a tool that returns media (a Bash call that writes a small PNG, then `ReadMediaFile`, would do). |
-| Stalled socket, session-lock takeover | 152, 168, 169 | Need the bench to cut the server. The bench can restart it (`Bench.restartServer`, ticket 213); ticket 194 (lose an answer) brings another piece. Returning from the background, which reconnects inside one chat screen, is covered (`ChatTest`, `ApprovalTest`). |
+| Stalled socket, session-lock takeover | 152, 168, 169 | Need the bench to cut the server. The bench can restart it (`Bench.restartServer`, ticket 213) and drop the answers to chosen requests (`Bench.dropAnswers`, ticket 194); cutting the WebSocket is still missing. Returning from the background, which reconnects inside one chat screen, is covered (`ChatTest`, `ApprovalTest`). |
 | Model-upgrade guidance | 166 | Needs a Kimi account's model metadata (`upgrade` in the catalog). The effort descriptions of 170 show for the managed Kimi provider only, which the bench does not have. |
 | "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
 | A refused Continue (`40940`, `40901`) shows the server's message | 214 | The session must turn busy or non-continuable while the footer still offers Continue; a prompt from another client opens a turn, which removes the footer first. |
@@ -164,6 +165,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 | The session list reads unread marks for the server it was opened with: after the server is changed in Settings, its unread dots stop showing until the list screen is recreated | 228 |
 | On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
 | The bench cannot show the chat staying at work between two chained turns: the server sends `turn.ended` (`continuation:"turn"`) and the next `turn.started` within a millisecond, and the app never renders the state between them, so `ChatTest`'s steered-turn scenario passes without that rule too. It guards the composer from the steer to the steered reply | 215 |
+| A retried steer posts its prompt again, then `prompts:steer`: when the first attempt was steered already, or its turn ended meanwhile, that second request answers `40402` and the retry reports a failure for a prompt that ran. Not scripted on the bench; the direct `/steer` route removes the second request | 223 |
 | Fixed while covering: the paging scenario passed without paging, its check matching the session's title (named after the first prompt) and its three turns fitting the subscribe's page; it now titles the session and creates 12 turns, two more than that page holds | ticket 199 |
 | Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
 
@@ -172,7 +174,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202) and the session
 list's socket its global events (ticket 208), and the grouped list reads the v1
-list (ticket 207); a few routes still speak 2.5.3. The suite holds 97 scenarios, none of
+list (ticket 207); a few routes still speak 2.5.3. The suite holds 100 scenarios, none of
 them ignored. Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

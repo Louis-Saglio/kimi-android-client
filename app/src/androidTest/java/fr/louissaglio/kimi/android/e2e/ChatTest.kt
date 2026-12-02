@@ -2,7 +2,11 @@ package fr.louissaglio.kimi.android.e2e
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.util.Log
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -164,6 +168,44 @@ class ChatTest : E2eTest() {
         Bench.releaseHold(steered)
         waitForText("Steered as asked")
         waitForDescription("Send")
+    }
+
+    @Test
+    fun aSendWhoseAnswerIsLostIsRetriedWithoutASecondTurn() {
+        val prompt = "$marker answer lost on the way back"
+        // A second turn for the same text would get the second reply.
+        Bench.script(marker, say("Reply to the one prompt"), say("Reply to a duplicate"))
+        val id = openNewSession()
+        compose.onNodeWithContentDescription("Message input").performTextReplacement(prompt)
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        Bench.dropAnswers("POST", "/sessions/$id/prompts")
+        var dropped = 0
+        try {
+            compose.onNodeWithContentDescription("Send").performClick()
+            waitForText("Retry", substring = false)
+        } finally {
+            dropped = Bench.passAnswers()
+        }
+        Log.i("E2E", "answers dropped: $dropped")
+        assertTrue("the bench dropped no answer", dropped > 0)
+        assertTrue(
+            "the composer let go of the text",
+            compose.onAllNodes(hasContentDescription("Message input") and hasText(prompt)).fetchSemanticsNodes().isNotEmpty(),
+        )
+
+        compose.onNodeWithText("Retry").performClick()
+        waitForText("Reply to the one prompt")
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Message input") and hasText(prompt)).fetchSemanticsNodes().isEmpty()
+        }
+        waitUntilNoDescription("Stop")
+        Thread.sleep(1_000)
+        assertEquals(1, compose.onAllNodesWithText(prompt, substring = true).fetchSemanticsNodes().size)
+        assertFalse(isShown("Reply to a duplicate"))
+        assertEquals(1, Bench.requests(marker).count { request -> request.userTexts.any { it.contains(prompt) } })
     }
 
     @Test
