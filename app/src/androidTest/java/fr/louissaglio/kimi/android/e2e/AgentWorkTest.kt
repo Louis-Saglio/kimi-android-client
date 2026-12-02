@@ -11,9 +11,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fr.louissaglio.kimi.android.e2e.Model.call
 import fr.louissaglio.kimi.android.e2e.Model.hold
+import fr.louissaglio.kimi.android.e2e.Model.reply
 import fr.louissaglio.kimi.android.e2e.Model.say
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,9 +96,116 @@ class AgentWorkTest : E2eTest() {
         waitForText("Jobs · 0/1") // finished of total
 
         compose.onAllNodes(hasContentDescription("Jobs,", substring = true)).onFirst().performClick()
+        waitForText("Jobs · 1 running")
+        assertFalse("one running job offered Stop all", isShown("Stop all"))
         compose.onNodeWithContentDescription("Stop Endless $marker").performClick()
 
         waitForText("cancelled", substring = true)
+    }
+
+    @Test
+    fun stopAllStopsEveryRunningJob() {
+        Bench.script(
+            marker,
+            twoBackgroundCommands("while true; do sleep 0.1; done"),
+            say("Both are running"),
+            say("Noted, one was stopped"), // the turns the stopped jobs open
+            say("Noted, both were stopped"),
+        )
+        openNewSession(permissionMode = NEVER_ASK)
+        send("$marker start two endless jobs")
+        waitForText("Both are running")
+        waitForText("Jobs · 0/2")
+
+        openJobsAndStopAll()
+        confirmStopAll()
+
+        waitForBothJobs("cancelled")
+        waitForText("Jobs · 0 running")
+        pressBack()
+        waitForText("Jobs · 2/2")
+    }
+
+    @Test
+    fun stopAllLeavesTheRunningTurnGoing() {
+        val hold = "$marker-hold"
+        Bench.script(
+            marker,
+            twoBackgroundCommands("while true; do sleep 0.1; done"),
+            hold(hold, after = 1, step = say("Still ", "going")),
+            say("Noted, one was stopped"), // the turns the stopped jobs open
+            say("Noted, both were stopped"),
+        )
+        openNewSession(permissionMode = NEVER_ASK)
+        send("$marker start two endless jobs and keep going")
+        Bench.awaitHold(hold)
+        waitForText("Jobs · 0/2")
+
+        openJobsAndStopAll()
+        confirmStopAll()
+
+        waitForBothJobs("cancelled")
+        waitForText("Jobs · 0 running")
+        pressBack()
+        waitForText("Jobs · 2/2")
+        waitForDescription("Stop") // the composer's: the turn still runs
+        assertFalse("the turn's model request was aborted", Bench.requestStates(marker).contains("aborted"))
+
+        Bench.releaseHold(hold)
+        waitForText("Still going")
+    }
+
+    @Test
+    fun cancellingStopAllLeavesTheJobsRunning() {
+        val go = "go-$marker"
+        Bench.script(
+            marker,
+            twoBackgroundCommands("while [ ! -d ../$go ]; do sleep 0.1; done"),
+            say("Both are running"),
+            say("One finished"), // the turns the jobs' ends open
+            say("Both finished"),
+        )
+        openNewSession(permissionMode = NEVER_ASK)
+        send("$marker start two gated jobs")
+        waitForText("Both are running")
+        waitForText("Jobs · 0/2")
+
+        try {
+            openJobsAndStopAll()
+            compose.onAllNodes(hasText("Cancel") and hasClickAction()).onFirst().performClick()
+            waitUntilGone("Stop 2 running jobs?")
+
+            Thread.sleep(1_000) // a stop sent anyway would have flipped a row by now
+            waitForBothJobs("running")
+            waitForText("Jobs · 2 running")
+        } finally {
+            Bench.createDirectory(go)
+        }
+    }
+
+    /** Two background commands running [command], started in one model reply. */
+    private fun twoBackgroundCommands(command: String): JSONObject =
+        reply(
+            call("Bash", "command" to command, "description" to "First $marker", "run_in_background" to true),
+            call("Bash", "command" to command, "description" to "Second $marker", "run_in_background" to true),
+        )
+
+    /** Opens the jobs sheet with both jobs running and taps Stop all; ends on its confirmation. */
+    private fun openJobsAndStopAll() {
+        compose.onAllNodes(hasContentDescription("Jobs,", substring = true)).onFirst().performClick()
+        waitForText("Jobs · 2 running")
+        compose.onAllNodes(hasText("Stop all") and hasClickAction()).onFirst().performClick()
+        waitForText("Stop 2 running jobs?")
+    }
+
+    private fun confirmStopAll() {
+        compose.onAllNodes(hasText("Stop") and hasClickAction()).onFirst().performClick()
+        waitUntilGone("Stop 2 running jobs?")
+    }
+
+    private fun waitForBothJobs(status: String) {
+        waitForDescription("First $marker, bash, $status", substring = true)
+        waitForDescription("Second $marker, bash, $status", substring = true)
     }
 
     @Test

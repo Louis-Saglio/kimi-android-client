@@ -53,16 +53,16 @@ Probes on a 2.8.1 bench (2026-12-01), with two background commands running:
 
 ## Acceptance criteria
 
-- [ ] New `AgentWorkTest` scenario: a turn starts two background commands
+- [x] New `AgentWorkTest` scenario: a turn starts two background commands
       that never end; the jobs sheet offers "Stop all"; after confirming, both
       jobs read "cancelled" and the pill reads "Jobs · 2/2".
-- [ ] New `AgentWorkTest` scenario: while a turn is held after starting two
+- [x] New `AgentWorkTest` scenario: while a turn is held after starting two
       background commands, "Stop all" stops both jobs and the turn keeps
       running: the composer still offers Stop, and the reply shows once the
       turn is released.
-- [ ] New `AgentWorkTest` scenario: cancelling the confirmation leaves both
+- [x] New `AgentWorkTest` scenario: cancelling the confirmation leaves both
       jobs running.
-- [ ] `AgentWorkTest#aRunningJobCanBeStopped` still passes, and its sheet,
+- [x] `AgentWorkTest#aRunningJobCanBeStopped` still passes, and its sheet,
       with one running job, shows no "Stop all".
 
 ## Out of scope
@@ -78,3 +78,37 @@ Probes on a 2.8.1 bench (2026-12-01), with two background commands running:
   Cancel.
 - The turns the agent takes after the jobs are stopped show in the chat like
   any other; a `notification` item stays hidden (ticket 198).
+
+## Implementation notes
+
+- **Store.** `JobsStore.cancelAll(taskIds)` keeps the ids still running, sends
+  `task.stop` for each concurrently (`async`/`awaitAll` in the ViewModel scope)
+  and counts the failures; any failure raises one
+  `ChatViewModel.Effect.JobsCancelFailed(count)` snackbar ("Could not stop 2
+  jobs"). No optimistic flip: rows turn "cancelled" from their ended `task`
+  frames, as the single Stop does. `ChatViewModel.onCancelJobs` exposes it.
+- **UI.** `JobsSheet` gets an `onCancelAll` callback, wired through
+  `TodoJobsDock.onCancelJobs` from `ChatScreen` only (the sub-agent page's dock
+  stays read-only, like its row Stop). Its header row shows a "Stop all" text
+  button beside "Jobs · N running" when two or more jobs run. The
+  confirmation is an `AlertDialog` titled "Stop N running jobs?" with the
+  body "The agent is told they were stopped. A running turn keeps going." and
+  the buttons Stop / Cancel; its open flag is `rememberSaveable`.
+- **Decision: the jobs confirmed are the jobs stopped.** The sheet passes the
+  ids it counted in the dialog, so a job started between the dialog and the
+  tap is not stopped without having been named. The dialog closes by itself
+  if no job is left running.
+- **Scenarios** (`AgentWorkTest`): `stopAllStopsEveryRunningJob`,
+  `stopAllLeavesTheRunningTurnGoing` (also asserts the turn's model request
+  was never aborted), `cancellingStopAllLeavesTheJobsRunning` (gated commands
+  so the jobs end when the scenario does), and
+  `aRunningJobCanBeStopped` now asserts no "Stop all" with one running job.
+  The two endless commands start in one model reply.
+- **Server, as probed.** On an idle session each stopped job opened its own
+  notification turn (two model requests). With the turn held, the held
+  request finished normally after the release, and the bench saw one
+  notification request afterwards: the first kill notification was folded
+  into the running turn. No scenario asserts the notification turns' count.
+- **Not covered by a scenario:** the "Could not stop N jobs" snackbar (the
+  bench cannot make `task.stop` fail on one job and not another).
+

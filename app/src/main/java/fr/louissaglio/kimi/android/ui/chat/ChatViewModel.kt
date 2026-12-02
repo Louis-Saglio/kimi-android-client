@@ -320,6 +320,11 @@ class ChatViewModel @Inject constructor(
         /** Nothing changed: the job is still running. */
         data class JobCancelFailed(override val message: String) : Effect
 
+        /** The jobs that did stop stay stopped. */
+        data class JobsCancelFailed(val count: Int) : Effect {
+            override val message: String get() = if (count == 1) "Could not stop 1 job" else "Could not stop $count jobs"
+        }
+
         /** The user stays on the source session. */
         data class ForkFailed(override val message: String) : Effect
 
@@ -899,6 +904,8 @@ class ChatViewModel @Inject constructor(
 
     /** Its ended state flips the row. */
     fun onCancelJob(taskId: String) = jobsStore.cancel(taskId)
+
+    fun onCancelJobs(taskIds: List<String>) = jobsStore.cancelAll(taskIds)
 
     fun onModelPicked(model: String) = picks.onModelPicked(model)
 

@@ -7,6 +7,8 @@ import fr.louissaglio.kimi.android.data.chat.TaskState
 import fr.louissaglio.kimi.android.data.toUserMessage
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 
 /** [agentId] is null on bash jobs. [timedOut] keeps what [status] collapses into
@@ -56,6 +58,20 @@ internal class JobsStore(
         scope().launch {
             chatRepository.sendTaskControl(sessionId, TaskControl.Stop, taskId)
                 .onFailure { error -> sendEffect(ChatViewModel.Effect.JobCancelFailed(error.toUserMessage())) }
+        }
+    }
+
+    /** Stops the jobs of [taskIds] still running, all at once, and reports their failures
+     * in one effect. The running turn is left alone. */
+    fun cancelAll(taskIds: Collection<String>) {
+        val running = state().jobs.filter { it.isRunning && it.taskId in taskIds }
+        if (running.isEmpty()) return
+        scope().launch {
+            val failed = running
+                .map { job -> async { chatRepository.sendTaskControl(sessionId, TaskControl.Stop, job.taskId) } }
+                .awaitAll()
+                .count { it.isFailure }
+            if (failed > 0) sendEffect(ChatViewModel.Effect.JobsCancelFailed(failed))
         }
     }
 }

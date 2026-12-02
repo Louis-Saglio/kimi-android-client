@@ -6025,7 +6025,7 @@ separate queue and never wait for a subscription.
 | `unsubscribe` | `request_id`, `session_id`, `agent_ids?` | Stop receiving the listed agents; omitting `agent_ids`, or removing the last agent, drops the whole session |
 | `task.watch` | `request_id`, `session_id`, `agent_id`, `task_id`, `since_offset?`, `tail_bytes?` | Stream one task's output; no session subscription needed |
 | `task.unwatch` | `request_id`, `session_id`, `agent_id`, `task_id` | Stop the output stream |
-| `task.stop` | `request_id`, `session_id`, `agent_id`, `task_id` | Stop the task; an already-ended task just replies with its state. A swarm member's task replies `code:0` and keeps running (2.8.1): stop a member with `:cancel` and its `agent_id` |
+| `task.stop` | `request_id`, `session_id`, `agent_id`, `task_id` | Stop the task; an already-ended task just replies with its state. A swarm member's task replies `code:0` and keeps running (2.8.1): stop a member with `:cancel` and its `agent_id`. The jobs sheet's "Stop all" sends one per running job, all at once; the running turn is not touched |
 | `task.background` | `request_id`, `session_id`, `agent_id`, `task_id` | Detach the waiting tool call; a task its caller cannot detach answers `40933` (a pending question's task did detach on 2.6.3) |
 
 ### Subscribing to a session

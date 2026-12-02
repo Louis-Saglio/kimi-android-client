@@ -141,7 +141,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 |---|---|---|
 | The todo widget follows the agent's list | 042, 178 | ✅ `AgentWorkTest` |
 | A background command shows in the jobs pill and sheet | 092, 094, 162, 179 | ✅ `AgentWorkTest` |
-| A job's screen streams its output until it ends; a job stops from the sheet | 096, 097, 180 | ✅ `AgentWorkTest` |
+| A job's screen streams its output until it ends; a job stops from the sheet, which offers no Stop all for one running job | 096, 097, 180, 211 | ✅ `AgentWorkTest` |
+| Stop all, confirmed, stops every running job from the sheet; during a turn the turn keeps running; cancelling the confirmation stops nothing | 211 | ✅ `AgentWorkTest` |
 | A sub-agent spawn row opens its live page, which keeps its content across a trip to the home screen and loads again once left | 044, 045, 157, 182, 202 | ✅ `AgentWorkTest` |
 | A finished sub-agent's page offers Continue with its resume call | 158, 202 | ✅ `AgentWorkTest` |
 | A foreground agent can be sent to the background | 138, 202 | ✅ `AgentWorkTest` |

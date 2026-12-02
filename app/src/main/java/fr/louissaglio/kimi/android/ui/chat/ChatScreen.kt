@@ -258,6 +258,7 @@ fun ChatScreen(
         onFork = viewModel::onFork,
         onFilesChanged = viewModel::onFilesChanged,
         onCancelJob = viewModel::onCancelJob,
+        onCancelJobs = viewModel::onCancelJobs,
         onOpenSearch = onOpenSearch,
     )
     fullScreenImage?.let { image ->
@@ -429,6 +430,7 @@ private fun ChatContent(
     onFork: () -> Unit = {},
     onFilesChanged: () -> Unit = {},
     onCancelJob: (String) -> Unit = {},
+    onCancelJobs: (List<String>) -> Unit = {},
     onOpenSearch: () -> Unit = {},
 ) {
     var showModelPicker by rememberSaveable { mutableStateOf(false) }
@@ -571,6 +573,7 @@ private fun ChatContent(
                     onOpenSubagent = onOpenSubagent,
                     onOpenJob = onOpenJob,
                     onCancelJob = onCancelJob,
+                    onCancelJobs = onCancelJobs,
                 )
                 uiState.activityStatus?.let { status ->
                     var now by remember { mutableStateOf(Instant.now()) }

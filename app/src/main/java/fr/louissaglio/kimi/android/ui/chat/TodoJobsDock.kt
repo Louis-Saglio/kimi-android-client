@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.data.chat.Todo
 
-/** A null [onOpenJob] or [onCancelJob] hides that action. */
+/** A null [onOpenJob], [onCancelJob] or [onCancelJobs] hides that action. */
 @Composable
 internal fun TodoJobsDock(
     todos: List<Todo>?,
@@ -27,6 +27,7 @@ internal fun TodoJobsDock(
     modifier: Modifier = Modifier,
     onOpenJob: ((String) -> Unit)? = null,
     onCancelJob: ((String) -> Unit)? = null,
+    onCancelJobs: ((List<String>) -> Unit)? = null,
 ) {
     var showTodos by rememberSaveable { mutableStateOf(false) }
     var showJobs by rememberSaveable { mutableStateOf(false) }
@@ -81,6 +82,7 @@ internal fun TodoJobsDock(
                     openJob(taskId)
                 }
             },
+            onCancelAll = onCancelJobs,
             onDismiss = { showJobs = false },
         )
     }
