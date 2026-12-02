@@ -254,7 +254,9 @@
   icon is always the mode a tap switches TO, with no tint state. The flat/grouped
   toggle persists in
   `SettingsRepository` (flat default, re-read on every screen start); the live
-  socket machinery patches rows by id inside their group (groups never reorder),
+  socket machinery patches rows by id inside their group (groups never reorder;
+  a session inserted into a workspace no group holds gets a new group of one at
+  its sorted place, matched on the session's `workspace_id`),
   and the activity bump / create-insert / fork-insert / created-upsert (ticket 129) /
   archive-drop / delete-drop (ticket 151 — final, no undo; a 40401 answer drops the
   row like a success) are mode-aware in the ViewModel; the fork inherits the source's `updated_at` (ticket 127), so

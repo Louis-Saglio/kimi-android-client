@@ -101,9 +101,10 @@ object Bench {
         )
     }
 
-    /** How many sessions of the workspace root [cwd] the server's session list holds now. */
-    fun listedSessions(cwd: String): Int =
-        JSONObject(call("GET", "/listed?cwd=" + URLEncoder.encode(cwd, "UTF-8"))).getInt("count")
+    /** How many sessions of the workspace root [cwd] the server's session list holds now;
+     * [grouped]: its grouped answer. */
+    fun listedSessions(cwd: String, grouped: Boolean = false): Int =
+        JSONObject(call("GET", "/listed?cwd=" + URLEncoder.encode(cwd, "UTF-8") + "&grouped=$grouped")).getInt("count")
 
     /** Creates a directory on the server host (a new workspace) and returns its path. */
     fun createDirectory(name: String): String =

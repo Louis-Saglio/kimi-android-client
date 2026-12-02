@@ -63,6 +63,7 @@ private data class CachedList(
 @Serializable
 private data class CachedSession(
     val id: String,
+    val workspaceId: String? = null,
     val title: String? = null,
     val cwd: String? = null,
     /** Epoch milliseconds. */
@@ -79,6 +80,7 @@ private fun CachedList.toEntry() = SessionListCache.Entry(
 
 private fun CachedSession.toDomain() = Session(
     id = id,
+    workspaceId = workspaceId,
     title = title,
     cwd = cwd,
     updatedAt = Instant.ofEpochMilli(updatedAt),
@@ -91,6 +93,7 @@ private fun List<Session>.toCachedList(hasMore: Boolean) = CachedList(
     sessions = map {
         CachedSession(
             id = it.id,
+            workspaceId = it.workspaceId,
             title = it.title,
             cwd = it.cwd,
             updatedAt = it.updatedAt.toEpochMilli(),

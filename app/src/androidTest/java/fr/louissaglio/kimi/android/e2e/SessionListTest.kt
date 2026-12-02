@@ -3,11 +3,14 @@ package fr.louissaglio.kimi.android.e2e
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -403,8 +407,7 @@ class SessionListTest : E2eTest() {
         repeat(GROUP_PAGE_SIZE + 2) { Bench.createSession(title = "Grouped $it $marker", cwd = dir) }
         refreshList()
 
-        compose.onNodeWithContentDescription("Group sessions by workspace").performClick()
-        try {
+        inGroupedView {
             val header = "group-$marker (${GROUP_PAGE_SIZE + 2})"
             compose.waitUntil(TIMEOUT_MS) {
                 runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(header)) }
@@ -419,9 +422,62 @@ class SessionListTest : E2eTest() {
                 runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Grouped 0 $marker")) }
                 isShown("Grouped 0 $marker")
             }
+        }
+    }
+
+    @Test
+    fun aSessionCreatedFromTheGroupedViewInANewFolderShowsUnderANewGroup() {
+        val folder = "new-group-$marker"
+        val dir = Bench.createDirectory(folder)
+        Bench.createSession(title = title)
+
+        inGroupedView {
+            // The grouped load has landed: a create before it would come back with it.
+            waitForRowInList(title)
+            compose.onNodeWithContentDescription("New session").performClick()
+            compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog())).onFirst()
+                .performTextReplacement(dir)
+            compose.onNodeWithText("Create").performClick()
+            waitForDescription("Message input")
+            compose.onNodeWithContentDescription("Back").performClick()
+
+            // No refresh: the list loads nothing when it shows again.
+            waitForInList(hasText("$folder (1)"))
+        }
+    }
+
+    /** As [aSessionCreatedElsewhereInANewFolderSurvivesARefreshWhileTheServerIndexLags],
+     * in the grouped view, whose answer leaves out the new workspace's whole group. */
+    @Test
+    fun aSessionCreatedElsewhereInANewFolderKeepsItsGroupThroughARefreshWhileTheServerIndexLags() {
+        // The restarted index lists this session's workspace: its row showing means the
+        // grouped load has landed, and the list's probes go into its group.
+        Bench.createSession(title = title)
+        Bench.restartServer(sessionIndex = true)
+        try {
+            inGroupedView {
+                waitForRowInList(title)
+                awaitLiveList()
+                val (dir, left) = createSessionsUntilTheServerLeavesOneOut(grouped = true)
+
+                val witness = "Witness $marker"
+                openSettings()
+                waitForDescription("Back")
+                compose.waitForIdle()
+                Bench.createSession(title = witness)
+                compose.onNodeWithContentDescription("Back").performClick()
+                check(Bench.listedSessions(dir, grouped = true) == 0) {
+                    "the server's grouped answer holds the session again: a refresh would meet no lag"
+                }
+                refreshList()
+                waitForRowInList(witness)
+
+                waitForInList(hasText("${dir.substringAfterLast('/')} (1)"))
+                waitForRowInList(left)
+                eventually { Bench.listedSessions(dir, grouped = true) == 1 }
+            }
         } finally {
-            // The view mode persists: put the flat list back for the other scenarios.
-            compose.onNodeWithContentDescription("Show flat session list").performClick()
+            Bench.restartServer()
         }
     }
 
@@ -437,16 +493,27 @@ class SessionListTest : E2eTest() {
         compose.waitForIdle()
     }
 
-    /** Creates sessions elsewhere, each in a new folder, until the server's list leaves one
-     * out (whether it does depends on when the index's rebuild reads the session files);
-     * returns that session's folder and title. */
-    private fun createSessionsUntilTheServerLeavesOneOut(): Pair<String, String> {
+    /** The view mode persists: [block] ends on the flat list again, for the other scenarios. */
+    private fun inGroupedView(block: () -> Unit) {
+        compose.onNodeWithContentDescription("Group sessions by workspace").performClick()
+        try {
+            block()
+        } finally {
+            compose.onNodeWithContentDescription("Show flat session list").performClick()
+        }
+    }
+
+    /** Creates sessions elsewhere, each in a new folder, until the server's list ([grouped]:
+     * its grouped answer) leaves one out (whether it does depends on when the index's
+     * rebuild reads the session files); returns that session's folder and title. */
+    private fun createSessionsUntilTheServerLeavesOneOut(grouped: Boolean = false): Pair<String, String> {
         repeat(INDEX_ATTEMPTS) { attempt ->
             val dir = Bench.createDirectory("indexed-$attempt-$marker")
             val title = "Indexed $attempt $marker"
             Bench.createSession(title = title, cwd = dir)
             waitForRow(title)
-            if (runCatching { eventually(timeoutMs = 2_000) { Bench.listedSessions(dir) == 0 } }.isSuccess) return dir to title
+            val left = runCatching { eventually(timeoutMs = 2_000) { Bench.listedSessions(dir, grouped) == 0 } }
+            if (left.isSuccess) return dir to title
         }
         error("the server listed all of $INDEX_ATTEMPTS sessions created in new folders")
     }

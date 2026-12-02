@@ -48,8 +48,10 @@
 //                               session's pending approval (waiting for one), as
 //                               another client would -> {interactionId}
 //   POST /dir                   {name} -> {path} creates a directory (a workspace)
-//   GET  /listed?cwd=<root>     -> {count} sessions of that workspace root in the first
-//                               page of GET /api/v1/sessions
+//   GET  /listed?cwd=<root>[&grouped=true]
+//                               -> {count} sessions of that workspace root in the first
+//                               page of GET /api/v1/sessions (grouped: of its
+//                               view=by_workspace answer)
 //   POST /config                {defaultModel} -> {} changes the server's default model
 //                               (a model alias of the config below), as another
 //                               client would
@@ -521,8 +523,11 @@ const control = createServer(async (req, res) => {
       send(res, 200, { path });
     } else if (req.method === 'GET' && url.pathname === '/listed') {
       const root = url.searchParams.get('cwd') ?? '';
-      const { items } = await api('GET', '/api/v1/sessions');
-      send(res, 200, { count: (items as any[]).filter((s) => (s.workspace_root ?? s.cwd) === root).length });
+      const listed: any[] =
+        url.searchParams.get('grouped') === 'true'
+          ? ((await api('GET', '/api/v1/sessions?view=by_workspace')).groups as any[]).flatMap((g) => g.sessions)
+          : (await api('GET', '/api/v1/sessions')).items;
+      send(res, 200, { count: listed.filter((s) => (s.workspace_root ?? s.cwd) === root).length });
     } else if (hold && req.method === 'GET' && hold[2] === 'reached') {
       await model.hold(decodeURIComponent(hold[1])).reached({ timeoutMs: 20_000 });
       send(res, 200, {});

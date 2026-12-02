@@ -3744,14 +3744,18 @@ Session object, verified live on 2.8.1 (create/list/get share it):
   archived or deleted since, keeps its row; the app then reads the session
   with `GET /api/v1/sessions/{id}`, which also puts it back in the server's
   list: `40401` or `archived:true` removes the row, otherwise it is replaced.
-  In the grouped view the row is kept only in a group the page holds.
-- The app reads `id`, `title`, `workspace_root` (else `cwd`), `updated_at`,
+  In the grouped view a kept row whose workspace the page holds no group for
+  gets a group of its own (`total` 1), as an inserted session does.
+- The app reads `id`, `workspace_id`, `title`, `workspace_root` (else `cwd`), `updated_at`,
   `activity` (running unless `idle`), `pending_interaction`,
   `last_turn_outcome` (`interrupted` lights the row's badge), `archived` and
   `archived_at`. The grouped screen calls
   `?view=by_workspace&group_page_size=5` once (first page of groups only),
   reads each group's `workspace_id`, `sessions` and `total`, and takes the
-  group's root from its sessions (an empty group shows its `workspace_id`);
+  group's root from its sessions (an empty group shows its `workspace_id`); a
+  session it inserts (its own create or fork, a `created`/`restored` frame)
+  joins the group of its `workspace_id`, or a new group placed by its
+  `updated_at` among the groups' newest sessions;
   "Show more" pages the rest of a group through the flat list with
   `workspace_id`.
 

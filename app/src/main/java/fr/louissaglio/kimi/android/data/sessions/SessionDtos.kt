@@ -52,6 +52,7 @@ data class SessionTakeoverData(
 
 internal fun SessionDto.toDomain(): Session = Session(
     id = id,
+    workspaceId = workspaceId,
     title = title?.takeIf { it.isNotBlank() },
     cwd = root,
     updatedAt = runCatching { Instant.parse(updatedAt) }.getOrDefault(Instant.EPOCH),

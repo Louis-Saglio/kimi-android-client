@@ -4,6 +4,9 @@ import java.time.Instant
 
 data class Session(
     val id: String,
+    /** The grouped list's group key. Null when the server sent none: the session then
+     * joins no group. */
+    val workspaceId: String?,
     /** Null when the server sent no usable title. */
     val title: String?,
     /** The workspace root. */

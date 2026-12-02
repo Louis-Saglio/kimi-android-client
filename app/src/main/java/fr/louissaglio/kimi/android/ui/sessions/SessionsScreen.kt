@@ -783,10 +783,10 @@ private fun SessionsContentPreview() {
         SessionsContent(
             uiState = SessionListViewModel.UiState(
                 sessions = listOf(
-                    Session("session_1", "Build an Android clone", "/home/user/kimi-android-client", Instant.now(), isRunning = true, isAwaitingInteraction = true),
-                    Session("session_2", null, "/tmp/spike", Instant.now(), isRunning = false, isAwaitingInteraction = false),
-                    Session("session_3", "Protocol drift check", "/home/user/kimi-android-client", Instant.now(), isRunning = true, isAwaitingInteraction = false),
-                    Session("session_4", "Aborted migration run", "/tmp/spike", Instant.now(), isRunning = false, isAwaitingInteraction = false, isLastTurnInterrupted = true),
+                    Session("session_1", "wd_android", "Build an Android clone", "/home/user/kimi-android-client", Instant.now(), isRunning = true, isAwaitingInteraction = true),
+                    Session("session_2", "wd_spike", null, "/tmp/spike", Instant.now(), isRunning = false, isAwaitingInteraction = false),
+                    Session("session_3", "wd_android", "Protocol drift check", "/home/user/kimi-android-client", Instant.now(), isRunning = true, isAwaitingInteraction = false),
+                    Session("session_4", "wd_spike", "Aborted migration run", "/tmp/spike", Instant.now(), isRunning = false, isAwaitingInteraction = false, isLastTurnInterrupted = true),
                 ),
                 unreadIds = setOf("session_2"),
             ),

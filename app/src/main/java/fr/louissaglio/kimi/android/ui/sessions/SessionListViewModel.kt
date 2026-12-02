@@ -269,8 +269,7 @@ class SessionListViewModel @Inject constructor(
     }
 
     /** At its `updated_at` place (see [insertSorted]). A never-loaded flat list stays
-     * null: one row would overwrite the disk cache with a partial list. A workspace with
-     * no group yet is left out: the next grouped load brings it. */
+     * null: one row would overwrite the disk cache with a partial list. */
     private fun insertRow(session: Session) {
         recordEdit(RowEdit(session.id, session, inserts = true))
         recentlyAdded.add(session)
@@ -286,10 +285,22 @@ class SessionListViewModel @Inject constructor(
         }
     }
 
-    private fun List<SessionGroup>.insertSorted(session: Session): List<SessionGroup> = map { group ->
-        if (group.cwd != session.cwd) return@map group
-        val sessions = group.sessions.insertSorted(session, moreToLoad = group.hasMore)
-        group.copy(sessions = sessions, total = group.total + sessions.size - group.sessions.size)
+    /** A workspace no group holds gets a group of its own, placed as the server orders
+     * groups, by their newest session: the server's grouped answer leaves out a new
+     * workspace's group while its session index lags (see [RecentlyAddedSessions]). */
+    private fun List<SessionGroup>.insertSorted(session: Session): List<SessionGroup> {
+        val workspaceId = session.workspaceId ?: return this
+        if (none { it.workspaceId == workspaceId }) {
+            val group = SessionGroup(workspaceId, cwd = session.cwd ?: workspaceId, sessions = listOf(session), total = 1)
+            val index = indexOfFirst { it.sessions.firstOrNull()?.updatedAt?.isBefore(session.updatedAt) == true }
+                .takeIf { it >= 0 } ?: size
+            return subList(0, index) + group + subList(index, size)
+        }
+        return map { group ->
+            if (group.workspaceId != workspaceId) return@map group
+            val sessions = group.sessions.insertSorted(session, moreToLoad = group.hasMore)
+            group.copy(sessions = sessions, total = group.total + sessions.size - group.sessions.size)
+        }
     }
 
     /** The row never moves: ordering belongs to full list loads. An id the list does not
@@ -367,7 +378,23 @@ class SessionListViewModel @Inject constructor(
     }
 
     private fun SessionGroup.replayEdits(since: Int): SessionGroup =
-        copy(sessions = sessions.replayEdits(since, moreToLoad = hasMore) { it.cwd == cwd })
+        copy(sessions = sessions.replayEdits(since, moreToLoad = hasMore) { it.workspaceId == workspaceId })
+
+    /** Unlike a single group's replay, an insert can add a group. */
+    private fun List<SessionGroup>.replayEdits(since: Int): List<SessionGroup> =
+        rowEdits.drop(since).fold(this) { groups, edit ->
+            val session = edit.session
+            when {
+                session == null -> groups.map { group ->
+                    group.copy(sessions = group.sessions.filterNot { it.id == edit.sessionId })
+                }
+                groups.any { group -> group.sessions.any { it.id == session.id } } -> groups.map { group ->
+                    group.copy(sessions = group.sessions.map { if (it.id == session.id) session else it })
+                }
+                edit.inserts -> groups.insertSorted(session)
+                else -> groups
+            }
+        }
 
     private fun noteRunning(rows: List<Session>) {
         if (socketJob?.isActive == true) rows.filter(Session::isRunning).mapTo(seenRunning, Session::id)
@@ -784,7 +811,7 @@ class SessionListViewModel @Inject constructor(
 
     private fun applyGroups(groups: List<SessionGroup>, since: Int) {
         val kept = keptRows(groups.flatMap(SessionGroup::sessions))
-        val replayed = kept.fold(groups.map { it.replayEdits(since) }) { rows, session -> rows.insertSorted(session) }
+        val replayed = kept.fold(groups.replayEdits(since)) { rows, session -> rows.insertSorted(session) }
         replayed.forEach { noteRunning(it.sessions) }
         uiState.update { it.copy(isLoading = false, isRefreshing = false, groups = replayed, error = null) }
         recheckKeptRows(kept)
