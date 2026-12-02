@@ -142,9 +142,9 @@ class ChatRepository @Inject constructor(
     suspend fun getEffortSwitchConfig(settings: ServerSettings): Result<EffortSwitchConfig?> =
         models.effortSwitchConfig(settings)
 
-    /** The teardown arrives over the WebSocket. */
-    suspend fun abortPrompt(settings: ServerSettings, sessionId: String): Result<Unit> =
-        chatApi.abortPrompt(settings, sessionId)
+    /** The teardown arrives with the conversation. */
+    suspend fun cancelTurn(settings: ServerSettings, sessionId: String): Result<Unit> =
+        chatApi.cancelTurn(settings, sessionId)
 
     /** Like [answerQuestion] and [dismissQuestion], the pending UI clears only when the
      * `ended` `interaction` frame arrives over the WebSocket. */

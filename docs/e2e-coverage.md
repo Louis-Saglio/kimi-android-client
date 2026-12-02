@@ -42,7 +42,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Scenario | Tickets | Status |
 |---|---|---|
 | The reply streams into the chat | 005, 006 | ✅ `TurnTest` |
-| Stop ends the running turn | 009 | ✅ `TurnTest` |
+| Stop ends the running turn | 009, 209 | ✅ `TurnTest` |
 | The session title shows in the top bar | 026 | ✅ `ChatTest` |
 | Markdown renders without its syntax | 020, 021 | ✅ `ChatTest` |
 | Thinking shows apart from the answer | 005 | ✅ `ChatTest` |
@@ -69,6 +69,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | "Never Ask" runs commands without asking | 141 | ✅ `ApprovalTest` |
 | The permission mode stays with the session | 141, 165 | ✅ `ApprovalTest` |
 | A plan review card shows the plan; approving it ends planning | 173 | ✅ `ApprovalTest` |
+| Stop while an approval card is up closes the card; the command does not run | 209 | ✅ `ApprovalTest` |
 | A sub-agent's approval carries its badge | 139, 156 | ✅ `AgentWorkTest` |
 
 ## Questions

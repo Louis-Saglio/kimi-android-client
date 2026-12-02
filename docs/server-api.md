@@ -4966,9 +4966,16 @@ into the agent's context (no dedicated frame).
 agents (main's or the named `agent_id`'s), so one call stops the turn and the
 background sub-agents it left running. On a session with no running turn it
 answers `{"cancelled":true}` and ends the detached tasks `killed` (2.8.1
-bench, 2026-12-01). The app's Stop button moves to `:cancel` (ticket 209) and
-does not send the option: the server's web client never does, and the app
-stops background jobs from its jobs sheet with `task.stop` (ticket 211).
+bench, 2026-12-01). The app's Stop button posts `{}` and treats
+`cancelled:false` as success; it does no local teardown and waits for the
+turn's end. It does not send `include_background`: the server's web client
+never does, and the app stops background jobs from its jobs sheet with
+`task.stop` (ticket 211).
+
+Stop while an approval is pending (2.8.1 bench, 2026-12-02): the interaction
+ends (the app's card closes) and the command never runs — the next model
+request carries the call's result as
+`"…ERROR: Tool execution failed.…Aborted before command started"`.
 
 Stopping a turn does not clear the queue: queued user prompts and uninserted
 steering stay and start after the stopped turn; queued skill activations are

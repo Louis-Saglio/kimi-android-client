@@ -34,6 +34,30 @@ class ApprovalTest : E2eTest() {
         assertFalse("the command ran: $result", result!!.contains(RAN_OUTPUT))
     }
 
+    @Test
+    fun stoppingTheTurnClosesTheApprovalCardAndTheCommandDoesNotRun() {
+        Bench.script(marker, bash(RAN_COMMAND), say("The command ran anyway"))
+        Bench.script("$marker-after", say("Back after the stop"))
+        openNewSession()
+
+        send("$marker run a command")
+        waitForText("Allow")
+        compose.onNodeWithContentDescription("Stop").performClick()
+
+        waitUntilGone("Allow")
+        waitForDescription("Send")
+        waitForText("Cancelled")
+        assertFalse(isShown("The command ran anyway"))
+
+        // The next turn's request carries the stopped call's result: the command never ran.
+        send("$marker-after go on")
+        waitForText("Back after the stop")
+        val results = Bench.requests("$marker-after").mapNotNull { it.toolResult }
+        assertTrue("no request carries the stopped call's result", results.isNotEmpty())
+        assertFalse("the command ran: $results", results.any { it.contains(RAN_OUTPUT) })
+        assertFalse(isShown(RAN_OUTPUT))
+    }
+
     /** Both calls wait for approval at once on the server; the app shows one card at a time. */
     @Test
     fun parallelToolCallsAskOneAfterTheOther() {

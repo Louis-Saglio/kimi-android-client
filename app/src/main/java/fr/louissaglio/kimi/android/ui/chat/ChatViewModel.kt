@@ -267,7 +267,7 @@ class ChatViewModel @Inject constructor(
         data class TakeoverSucceeded(override val message: String) : Effect
 
         /** The turn is still running; the Stop action stays available. */
-        data class AbortFailed(override val message: String) : Effect
+        data class StopFailed(override val message: String) : Effect
 
         /** The card stays up: the request is still pending. */
         data class ApprovalFailed(override val message: String) : Effect
@@ -682,8 +682,8 @@ class ChatViewModel @Inject constructor(
     fun onStop() {
         if (!uiState.value.isWorking) return
         viewModelScope.launch {
-            chatRepository.abortPrompt(settingsRepository.current(), sessionId)
-                .onFailure { error -> _effects.send(Effect.AbortFailed(error.toUserMessage())) }
+            chatRepository.cancelTurn(settingsRepository.current(), sessionId)
+                .onFailure { error -> _effects.send(Effect.StopFailed(error.toUserMessage())) }
         }
     }
 

@@ -134,6 +134,9 @@ data class PromptData(
 )
 
 @Serializable
+data class CancelData(val cancelled: Boolean)
+
+@Serializable
 data class FileUploadData(
     val id: String = "",
     val name: String = "",

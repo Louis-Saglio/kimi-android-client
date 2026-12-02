@@ -173,10 +173,11 @@ class ChatApi @Inject constructor(
         }
     }
 
-    /** The ack only confirms the request; the teardown arrives over the WebSocket. */
-    suspend fun abortPrompt(settings: ServerSettings, sessionId: String): Result<Unit> =
-        api.post(settings, "/api/v1/sessions/$sessionId:abort", api.jsonBody {}) { body ->
-            api.json.decodeFromString<Envelope<JsonObject>>(body).toAckResult()
+    /** Stops the main agent's turn. `cancelled:false` (nothing was running) is a success too:
+     * only the turn's end in the conversation proves it stopped. */
+    suspend fun cancelTurn(settings: ServerSettings, sessionId: String): Result<Unit> =
+        api.post(settings, "/api/v1/sessions/$sessionId:cancel", api.jsonBody {}) { body ->
+            api.json.decodeFromString<Envelope<CancelData>>(body).toResult().map { }
         }
 
     /** Success only confirms the decision: the card clears on the `ended` `interaction`
