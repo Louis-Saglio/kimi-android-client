@@ -85,6 +85,37 @@ class SessionListTest : E2eTest() {
     }
 
     @Test
+    fun aTurnReadInTheChatLeavesNoUnreadDot() {
+        // The list reads unread marks for the server it was opened with: reopen it now
+        // that the app is connected to the bench.
+        App.openSessionList()
+        val hold = "$marker-hold"
+        Bench.script(marker, hold(hold, after = 1, step = say("Busy", " then read")))
+        val id = Bench.createSession(title = title)
+        refreshList()
+        waitForRowInList(title)
+        Bench.sendPrompt(id, "$marker work elsewhere")
+        Bench.awaitHold(hold)
+        waitForRow(title, hasContentDescription("Session running"))
+
+        compose.onAllNodes(row(title)).onFirst().performClick()
+        waitForDescription("Message input")
+        Bench.releaseHold(hold)
+        waitForText("then read")
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitLiveList()
+        val renamed = "Renamed $marker"
+        Bench.renameSession(id, renamed)
+        waitForRowInList(renamed)
+
+        // The dot would come from an asynchronous store write: give it time to show.
+        Thread.sleep(1_000)
+        compose.waitForIdle()
+        val unread = hasContentDescription("Session has unread activity")
+        assertFalse(compose.onAllNodes(row(renamed) and (unread or hasAnyDescendant(unread))).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
     fun aSessionWaitingForAnApprovalNeedsAttention() {
         Bench.script(marker, bash("echo $marker-\$((40 + 2))"), say("Done"))
         val id = Bench.createSession(title = title)
@@ -129,6 +160,19 @@ class SessionListTest : E2eTest() {
 
         Bench.sessionAction(created, "delete")
         waitUntilGone(title)
+    }
+
+    @Test
+    fun aSessionRestoredElsewhereReappearsWithoutARefresh() {
+        refreshList()
+        val id = Bench.createSession(title = title)
+        waitForRowInList(title) // the list's socket is live
+        Bench.sessionAction(id, "archive")
+        waitUntilGone(title)
+
+        Bench.sessionAction(id, "restore")
+
+        waitForRowInList(title)
     }
 
     @Test
@@ -201,6 +245,37 @@ class SessionListTest : E2eTest() {
                 compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(oldest))
             }
             isShown(oldest)
+        }
+    }
+
+    @Test
+    fun anOldSessionRestoredElsewhereLeavesNoGapInTheOlderPages() {
+        val dir = Bench.createDirectory("restore-paging-$marker")
+        val oldest = "Oldest $marker"
+        val restored = "Restored $marker"
+        val between = "Between $marker"
+        Bench.createSession(title = oldest, cwd = dir)
+        val id = Bench.createSession(title = restored, cwd = dir)
+        Bench.createSession(title = between, cwd = dir)
+        repeat(PAGE_SIZE) { Bench.createSession(title = "Filler $it $marker", cwd = dir) }
+        Bench.sessionAction(id, "archive")
+        refreshList()
+        waitForInList(hasText("Filler ${PAGE_SIZE - 1} $marker"))
+        awaitLiveList()
+
+        Bench.sessionAction(id, "restore")
+        // One socket delivers frames in order: this row showing means the restore was handled.
+        val after = "After $marker"
+        Bench.createSession(title = after, cwd = dir)
+        waitForRowInList(after)
+
+        for (older in listOf(between, restored, oldest)) {
+            compose.waitUntil(30_000) {
+                runCatching {
+                    compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(older))
+                }
+                isShown(older)
+            }
         }
     }
 

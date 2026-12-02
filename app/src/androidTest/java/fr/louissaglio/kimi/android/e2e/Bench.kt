@@ -63,6 +63,11 @@ object Bench {
         call("POST", "/session/$sessionId/$action", JSONObject())
     }
 
+    /** Renames [sessionId] as another client would. */
+    fun renameSession(sessionId: String, title: String) {
+        call("POST", "/session/$sessionId/title", JSONObject().put("title", title))
+    }
+
     /** Compacts [sessionId] as another client would and returns once the compaction is
      * in its conversation. Script the summary as the next reply of the session's prompt. */
     fun compact(sessionId: String) {
@@ -76,6 +81,11 @@ object Bench {
     /** Answers the approval [sessionId] waits for (`approved` or `rejected`), as another client would. */
     fun answerApproval(sessionId: String, decision: String = "approved") {
         call("POST", "/session/$sessionId/approval", JSONObject().put("decision", decision))
+    }
+
+    /** Sets the server's default model to the alias [model] (`testkit`, `testkit-think`), as another client would. */
+    fun setDefaultModel(model: String) {
+        call("POST", "/config", JSONObject().put("defaultModel", model))
     }
 
     /** Creates a directory on the server host (a new workspace) and returns its path. */

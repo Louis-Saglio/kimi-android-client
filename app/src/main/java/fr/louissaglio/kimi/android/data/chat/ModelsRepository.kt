@@ -104,8 +104,8 @@ class ModelsRepository @Inject constructor(
         cachedConfig?.let { if (it.first == baseUrl) cachedConfig = it.first to patch(it.second) }
     }
 
-    /** Called on the `event.config.changed` and `event.model_catalog.changed` frames,
-     * whose payloads are not applied. */
+    /** Called on the `config` and `invalidated` (models) frames, whose payloads are not
+     * applied. */
     fun invalidate(settings: ServerSettings) {
         val baseUrl = api.baseUrl(settings)
         cachedModels?.let { if (it.first == baseUrl) cachedModels = null }

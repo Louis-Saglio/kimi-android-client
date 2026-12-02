@@ -197,13 +197,18 @@
 - `data/sessions/` — `SessionsRepository` (list/get/create/fork/archive/restore/delete REST
   facade; ticket 132 adds `listArchivedSessions` — the v1 list with
   `archived_only=true&exclude_empty=true` and the same `before_id` cursor, rows
-  carrying the `archived_at` the live-list mapping drops), the 087
-  `SessionListSocket` (its global-frame path also surfaces `event.session.created` —
-  ticket 129, the carried session upserted by the ViewModel at its `updated_at`
-  position; only plain creates arrive, fork frames being dropped server-side — and
-  `event.config.changed`/`event.model_catalog.changed` — 0.39.1, ticket 110 —
-  which the session-list ViewModel turns into a `ModelsRepository` cache
-  invalidation, so the next models/config read refetches), the 086
+  carrying the `archived_at` the live-list mapping drops), the
+  `SessionListSocket` (open while the list is visible, it subscribes to nothing:
+  it answers the server's pings and turns the global `session`, `config` and
+  `invalidated` frames into `SessionListEvent`s. The ViewModel inserts a
+  `created` or `restored` session at its `updated_at` position (not appended past
+  the last row while older pages remain: the next page starts after it), replaces
+  a loaded row in place from an `updated` frame (ids it never loaded are ignored),
+  removes the row on `archived` or `deleted`, and turns `config` and `invalidated`
+  kind `models` into a `ModelsRepository` cache invalidation, so the next
+  models/config read refetches. Row changes made while a load is in flight are
+  replayed on its page, so a page built before a frame cannot undo it. The unread
+  dot marks a turn that the open socket saw running and then saw end), the 086
   `SessionActivityStore`, and `SessionListCache`
   (ticket 111): the last-known list as one JSON file per server under
   `filesDir/session-list-cache/` (file name = SHA-256 hex of the base URL), so a
@@ -214,9 +219,9 @@
   screen only re-opens the socket — refresh is pull-to-refresh, the error state's
   Retry, the visible initial load when the cache is empty, one silent re-sync on
   socket reconnect, or the archived screen's nav-result flag after a restore
-  (ticket 132: restore pushes no WS event, and the ON_STOP/ON_START cycle alone
-  would not heal it — a fresh socket collection's first connect emits no
-  Reconnected, only a drop within one collection does). The archived screen itself
+  (the list's socket is closed while the archived screen shows, so it misses
+  that restore's `session` frame, and a fresh socket collection's first connect
+  emits no Reconnected, only a drop within one collection does). The archived screen itself
   (ui/sessions, read-only rows + per-row Restore) mirrors the flat list's
   paging/footer/state idioms; tapping an archived row does nothing. `WorkspaceLabels` (ticket 114) is the pure cwd →
   disambiguated-label function (last path segment, parent segments prepended

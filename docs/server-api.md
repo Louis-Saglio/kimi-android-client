@@ -3484,8 +3484,8 @@ unchanged from 0.29.2):
   the values may also carry an optional **`api_key_env`** (the name of an env
   var holding the credential; commit `c5ad17f0` — parsed with
   `ignoreUnknownKeys`, no ticket). Every config write
-  pushes a global `event.config.changed` frame (see WebSocket, Global events);
-  the app drops its models/config caches on it (ticket 110).
+  pushes a global `config` frame (see WebSocket, Global events); the app drops
+  its models/config caches on it and on `invalidated` kind `models`.
 - **`default_permission_mode`** (verified live 2026-09-15 on 0.43.0): the
   server-wide default permission mode, `"yolo"` here. Writable via
   `POST /api/v1/config` — a current-value write
@@ -3850,8 +3850,7 @@ session drops off the list, and — like archiving — a **global
 `{"type":"session","change":"deleted"}` frame** fires on every live
 connection (see WebSocket → Global events). Unknown id → `40401` "session … does not exist". The
 cleanup is serialized server-side (the session's background work is
-drained first). **The Android app has no delete UI and ignores the event
-today — ticket 126 covers handling it.**
+drained first). The app's session list removes the row on that frame.
 
 ### Fork — `POST /api/v1/sessions/{id}:fork`
 
@@ -6223,6 +6222,21 @@ restore:
 - No global event carries `seq`, `epoch` or `volatile`; missed global events
   are never replayed. Refresh over REST after a gap.
 
+**What the app reads.** The session list's socket subscribes to nothing; it
+answers every `ping` with `{"type":"pong"}` and reads `session` (all five
+changes), `config` (the frame alone: it drops the models/config caches, the
+payload is not applied) and `invalidated` kind `models` (the same
+invalidation). An `updated` frame replaces a loaded row whole; the unread dot
+lights when a session the open socket (or a load while it was open) saw running
+(`activity` `turn` or `background`) turns `idle` with
+`last_turn_outcome:"completed"`. `last_turn_outcome` stays on the session
+object, so every later `updated` frame (a rename, a `last_prompt` change)
+repeats it: it does not mark the end of a turn by itself. A `created` or
+`restored` session older than every loaded row is not appended while older
+pages remain: `updated_at` survives archive and restore, and a fork inherits
+its source's. `workspace`, `invalidated` kind `plugins`,
+`event.capability.changed` and `event.host.changed` are ignored.
+
 
 ### Captured round-trips (2.7.2)
 
@@ -6312,6 +6326,23 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-02 on `2.8.1` through the end-to-end bench, the session list's
+  socket (the app's logcat and the `SessionListTest`/`SettingsTest`
+  scenarios): a session created through REST gave `session` `created`, usually
+  after a `workspace` `updated`; a `POST /api/v1/config {"default_model":…}`
+  from another client gave one `config` frame; archive, restore and delete gave
+  `session` `archived`, `restored` and `deleted`, each carrying the session the
+  row is rebuilt from; a turn's `updated` frames drove the row's spinner, then
+  its unread dot, and a pending approval its badge. Answering the bare `ping`
+  with a bare `pong`, the socket was never dropped in a 28-scenario run.
+  A hand probe of the same bench: `POST /api/v1/sessions/{id}/profile
+  {"title":…}` renames a session and sends `updated` (`activity:"idle"`, the
+  kept `last_turn_outcome:"completed"`), also after another connection
+  subscribed to the session; `:reload` sends `updated` without
+  `last_turn_outcome`; a `/profile` write without `title`, an idle `:cancel`,
+  a `subscribe` and an `unsubscribe` send no `session` frame. `PATCH
+  /api/v1/sessions/{id}` is a 404.
 
 - 2026-12-02 probes on `2.8.1` through the end-to-end bench, compaction: a
   `{}` compaction gave `agent` (`compacting:true`), `turn.started` (kind

@@ -142,6 +142,17 @@ abstract class E2eTest {
         }
     }
 
+    /** Creates sessions elsewhere until one shows in the session list without a refresh:
+     * the list's socket, which opens after the screen shows, is then connected. */
+    protected fun awaitLiveList() {
+        var attempt = 0
+        eventually {
+            val title = "Live list ${attempt++} $marker"
+            Bench.createSession(title = title)
+            runCatching { waitForInList(hasText(title), timeoutMs = 2_000) }.isSuccess
+        }
+    }
+
     protected fun waitUntilNoDescription(description: String, timeoutMs: Long = TIMEOUT_MS) {
         compose.waitUntil(timeoutMs) {
             compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isEmpty()

@@ -12,14 +12,15 @@ import fr.louissaglio.kimi.android.data.sessions.SessionGroup
 import fr.louissaglio.kimi.android.data.sessions.SessionListCache
 import fr.louissaglio.kimi.android.data.sessions.SessionListEvent
 import fr.louissaglio.kimi.android.data.sessions.SessionListSocket
+import fr.louissaglio.kimi.android.data.sessions.SessionPage
 import fr.louissaglio.kimi.android.data.sessions.SessionsRepository
 import fr.louissaglio.kimi.android.data.sessions.UnreadSessionsStore
 import fr.louissaglio.kimi.android.data.sessions.Workspace
-import fr.louissaglio.kimi.android.data.sessions.isAwaitingInteraction
 import fr.louissaglio.kimi.android.data.sessions.workspaceLabelsFor
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -129,6 +130,19 @@ class SessionListViewModel @Inject constructor(
         val groupIndex: Int,
     )
 
+    /** A change made to the rows; a null [session] is a removal. */
+    private data class RowEdit(val sessionId: String, val session: Session?, val inserts: Boolean)
+
+    /** The row changes made since the oldest load in flight started. Each page replays
+     * them as it lands: a page the server built before a socket frame must not undo it. */
+    private val rowEdits = mutableListOf<RowEdit>()
+    private var loadsInFlight = 0
+
+    /** Sessions the open socket, or a load while it was open, showed running. The unread
+     * dot is only for a turn the list saw end: a row's spinner can be stale, since the
+     * socket is closed while the chat or another screen shows. */
+    private val seenRunning = mutableSetOf<String>()
+
     init {
         // A warm disk cache spares the cold-start spinner and the ON_START load.
         viewModelScope.launch {
@@ -143,6 +157,7 @@ class SessionListViewModel @Inject constructor(
             }
         }
         // The single cache writer, for every mutation path of the list.
+        @OptIn(FlowPreview::class)
         viewModelScope.launch(Dispatchers.IO) {
             uiState
                 .map { it.sessions to it.hasMore }
@@ -179,27 +194,17 @@ class SessionListViewModel @Inject constructor(
     fun onScreenStopped() {
         socketJob?.cancel()
         socketJob = null
+        seenRunning.clear()
     }
 
     fun clearUnread(sessionId: String) {
         viewModelScope.launch { unreadStore.clear(settingsRepository.current().serverUrl, sessionId) }
     }
 
-    /** The loaded ids ride a derived flow, so rows loaded while connected pass the
-     * socket's foreign-session filter. */
     private fun startSocket() {
         if (socketJob?.isActive == true) return
-        val sessionIds = uiState
-            .map { state ->
-                if (state.groupedView) {
-                    state.groups.orEmpty().flatMapTo(LinkedHashSet()) { group -> group.sessions.map(Session::id) }
-                } else {
-                    state.sessions?.mapTo(LinkedHashSet(), Session::id).orEmpty()
-                }
-            }
-            .distinctUntilChanged()
         socketJob = viewModelScope.launch {
-            sessionListSocket.observe(settingsRepository.current(), sessionIds).collect(::onSocketEvent)
+            sessionListSocket.observe(settingsRepository.current()).collect(::onSocketEvent)
         }
     }
 
@@ -207,105 +212,129 @@ class SessionListViewModel @Inject constructor(
         when (event) {
             // Events in the gap are lost. This is the list's only automatic refresh.
             SessionListEvent.Reconnected -> silentRefresh()
-            is SessionListEvent.WorkChanged -> {
-                val wasRunning = findRow(event.sessionId)?.isRunning == true
-                patchRow(event.sessionId) {
-                    it.copy(
-                        isRunning = event.busy,
-                        isAwaitingInteraction = isAwaitingInteraction(event.pendingInteraction),
-                        // Null on busy frames: the loaded value then stays.
-                        isLastTurnInterrupted = event.lastTurnReason?.let { reason -> reason == "cancelled" }
-                            ?: it.isLastTurnInterrupted,
-                    )
-                }
-                // The socket only runs while the list is visible, so no chat is open on
-                // this session: the finished turn is unseen.
-                if (wasRunning && !event.busy && event.lastTurnReason == "completed") {
-                    unreadStore.mark(settingsRepository.current().serverUrl, event.sessionId)
-                }
-            }
-            is SessionListEvent.MetaUpdated -> patchRow(event.sessionId) { it.copy(title = event.title) }
-            is SessionListEvent.SessionArchived -> removeRow(event.sessionId)
-            is SessionListEvent.SessionDeleted -> removeRow(event.sessionId)
-            is SessionListEvent.SessionCreated -> uiState.update { state ->
+            is SessionListEvent.SessionAdded -> {
                 val session = event.session
-                state.copy(
-                    sessions = if (state.groupedView && state.sessions == null) {
-                        null
-                    } else {
-                        state.sessions?.insertSorted(session)
-                    },
-                    groups = state.groups?.map { group ->
-                        if (group.cwd == session.cwd) {
-                            group.copy(sessions = group.sessions.insertSorted(session))
-                        } else {
-                            group
-                        }
-                    },
-                )
+                insertRow(session)
+                if (session.isRunning) seenRunning += session.id
             }
-            SessionListEvent.ConfigChanged,
-            SessionListEvent.ModelCatalogChanged,
-            -> modelsRepository.invalidate(settingsRepository.current())
+            is SessionListEvent.SessionUpdated -> {
+                val session = event.session
+                replaceRow(session)
+                if (session.isRunning) {
+                    seenRunning += session.id
+                } else if (seenRunning.remove(session.id) && event.lastTurnOutcome == "completed") {
+                    // The socket only runs while the list is visible, so no chat is open
+                    // on this session: the finished turn is unseen.
+                    unreadStore.mark(settingsRepository.current().serverUrl, session.id)
+                }
+            }
+            is SessionListEvent.SessionRemoved -> {
+                removeRow(event.sessionId)
+                seenRunning -= event.sessionId
+            }
+            SessionListEvent.ConfigInvalidated -> modelsRepository.invalidate(settingsRepository.current())
         }
     }
 
-    /** The row never moves: ordering belongs to full list loads, which also reconcile an
-     * unknown id. */
-    private inline fun patchRow(sessionId: String, transform: (Session) -> Session) {
+    /** At its `updated_at` place (see [insertSorted]). A never-loaded flat list stays
+     * null: one row would overwrite the disk cache with a partial list. A workspace with
+     * no group yet is left out: the next grouped load brings it. */
+    private fun insertRow(session: Session) {
+        recordEdit(RowEdit(session.id, session, inserts = true))
         uiState.update { state ->
-            val sessions = state.sessions
-            val groups = state.groups
-            val inFlat = sessions?.any { it.id == sessionId } == true
-            val inGroups = groups?.any { group -> group.sessions.any { it.id == sessionId } } == true
-            if (!inFlat && !inGroups) return@update state
             state.copy(
-                sessions = if (inFlat) sessions!!.map { if (it.id == sessionId) transform(it) else it } else sessions,
-                groups = if (inGroups) {
-                    groups!!.map { group ->
-                        if (group.sessions.none { it.id == sessionId }) {
-                            group
-                        } else {
-                            group.copy(sessions = group.sessions.map { if (it.id == sessionId) transform(it) else it })
-                        }
-                    }
+                sessions = if (state.groupedView && state.sessions == null) {
+                    null
                 } else {
-                    groups
+                    state.sessions?.insertSorted(session, moreToLoad = state.hasMore)
+                },
+                groups = state.groups?.map { group ->
+                    if (group.cwd != session.cwd) return@map group
+                    val sessions = group.sessions.insertSorted(session, moreToLoad = group.hasMore)
+                    group.copy(sessions = sessions, total = group.total + sessions.size - group.sessions.size)
                 },
             )
         }
     }
 
-    private fun findRow(sessionId: String): Session? {
-        val state = uiState.value
-        return state.sessions?.firstOrNull { it.id == sessionId }
-            ?: state.groups?.firstNotNullOfOrNull { group -> group.sessions.firstOrNull { it.id == sessionId } }
+    /** The row never moves: ordering belongs to full list loads. An id the list does not
+     * hold is ignored. */
+    private fun replaceRow(session: Session) {
+        recordEdit(RowEdit(session.id, session, inserts = false))
+        uiState.update { state ->
+            state.copy(
+                sessions = state.sessions?.map { if (it.id == session.id) session else it },
+                groups = state.groups?.map { group ->
+                    if (group.sessions.none { it.id == session.id }) {
+                        group
+                    } else {
+                        group.copy(sessions = group.sessions.map { if (it.id == session.id) session else it })
+                    }
+                },
+            )
+        }
     }
 
-    /** The flat list and the groups can both be loaded: the row leaves both. */
-    private fun removeRow(sessionId: String): RemovedRow? {
+    private fun locateRow(sessionId: String): RemovedRow? {
         val state = uiState.value
         val flatIndex = state.sessions?.indexOfFirst { it.id == sessionId } ?: -1
         val group = state.groups?.firstOrNull { g -> g.sessions.any { it.id == sessionId } }
         if (flatIndex < 0 && group == null) return null
         val session = if (flatIndex >= 0) state.sessions!![flatIndex] else group!!.sessions.first { it.id == sessionId }
-        uiState.update { current ->
-            current.copy(
-                sessions = if (flatIndex >= 0) current.sessions?.filterNot { it.id == sessionId } else current.sessions,
-                groups = if (group != null) {
-                    current.groups?.map { g ->
-                        if (g.sessions.none { it.id == sessionId }) {
-                            g
-                        } else {
-                            g.copy(sessions = g.sessions.filterNot { it.id == sessionId })
-                        }
+        return RemovedRow(session, flatIndex, group?.workspaceId, group?.sessions?.indexOfFirst { it.id == sessionId } ?: -1)
+    }
+
+    /** The flat list and the groups can both be loaded: the row leaves both. */
+    private fun removeRow(sessionId: String) {
+        recordEdit(RowEdit(sessionId, session = null, inserts = false))
+        uiState.update { state ->
+            state.copy(
+                sessions = state.sessions?.filterNot { it.id == sessionId },
+                groups = state.groups?.map { group ->
+                    if (group.sessions.none { it.id == sessionId }) {
+                        group
+                    } else {
+                        group.copy(sessions = group.sessions.filterNot { it.id == sessionId }, total = group.total - 1)
                     }
-                } else {
-                    current.groups
                 },
             )
         }
-        return RemovedRow(session, flatIndex, group?.workspaceId, group?.sessions?.indexOfFirst { it.id == sessionId } ?: -1)
+    }
+
+    private fun recordEdit(edit: RowEdit) {
+        if (loadsInFlight > 0) rowEdits += edit
+    }
+
+    /** Runs one list load; [block] gets the index of [rowEdits] its page replays from. */
+    private suspend fun trackingEdits(block: suspend (since: Int) -> Unit) {
+        val since = rowEdits.size
+        loadsInFlight++
+        try {
+            block(since)
+        } finally {
+            if (--loadsInFlight == 0) rowEdits.clear()
+        }
+    }
+
+    private fun List<Session>.replayEdits(
+        since: Int,
+        moreToLoad: Boolean,
+        accepts: (Session) -> Boolean = { true },
+    ): List<Session> = rowEdits.drop(since).fold(this) { rows, edit ->
+        val session = edit.session
+        when {
+            session == null -> rows.filterNot { it.id == edit.sessionId }
+            rows.any { it.id == session.id } -> rows.map { if (it.id == session.id) session else it }
+            edit.inserts && accepts(session) -> rows.insertSorted(session, moreToLoad)
+            else -> rows
+        }
+    }
+
+    private fun SessionGroup.replayEdits(since: Int): SessionGroup =
+        copy(sessions = sessions.replayEdits(since, moreToLoad = hasMore) { it.cwd == cwd })
+
+    private fun noteRunning(rows: List<Session>) {
+        if (socketJob?.isActive == true) rows.filter(Session::isRunning).mapTo(seenRunning, Session::id)
     }
 
     fun onRetry() = reload()
@@ -358,20 +387,24 @@ class SessionListViewModel @Inject constructor(
         if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
         val beforeId = state.sessions?.lastOrNull()?.id ?: return
         loadMoreJob = viewModelScope.launch {
-            uiState.update { it.copy(isLoadingMore = true, loadMoreError = null) }
-            sessionsRepository.listSessions(settingsRepository.current(), beforeId = beforeId)
-                .onSuccess { page ->
-                    uiState.update {
-                        it.copy(
-                            isLoadingMore = false,
-                            sessions = (it.sessions.orEmpty() + page.items).distinctBy(Session::id),
-                            hasMore = page.hasMore,
-                        )
+            trackingEdits { since ->
+                uiState.update { it.copy(isLoadingMore = true, loadMoreError = null) }
+                sessionsRepository.listSessions(settingsRepository.current(), beforeId = beforeId)
+                    .onSuccess { page ->
+                        noteRunning(page.items)
+                        uiState.update {
+                            it.copy(
+                                isLoadingMore = false,
+                                sessions = (it.sessions.orEmpty() + page.items).distinctBy(Session::id)
+                                    .replayEdits(since, moreToLoad = page.hasMore),
+                                hasMore = page.hasMore,
+                            )
+                        }
                     }
-                }
-                .onFailure { error ->
-                    uiState.update { it.copy(isLoadingMore = false, loadMoreError = error.toUserMessage()) }
-                }
+                    .onFailure { error ->
+                        uiState.update { it.copy(isLoadingMore = false, loadMoreError = error.toUserMessage()) }
+                    }
+            }
         }
     }
 
@@ -384,37 +417,41 @@ class SessionListViewModel @Inject constructor(
         if (group.sessions.size >= group.total) return
         val beforeId = group.sessions.lastOrNull()?.id ?: return
         groupLoadJobs[workspaceId] = viewModelScope.launch {
-            uiState.update { state ->
-                state.copy(groupExpansions = state.groupExpansions + (workspaceId to GroupExpansion(isLoading = true)))
+            trackingEdits { since ->
+                uiState.update { state ->
+                    state.copy(groupExpansions = state.groupExpansions + (workspaceId to GroupExpansion(isLoading = true)))
+                }
+                sessionsRepository.listSessions(
+                    settingsRepository.current(),
+                    beforeId = beforeId,
+                    workspaceId = workspaceId,
+                    pageSize = GROUP_PAGE_SIZE,
+                )
+                    .onSuccess { page ->
+                        noteRunning(page.items)
+                        uiState.update { state ->
+                            state.copy(
+                                groupExpansions = state.groupExpansions - workspaceId,
+                                groups = state.groups?.map { current ->
+                                    if (current.workspaceId != workspaceId) {
+                                        current
+                                    } else {
+                                        current.copy(sessions = (current.sessions + page.items).distinctBy(Session::id))
+                                            .replayEdits(since)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    .onFailure { error ->
+                        uiState.update { state ->
+                            state.copy(
+                                groupExpansions = state.groupExpansions +
+                                    (workspaceId to GroupExpansion(error = error.toUserMessage())),
+                            )
+                        }
+                    }
             }
-            sessionsRepository.listSessions(
-                settingsRepository.current(),
-                beforeId = beforeId,
-                workspaceId = workspaceId,
-                pageSize = GROUP_PAGE_SIZE,
-            )
-                .onSuccess { page ->
-                    uiState.update { state ->
-                        state.copy(
-                            groupExpansions = state.groupExpansions - workspaceId,
-                            groups = state.groups?.map { current ->
-                                if (current.workspaceId != workspaceId) {
-                                    current
-                                } else {
-                                    current.copy(sessions = (current.sessions + page.items).distinctBy(Session::id))
-                                }
-                            },
-                        )
-                    }
-                }
-                .onFailure { error ->
-                    uiState.update { state ->
-                        state.copy(
-                            groupExpansions = state.groupExpansions +
-                                (workspaceId to GroupExpansion(error = error.toUserMessage())),
-                        )
-                    }
-                }
         }
     }
 
@@ -517,24 +554,9 @@ class SessionListViewModel @Inject constructor(
                         loadMoreError = null,
                         isCreating = false,
                         showCreateDialog = false,
-                        // A never-loaded flat list stays null: one row would overwrite the
-                        // disk cache with a partial list.
-                        sessions = if (it.groupedView && it.sessions == null) {
-                            null
-                        } else {
-                            listOf(session) + it.sessions.orEmpty().filter { s -> s.id != session.id }
-                        },
-                        // Group totals are server counts and a workspace with no group
-                        // yet is left out: the next grouped load reconciles both.
-                        groups = it.groups?.map { group ->
-                            if (group.cwd == session.cwd) {
-                                group.copy(sessions = listOf(session) + group.sessions.filter { s -> s.id != session.id })
-                            } else {
-                                group
-                            }
-                        },
                     )
                 }
+                insertRow(session)
                 _effects.send(Effect.SessionCreated(session))
             }.onFailure { error ->
                 uiState.update { it.copy(isCreating = false) }
@@ -553,25 +575,9 @@ class SessionListViewModel @Inject constructor(
                     loadJob?.cancel()
                     loadMoreJob?.cancel()
                     uiState.update { state ->
-                        state.copy(
-                            isLoading = false,
-                            isRefreshing = false,
-                            isLoadingMore = false,
-                            loadMoreError = null,
-                            sessions = if (state.groupedView && state.sessions == null) {
-                                null
-                            } else {
-                                state.sessions?.insertSorted(fork)
-                            },
-                            groups = state.groups?.map { group ->
-                                if (group.cwd == fork.cwd) {
-                                    group.copy(sessions = group.sessions.insertSorted(fork))
-                                } else {
-                                    group
-                                }
-                            },
-                        )
+                        state.copy(isLoading = false, isRefreshing = false, isLoadingMore = false, loadMoreError = null)
                     }
+                    insertRow(fork)
                     _effects.send(Effect.SessionForked(fork))
                 }
                 .onFailure { error ->
@@ -597,20 +603,29 @@ class SessionListViewModel @Inject constructor(
     }
 
     /** Lists are `updated_at`-descending, so a fork lands next to its source. An id
-     * already present is replaced, so the app's own create echo is a no-op. */
-    private fun List<Session>.insertSorted(session: Session): List<Session> {
+     * already listed moves to its place, so the app's own create echo is a no-op. A new
+     * session older than every row is left out while [moreToLoad]: the next page starts
+     * after the last row, so appending it would skip the sessions in between, and that
+     * page brings it. */
+    private fun List<Session>.insertSorted(session: Session, moreToLoad: Boolean): List<Session> {
         val rest = filter { it.id != session.id }
         val index = rest.indexOfFirst { it.updatedAt < session.updatedAt }.takeIf { it >= 0 } ?: rest.size
+        if (index == rest.size && moreToLoad && rest.size == size) return this
         return rest.subList(0, index) + session + rest.subList(index, rest.size)
     }
 
-    /** No busy guard: the server accepts archive in every state. */
+    private val SessionGroup.hasMore: Boolean get() = sessions.size < total
+
+    /** No busy guard: the server accepts archive in every state. The row's place is
+     * read before the request: the socket's archived event can remove the row before
+     * the answer arrives. */
     fun onArchiveSession(sessionId: String) {
+        val row = locateRow(sessionId) ?: return
         viewModelScope.launch {
             sessionsRepository.archiveSession(settingsRepository.current(), sessionId)
                 .onSuccess {
-                    val removed = removeRow(sessionId) ?: return@onSuccess
-                    pendingArchive = removed
+                    removeRow(sessionId)
+                    pendingArchive = row
                     _effects.send(Effect.SessionArchived(sessionId))
                 }
                 .onFailure { error ->
@@ -619,8 +634,8 @@ class SessionListViewModel @Inject constructor(
         }
     }
 
-    /** Restore pushes no WebSocket event, so the row comes back only here. `updated_at` is
-     * stable across archive and restore, so the remembered positions stay sorted. */
+    /** `updated_at` is stable across archive and restore, so the remembered positions
+     * stay sorted. */
     fun onUndoArchive(sessionId: String) {
         val removed = pendingArchive
         if (removed == null || removed.session.id != sessionId) return
@@ -650,7 +665,10 @@ class SessionListViewModel @Inject constructor(
                 },
                 groups = state.groups?.map { group ->
                     if (group.workspaceId == removed.groupWorkspaceId && removed.groupIndex >= 0) {
-                        group.copy(sessions = group.sessions.insertAt(removed.groupIndex, removed.session))
+                        group.copy(
+                            sessions = group.sessions.insertAt(removed.groupIndex, removed.session),
+                            total = group.total + 1,
+                        )
                     } else {
                         group
                     }
@@ -673,27 +691,15 @@ class SessionListViewModel @Inject constructor(
         loadJob?.cancel()
         loadMoreJob?.cancel()
         loadJob = viewModelScope.launch {
-            uiState.update { it.copy(isLoadingMore = false, loadMoreError = null, groupExpansions = emptyMap()) }
-            if (uiState.value.groupedView) {
-                sessionsRepository.listSessionGroups(settingsRepository.current())
-                    .onSuccess { groups ->
-                        uiState.update {
-                            it.copy(isLoading = false, isRefreshing = false, groups = groups, error = null)
-                        }
-                    }
-            } else {
-                sessionsRepository.listSessions(settingsRepository.current())
-                    .onSuccess { page ->
-                        uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                isRefreshing = false,
-                                sessions = page.items,
-                                hasMore = page.hasMore,
-                                error = null,
-                            )
-                        }
-                    }
+            trackingEdits { since ->
+                uiState.update { it.copy(isLoadingMore = false, loadMoreError = null, groupExpansions = emptyMap()) }
+                if (uiState.value.groupedView) {
+                    sessionsRepository.listSessionGroups(settingsRepository.current())
+                        .onSuccess { groups -> applyGroups(groups, since) }
+                } else {
+                    sessionsRepository.listSessions(settingsRepository.current())
+                        .onSuccess { page -> applyFirstPage(page, since) }
+                }
             }
         }
     }
@@ -703,41 +709,43 @@ class SessionListViewModel @Inject constructor(
         loadJob?.cancel()
         loadMoreJob?.cancel()
         loadJob = viewModelScope.launch {
-            val hadContent = uiState.value.hasContent
-            uiState.update {
-                it.copy(
-                    isLoading = !hadContent,
-                    isRefreshing = hadContent,
-                    error = null,
-                    isLoadingMore = false,
-                    loadMoreError = null,
-                    groupExpansions = emptyMap(),
-                )
-            }
-            if (uiState.value.groupedView) {
-                sessionsRepository.listSessionGroups(settingsRepository.current())
-                    .onSuccess { groups ->
-                        uiState.update {
-                            it.copy(isLoading = false, isRefreshing = false, groups = groups, error = null)
-                        }
-                    }
-                    .onFailure { error -> onReloadFailure(error, hadContent) }
-            } else {
-                sessionsRepository.listSessions(settingsRepository.current())
-                    .onSuccess { page ->
-                        uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                isRefreshing = false,
-                                sessions = page.items,
-                                hasMore = page.hasMore,
-                                error = null,
-                            )
-                        }
-                    }
-                    .onFailure { error -> onReloadFailure(error, hadContent) }
+            trackingEdits { since ->
+                val hadContent = uiState.value.hasContent
+                uiState.update {
+                    it.copy(
+                        isLoading = !hadContent,
+                        isRefreshing = hadContent,
+                        error = null,
+                        isLoadingMore = false,
+                        loadMoreError = null,
+                        groupExpansions = emptyMap(),
+                    )
+                }
+                if (uiState.value.groupedView) {
+                    sessionsRepository.listSessionGroups(settingsRepository.current())
+                        .onSuccess { groups -> applyGroups(groups, since) }
+                        .onFailure { error -> onReloadFailure(error, hadContent) }
+                } else {
+                    sessionsRepository.listSessions(settingsRepository.current())
+                        .onSuccess { page -> applyFirstPage(page, since) }
+                        .onFailure { error -> onReloadFailure(error, hadContent) }
+                }
             }
         }
+    }
+
+    private fun applyFirstPage(page: SessionPage, since: Int) {
+        val sessions = page.items.replayEdits(since, moreToLoad = page.hasMore)
+        noteRunning(sessions)
+        uiState.update {
+            it.copy(isLoading = false, isRefreshing = false, sessions = sessions, hasMore = page.hasMore, error = null)
+        }
+    }
+
+    private fun applyGroups(groups: List<SessionGroup>, since: Int) {
+        val replayed = groups.map { it.replayEdits(since) }
+        replayed.forEach { noteRunning(it.sessions) }
+        uiState.update { it.copy(isLoading = false, isRefreshing = false, groups = replayed, error = null) }
     }
 
     private suspend fun onReloadFailure(error: Throwable, hadContent: Boolean) {

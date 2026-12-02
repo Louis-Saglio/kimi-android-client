@@ -16,6 +16,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | An unreachable server is reported as such | 003 | ✅ `SettingsTest` |
 | The server's default model applies to new sessions | 109 | ✅ `SettingsTest` |
 | The server's default permission mode applies to new sessions | 142 | ✅ `SettingsTest` |
+| A default model changed in another client applies to sessions created in the app, and Settings shows it | 110, 208 | ✅ `SettingsTest` |
 
 ## Session list
 
@@ -32,6 +33,9 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A session waiting for an approval shows the badge | 016 | ✅ `SessionListTest` |
 | A stopped last turn shows the interrupted badge | 159 | ✅ `SessionListTest` |
 | A session created, archived or deleted elsewhere updates the list | 105, 126, 129 | ✅ `SessionListTest` |
+| A session restored elsewhere reappears in the list without a refresh | 208 | ✅ `SessionListTest` |
+| An old session restored elsewhere leaves no gap in the older pages | 208 | ✅ `SessionListTest` |
+| A turn read in the chat while it ends leaves no unread dot | 208 | ✅ `SessionListTest` |
 | Archive a session, find it in Archived, restore it | 131, 132 | ✅ `SessionListTest` |
 | Delete a session | 151 | ✅ `SessionListTest` |
 | Fork a session from the list | 128 | ✅ `SessionListTest` |
@@ -144,6 +148,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 | Relative dates read "In 0 minutes" when the device clock lags the server's by a few seconds | 220 |
 | Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
 | Running tool output only shows when the tool ends (server 2.5.3 sends it then) | 205 |
+| The session list reads unread marks for the server it was opened with: after the server is changed in Settings, its unread dots stop showing until the list screen is recreated | 228 |
 | On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
 | Fixed while covering: the paging scenario passed without paging, its check matching the session's title (named after the first prompt) and its three turns fitting the subscribe's page; it now titles the session and creates 12 turns, two more than that page holds | ticket 199 |
 | Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
@@ -151,8 +156,9 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 ## Migration to server 2.8.1
 
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
-pages speak its conversation protocol (tickets 198, 199 and 202); the session
-list and a few routes still speak 2.5.3. The suite passes 68 scenarios out of 75
-(6 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
+pages speak its conversation protocol (tickets 198, 199 and 202) and the session
+list's socket its global events (ticket 208); the grouped list and a few routes
+still speak 2.5.3. The suite passes 75 scenarios out of 79 (3 fail, 1 is
+ignored). Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

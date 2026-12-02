@@ -1,78 +1,30 @@
 package fr.louissaglio.kimi.android.data.sessions
 
-/** One list-screen event: a live patch for one row, a row insertion (ticket 129) or
- * removal, a global cache-invalidation signal (ticket 110), or the reconnect-heal
- * signal. */
+/** What the list socket tells the session list: a row to add, replace or remove, a
+ * cache to invalidate, or a gap to heal. */
 sealed interface SessionListEvent {
 
     /**
-     * A dropped (or initially failed) connection was re-established. Events in the
-     * gap are lost (the server never replays them — see [SessionListSocket.observe]),
-     * so the collector re-syncs the list from REST once.
+     * A dropped (or initially failed) connection was re-established. The server never
+     * replays the events of the gap, so the collector re-syncs the list from REST once.
      */
     data object Reconnected : SessionListEvent
 
-    /**
-     * `event.session.work_changed` (docs/server-api.md): the running spinner, the
-     * needs-me badge and the unread marker (ticket 145) of one session.
-     */
-    data class WorkChanged(
-        val sessionId: String,
-        val busy: Boolean,
-        /** Server runtime state: "none" | "approval" | "question". */
-        val pendingInteraction: String,
-        /**
-         * Turn-end reason on the idle frame ("completed" | "cancelled"), null on busy
-         * frames. The unread marker (ticket 145) marks a session only when a running
-         * row goes idle with "completed" — an abort is the user's own doing.
-         */
-        val lastTurnReason: String? = null,
+    /** A session created (a fork included) or restored by any client, this one too. */
+    data class SessionAdded(val session: Session) : SessionListEvent
+
+    /** The whole current state of [session], sent on every title, prompt, activity or
+     * pending-interaction change, for sessions the list may never have loaded. */
+    data class SessionUpdated(
+        val session: Session,
+        /** "completed" | "interrupted" | "failed"; null before the first ended turn. */
+        val lastTurnOutcome: String?,
     ) : SessionListEvent
 
-    /** `session.meta.updated` (docs/server-api.md) that renames the session: [title]
-     * is the new title. Frames that patch other fields emit nothing. */
-    data class MetaUpdated(val sessionId: String, val title: String) : SessionListEvent
+    /** Archived or deleted by any client, this one too. */
+    data class SessionRemoved(val sessionId: String) : SessionListEvent
 
-    /**
-     * `event.session.archived` (0.38.0, docs/server-api.md): the session was archived
-     * — from any client — and its row must leave the list. A global frame: the
-     * envelope `session_id` is `__global__`, so [sessionId] comes from the payload.
-     */
-    data class SessionArchived(val sessionId: String) : SessionListEvent
-
-    /**
-     * `event.session.deleted` (0.42.0, docs/server-api.md — ticket 126): the session
-     * was deleted from any client and its row must leave the list, exactly like an
-     * archive. Same global frame shape as [SessionArchived]: the envelope `session_id`
-     * is `__global__`, the real id rides camelCase in the payload.
-     */
-    data class SessionDeleted(val sessionId: String) : SessionListEvent
-
-    /**
-     * `event.session.created` (verified on 0.42.0, docs/server-api.md — ticket 129):
-     * a session was created from any client, and [session] is the full REST-shaped
-     * object. Not a `__global__` frame: it is broadcast on the new session's own
-     * stream, so the envelope `session_id` is the created session — an id the list
-     * has by definition not loaded yet. Fires on plain creates only:
-     * a `:fork`'s frame is dropped server-side (the fork is never loaded), so a fork
-     * made elsewhere appears on the next refresh — the app's own fork inserts the
-     * row itself (ticket 128).
-     */
-    data class SessionCreated(val session: Session) : SessionListEvent
-
-    /**
-     * `event.config.changed` (delivered since 0.39.1, docs/server-api.md): a config
-     * write from any client. A global frame (`session_id` is the `__global__`
-     * watermark); the payload's full config projection is not decoded — the frame
-     * type alone tells the collector to drop the models/config caches so the next
-     * read refetches (ticket 110).
-     */
-    data object ConfigChanged : SessionListEvent
-
-    /**
-     * `event.model_catalog.changed` (delivered since 0.39.1, docs/server-api.md): a
-     * provider model refresh. Same global shape and same cache-invalidation handling
-     * as [ConfigChanged].
-     */
-    data object ModelCatalogChanged : SessionListEvent
+    /** The server's config or its model catalog changed: the app's cached config and
+     * model list are stale. */
+    data object ConfigInvalidated : SessionListEvent
 }

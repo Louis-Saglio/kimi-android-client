@@ -3,7 +3,6 @@ package fr.louissaglio.kimi.android.data.sessions
 import java.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonObject
 
 // docs/server-api.md → Sessions. Only the fields the app reads are declared.
 
@@ -51,8 +50,6 @@ data class SessionTakeoverData(
     @SerialName("taken_over") val takenOver: Boolean = false,
 )
 
-// Top-level so SessionListSocket maps the event.session.created payload, which has the
-// same shape, with it.
 internal fun SessionDto.toDomain(): Session = Session(
     id = id,
     title = title?.takeIf { it.isNotBlank() },
@@ -130,58 +127,15 @@ data class WorkspaceDto(
     @SerialName("last_opened_at") val lastOpenedAt: String = "",
 )
 
-// The sessions-list WebSocket: docs/server-api.md → WebSocket.
+// The sessions-list WebSocket: docs/server-api.md → WebSocket → Global events. Every
+// frame is flat; [kind] is set on `invalidated` frames only.
 
 @Serializable
 data class SessionListWsFrame(
     val type: String = "",
-    // Per-session pushes reach every connection: the socket drops frames whose sessionId
-    // is not among the loaded ids.
-    @SerialName("session_id") val sessionId: String? = null,
-    val payload: JsonObject? = null,
-)
-
-@Serializable
-data class WorkChangedPayload(
-    val busy: Boolean = false,
-    /** "none" | "approval" | "question". */
-    @SerialName("pending_interaction") val pendingInteraction: String = "none",
-    /** Set on the idle frame at turn end: "completed" | "cancelled". */
-    @SerialName("last_turn_reason") val lastTurnReason: String? = null,
-)
-
-/** A partial patch: the title usually rides in `patch`, but a top-level one is also
- * accepted. A frame without a title leaves the row's title alone. */
-@Serializable
-data class SessionMetaUpdatedPayload(
-    val title: String? = null,
-    val patch: SessionMetaPatch? = null,
-) {
-    /** Null when this frame does not change the title. */
-    val newTitle: String? get() = (patch?.title ?: title)?.takeIf(String::isNotBlank)
-}
-
-@Serializable
-data class SessionMetaPatch(
-    val title: String? = null,
-)
-
-/** A global frame: the envelope `session_id` is `__global__`, so the id comes from the
- * payload. No default: a payload without it fails to decode and is dropped. */
-@Serializable
-data class SessionArchivedPayload(
-    val sessionId: String,
-)
-
-/** Same global frame shape as [SessionArchivedPayload]. */
-@Serializable
-data class SessionDeletedPayload(
-    val sessionId: String,
-)
-
-/** Sent on the new session's own stream, not as a global frame; the session has the
- * REST shape. */
-@Serializable
-data class SessionCreatedPayload(
-    val session: SessionDto,
+    /** "created" | "updated" | "archived" | "restored" | "deleted". */
+    val change: String? = null,
+    val session: SessionDto? = null,
+    /** "models" | "plugins". */
+    val kind: String? = null,
 )

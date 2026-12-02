@@ -25,6 +25,7 @@
 //   POST /session/<id>/prompt   {text} -> {} sends a prompt without waiting, as
 //                               another client (the web UI) would
 //   POST /session/<id>/<action> archive | restore | delete | cancel, as another client would
+//   POST /session/<id>/title    {title} -> {} renames the session, as another client would
 //   POST /session/<id>/compact  compacts the session's context and waits until the
 //                               compaction's system turn is in its conversation
 //   GET  /session/<id>/approval waits until the session has a pending approval
@@ -33,6 +34,9 @@
 //                               session's pending approval (waiting for one), as
 //                               another client would -> {interactionId}
 //   POST /dir                   {name} -> {path} creates a directory (a workspace)
+//   POST /config                {defaultModel} -> {} changes the server's default model
+//                               (a model alias of the config below), as another
+//                               client would
 //   GET  /hold/<name>/reached   waits until the model stops at that hold point
 //   POST /hold/<name>/release   lets the held reply continue
 //   GET  /requests?match=<text> -> model requests of that prompt, oldest first:
@@ -299,6 +303,7 @@ const control = createServer(async (req, res) => {
     const action = url.pathname.match(/^\/session\/([^/]+)\/(archive|restore|delete|cancel)$/);
     const approval = url.pathname.match(/^\/session\/([^/]+)\/approval$/);
     const compaction = url.pathname.match(/^\/session\/([^/]+)\/compact$/);
+    const rename = url.pathname.match(/^\/session\/([^/]+)\/title$/);
     if (req.method === 'GET' && url.pathname === '/bench') {
       send(res, 200, { serverUrl: `http://${deviceHost}:${serverPort}`, token, workspace, serverVersion });
     } else if (req.method === 'POST' && url.pathname === '/script') {
@@ -323,6 +328,10 @@ const control = createServer(async (req, res) => {
     } else if (action && req.method === 'POST') {
       await api('POST', `/api/v1/sessions/${decodeURIComponent(action[1])}:${action[2]}`, {});
       send(res, 200, {});
+    } else if (rename && req.method === 'POST') {
+      const { title } = await bodyOf(req);
+      await api('POST', `/api/v1/sessions/${decodeURIComponent(rename[1])}/profile`, { title: String(title) });
+      send(res, 200, {});
     } else if (compaction && req.method === 'POST') {
       await compact(decodeURIComponent(compaction[1]));
       send(res, 200, {});
@@ -338,6 +347,10 @@ const control = createServer(async (req, res) => {
         decision: decision ?? 'approved',
       });
       send(res, 200, { interactionId: pending.interaction_id });
+    } else if (req.method === 'POST' && url.pathname === '/config') {
+      const { defaultModel } = await bodyOf(req);
+      await api('POST', '/api/v1/config', { default_model: String(defaultModel) });
+      send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/dir') {
       const { name } = await bodyOf(req);
       const path = join(home, String(name).replace(/[^A-Za-z0-9._-]/g, '_'));
