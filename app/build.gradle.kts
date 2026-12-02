@@ -84,7 +84,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.java.diff.utils)
     implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
     implementation(libs.mikepenz.markdown.renderer.m3)
 
     implementation(platform(libs.firebase.bom))

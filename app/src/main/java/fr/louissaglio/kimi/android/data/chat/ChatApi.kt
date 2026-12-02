@@ -49,8 +49,8 @@ class ChatApi @Inject constructor(
         api.getResponse(settings, "/api/v1/files/$fileId") { response ->
             Result.success(
                 FileDownload(
-                    bytes = response.body?.bytes() ?: ByteArray(0),
-                    mediaType = response.body?.contentType()?.toString()
+                    bytes = response.body.bytes(),
+                    mediaType = response.body.contentType()?.toString()
                         ?: "application/octet-stream",
                 ),
             )
@@ -62,8 +62,8 @@ class ChatApi @Inject constructor(
         api.getResponse(settings, "/api/v1/sessions/$sessionId/media/$fileId") { response ->
             Result.success(
                 FileDownload(
-                    bytes = response.body?.bytes() ?: ByteArray(0),
-                    mediaType = response.body?.contentType()?.toString()
+                    bytes = response.body.bytes(),
+                    mediaType = response.body.contentType()?.toString()
                         ?: "application/octet-stream",
                 ),
             )

@@ -26,7 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.louissaglio.kimi.android.data.sessions.ArchivedSession
 import fr.louissaglio.kimi.android.data.sessions.displayName
@@ -113,7 +113,7 @@ private fun ArchivedSessionsContent(
                     )
                 uiState.sessions == null ->
                     LoadingState()
-                uiState.sessions!!.isEmpty() ->
+                uiState.sessions.isEmpty() ->
                     EmptyState("No archived sessions", modifier = Modifier.verticalScroll(rememberScrollState()))
                 else -> ArchivedSessionList(uiState, onEndReached, onRestore)
             }

@@ -71,7 +71,7 @@ class ApiClient(
     }
 
     suspend fun <T> execute(request: Request, readTimeout: Duration? = null, parse: (String) -> Result<T>): Result<T> =
-        executeResponse(request, readTimeout) { response -> parse(response.body?.string().orEmpty()) }
+        executeResponse(request, readTimeout) { response -> parse(response.body.string()) }
 
     /** `execute()` blocks and ignores coroutine cancellation, so a cancelled GET aborts
      * its call instead of waiting for the read timeout. A POST is left to finish: aborting
