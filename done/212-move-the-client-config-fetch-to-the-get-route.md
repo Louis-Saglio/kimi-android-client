@@ -41,16 +41,16 @@ stub makes this ticket, and tickets 167 and 170, verifiable.
 
 ## Acceptance criteria
 
-- [ ] New `ModelTest` scenario: switching to the model the policy names shows
+- [x] New `ModelTest` scenario: switching to the model the policy names shows
       the policy's hint and waits for a confirmation; confirming switches the
       model, and the next prompt reaches the model under its name.
-- [ ] New `ModelTest` scenario: changing the effort in a session that already
+- [x] New `ModelTest` scenario: changing the effort in a session that already
       has a message shows the effort policy's hint before applying it.
-- [ ] `ModelTest#theChosenModelAndEffortReachTheModel` still passes without a
+- [x] `ModelTest#theChosenModelAndEffortReachTheModel` still passes without a
       prompt in its way (give the stub's rules a model or a session type the
       scenario does not hit, or confirm in the scenario).
-- [ ] No source references `/api/v1/client_configs`.
-- [ ] The "Cloud-gated model guidance" row of `docs/e2e-coverage.md` leaves
+- [x] No source references `/api/v1/client_configs`.
+- [x] The "Cloud-gated model guidance" row of `docs/e2e-coverage.md` leaves
       the deferred table for what these scenarios cover.
 
 ## Out of scope
@@ -65,3 +65,38 @@ stub makes this ticket, and tickets 167 and 170, verifiable.
 
 - `docs/server-api.md` → Client configs. Rule ids are upstream model ids
   (`testkit-think-model` on the bench), not picker aliases.
+
+## Implementation notes
+
+- `ModelsRepository.fetchClientConfig` reads
+  `GET /api/v1/client-configs/<name>`, the name encoded as one path segment
+  (`Uri.encode`). The `ClientConfigData` decode, the mappers and the chat's
+  handling (`getOrNull()`, a fresh fetch per model-data load) are unchanged.
+  Neither KDoc in `ClientConfigs.kt` nor in `ModelsRepository.kt` named the
+  POST route, so they stay as they are.
+- Bench (`e2e/bench.mts`): the managed-services stub answers
+  `POST /client_configs {"name"}` with `{name, config}` for the two registered
+  names, everything else still 404. `model_switch_confirm` has one rule,
+  `* → testkit-think-model` for `old` sessions, with a hint and a warning;
+  `effort_switch_confirm` has English descriptions for `low` and `high` and one
+  `* → *` rule for `old` sessions with a hint. Gating `old` sessions only keeps
+  every scenario that picks in a fresh session
+  (`theChosenModelAndEffortReachTheModel`,
+  `aModelPickedJustBeforeLeavingStaysWithTheSession`) free of a dialog.
+- Server, verified on a hand-started 2.8.1 bench: the GET route returns the
+  stub's config inside the usual envelope, an unregistered name answers
+  `config:null`, and the old `POST /api/v1/client_configs` is a plain 404.
+- New `ModelTest` scenarios: `aModelSwitchThePolicyNamesWaitsForAConfirmation`
+  (a session with a message; picking Testkit Thinking shows the hint and the
+  warning, the chip stays on the old model until Continue, and the next prompt
+  reaches `testkit-think-model`) and `anEffortChangeShowsThePolicysHintFirst`
+  (thinking model picked in a fresh session, one prompt, then `high` shows the
+  hint and `low → high`, applies only on Continue and reaches the model). Both
+  fail with the old POST route (the new bench, the old `ModelsRepository`) and pass
+  with the GET.
+- `docs/server-api.md` → Client configs says what the app reads and what the
+  server asks the managed service; `docs/e2e-coverage.md` lists the two
+  scenarios and keeps only ticket 166 deferred.
+- Not covered by a scenario: Cancel in the dialogs, `new`/`all` session types,
+  and the effort descriptions, which show for the managed Kimi provider only
+  (out of scope: the bench has no such provider).

@@ -51,6 +51,71 @@ class ModelTest : E2eTest() {
         assertTrue("effort not sent: ${request.options}", request.options.toString().contains("high"))
     }
 
+    /** The bench's managed-services stub serves a `model_switch_confirm` rule for a switch
+     * to the thinking model in a session that has a message. */
+    @Test
+    fun aModelSwitchThePolicyNamesWaitsForAConfirmation() {
+        Bench.script(marker, say("An earlier answer"), say("Answered after the switch"))
+        openNewSession(null, "$marker start")
+        waitForText("An earlier answer")
+
+        openModelSheet()
+        compose.onAllNodes(hasText("Testkit Thinking") and hasClickAction()).onFirst().performClick()
+
+        waitForText("Switching to Testkit Thinking in this session may affect output quality")
+        waitForText("Testkit Thinking consumes about 2x the tokens")
+        assertTrue(
+            "switched before the confirmation",
+            compose.onAllNodes(hasContentDescription("Model: Testkit Thinking", substring = true))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        compose.onNodeWithText("Continue").performClick()
+        waitForDescription("Model: Testkit Thinking", substring = true)
+        pressBack()
+
+        send("$marker after the switch")
+
+        waitForText("Answered after the switch")
+        assertEquals("testkit-think-model", Bench.requests(marker).last().model)
+    }
+
+    /** The bench's `effort_switch_confirm` asks for a confirmation of any effort change
+     * in a session that has a message. */
+    @Test
+    fun anEffortChangeShowsThePolicysHintFirst() {
+        Bench.script(marker, say("A first answer"), say("Answered with more effort"))
+        openNewSession()
+        openModelSheet()
+        compose.onAllNodes(hasText("Testkit Thinking") and hasClickAction()).onFirst().performClick()
+        waitForDescription("Model: Testkit Thinking", substring = true)
+        pressBack()
+        send("$marker start")
+        waitForText("A first answer")
+
+        openModelSheet()
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasText("high") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasText("high") and hasClickAction()).onFirst().performClick()
+
+        waitForText("Switching thinking effort may invalidate the current prompt cache")
+        waitForText("low → high")
+        assertTrue(
+            "applied before the confirmation",
+            compose.onAllNodes(hasContentDescription("effort high", substring = true)).fetchSemanticsNodes().isEmpty(),
+        )
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+        pressBack()
+        waitForDescription("effort high", substring = true)
+
+        send("$marker think harder")
+
+        waitForText("Answered with more effort")
+        val request = Bench.requests(marker).last()
+        assertTrue("effort not sent: ${request.options}", request.options.toString().contains("high"))
+    }
+
     @Test
     fun aModelPickedJustBeforeLeavingStaysWithTheSession() {
         val id = openNewSession()

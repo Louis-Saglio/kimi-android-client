@@ -1,5 +1,6 @@
 package fr.louissaglio.kimi.android.data.chat
 
+import android.net.Uri
 import fr.louissaglio.kimi.android.data.network.ApiClient
 import fr.louissaglio.kimi.android.data.network.Envelope
 import fr.louissaglio.kimi.android.data.network.toAckResult
@@ -94,7 +95,7 @@ class ModelsRepository @Inject constructor(
         name: String,
         map: (ClientConfigDto) -> T,
     ): Result<T?> =
-        api.post(settings, "/api/v1/client_configs", api.jsonBody { put("name", name) }) { body ->
+        api.get(settings, "/api/v1/client-configs/${Uri.encode(name)}") { body ->
             api.json.decodeFromString<Envelope<ClientConfigData>>(body).toNullableResult()
                 .map { data -> data?.config?.let(map) }
         }

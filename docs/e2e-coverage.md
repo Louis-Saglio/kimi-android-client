@@ -109,6 +109,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 |---|---|---|
 | The chosen model and effort reach the model request | 017, 031, 032, 038, 107, 108 | ✅ `ModelTest` |
 | A model picked just before leaving the chat stays with the session | 227 | ✅ `ModelTest` |
+| A model switch the cloud policy names shows its hint and warning and waits for Continue; the next prompt reaches the new model | 167, 212 | ✅ `ModelTest` |
+| An effort change in a session with a message shows the effort policy's hint before it applies | 170, 212 | ✅ `ModelTest` |
 | The context ring shows the turn's usage | 041, 053, 161 | ✅ `ModelTest` |
 | An opened session shows its context fill before any prompt | 210 | ✅ `ModelTest` |
 | Compact from the menu: the pending divider, then the snackbar and the divider; the summary opens | 056, 130, 181, 201 | ✅ `ModelTest` |
@@ -136,7 +138,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Attach files and see them in history | 033, 034, 059, 063, 160 | Needs the system file picker; to drive with UiAutomator. |
 | Images from `session_media` | 104, 184 | Needs a tool that returns media (a Bash call that writes a small PNG, then `ReadMediaFile`, would do). |
 | Stalled socket, session-lock takeover | 152, 168, 169 | Need the bench to cut or restart the server. Tickets 194 (lose an answer) and 213 (restart) each bring a piece of it. Returning from the background, which reconnects inside one chat screen, is covered (`ChatTest`, `ApprovalTest`). |
-| Cloud-gated model guidance | 166, 167, 170 | 167 and 170: the bench's managed-services stub can serve the client configs, ticket 212. 166 needs a Kimi account's model metadata. |
+| Model-upgrade guidance | 166 | Needs a Kimi account's model metadata (`upgrade` in the catalog). The effort descriptions of 170 show for the managed Kimi provider only, which the bench does not have. |
 | "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
 
 ## Gaps found while covering

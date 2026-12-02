@@ -3547,9 +3547,16 @@ curl -s -H "Authorization: Bearer <token>" \
   http://127.0.0.1:58627/api/v1/client-configs/model_switch_confirm
 ```
 
-Two names are registered on 2.7.2: **`model_switch_confirm`** and
-**`effort_switch_confirm`**. The Android app still POSTs the 2.7.0-removed
-path (ticket 212).
+Two names are registered (2.7.2 through 2.8.1): **`model_switch_confirm`**
+and **`effort_switch_confirm`**. The app reads both with this GET
+(`ModelsRepository.fetchClientConfig`) each time the chat loads its model data;
+a failure or `config:null` means no policy and shows no error.
+
+Upstream, the server asks the managed service with
+`POST <KIMI_CODE_BASE_URL>/client_configs`, body `{"name": <name>}`, without
+credentials, and passes on the `config` of a `{"name", "config"}` answer
+(verified on 2.8.1). The end-to-end bench's managed-services stub answers it
+with one rule per config, gating sessions that have a message.
 
 ### `model_switch_confirm`
 

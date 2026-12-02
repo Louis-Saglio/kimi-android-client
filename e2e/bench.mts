@@ -133,10 +133,58 @@ function script(marker: string, steps: Step[]): void {
   lane.script(...steps.map(toStep));
 }
 
-// Kimi's managed services (client configs, session titles, feedback): a 404
-// reads as "not configured", which is what a server without a Kimi account sees.
-const services = createServer((req, res) => {
-  req.resume();
+// The client configs the managed service distributes, shaped like the live ones. Their
+// rules gate only sessions that already have a message ("old"), so a scenario that
+// picks in a fresh session meets no confirmation.
+const clientConfigs: Record<string, unknown> = {
+  model_switch_confirm: {
+    enable: true,
+    rules: [
+      {
+        from: '*',
+        to: ['testkit-think-model'],
+        session_type: 'old',
+        hint: { en: 'Switching to Testkit Thinking in this session may affect output quality' },
+        warning: { en: 'Testkit Thinking consumes about 2x the tokens' },
+      },
+    ],
+  },
+  effort_switch_confirm: {
+    descriptions: {
+      enable: true,
+      items: {
+        low: { en: 'Light reasoning for simple tasks' },
+        high: { en: 'Deeper reasoning for complex tasks' },
+      },
+    },
+    confirm: {
+      enable: true,
+      rules: [
+        {
+          from: '*',
+          to: '*',
+          session_type: 'old',
+          hint: { en: 'Switching thinking effort may invalidate the current prompt cache' },
+        },
+      ],
+    },
+  },
+};
+
+// Kimi's managed services. The server asks for a client config with
+// POST /client_configs {"name"}; everything else (session titles, feedback) answers
+// 404, which reads as "not configured", as on a server without a Kimi account.
+const services = createServer(async (req, res) => {
+  if (req.method === 'POST' && req.url === '/client_configs') {
+    const { name } = await bodyOf(req);
+    if (typeof name === 'string' && name in clientConfigs) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ name, config: clientConfigs[name] }));
+      return;
+    }
+  } else {
+    req.resume();
+  }
   res.writeHead(404, { 'content-type': 'application/json' });
   res.end('{"error":"not available on the bench"}');
 });
