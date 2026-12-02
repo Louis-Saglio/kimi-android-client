@@ -69,6 +69,7 @@ fun SubagentScreen(
     /** Called with the composer prefill; the page has no composer, so the nav host
      * pops back to the chat. */
     onContinueWithResume: (String) -> Unit = {},
+    onOpenCompactionSummary: (ChatItem.CompactionDivider) -> Unit = {},
     viewModel: SubagentViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -114,6 +115,7 @@ fun SubagentScreen(
         onOpenEditDiff = onNavigateToEditDiff,
         onOpenFileContent = onNavigateToFileContent,
         onContinueWithResume = onContinueWithResume,
+        onOpenCompactionSummary = onOpenCompactionSummary,
         onDetachToBackground = viewModel::onDetachToBackground,
         onRetry = viewModel::onRetry,
         onHistoryTopReached = viewModel::onHistoryTopReached,
@@ -140,6 +142,7 @@ internal fun SubagentContent(
     onOpenEditDiff: (toolCallId: String, payload: ToolPayload.Edit) -> Unit = { _, _ -> },
     onOpenFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
     onContinueWithResume: (String) -> Unit = {},
+    onOpenCompactionSummary: (ChatItem.CompactionDivider) -> Unit = {},
     onDetachToBackground: () -> Unit = {},
     onRetry: () -> Unit = {},
     onHistoryTopReached: () -> Unit = {},
@@ -242,6 +245,7 @@ internal fun SubagentContent(
                     onOpenEditDiff = onOpenEditDiff,
                     onOpenFileContent = onOpenFileContent,
                     onContinueSubagent = onContinueWithResume,
+                    onOpenCompactionSummary = onOpenCompactionSummary,
                     onImageClick = onImageClick,
                     loadImageBytes = loadImageBytes,
                     isLoadingMoreHistory = uiState.isLoadingMoreHistory,

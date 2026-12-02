@@ -426,8 +426,7 @@ private fun ChatContent(
     BackHandler(enabled = uiState.resolvedQuestionView != null) { onCloseResolvedQuestion() }
     // MessageList owns the LazyListState and scrolls to the newest row on each bump.
     var scrollToBottomTick by remember { mutableIntStateOf(0) }
-    // During a turn the server rejects a compact (40910); during a compaction it
-    // silently ignores it.
+    // The server refuses a compact (40910) during a turn and during a compaction.
     val canCompact = !uiState.isWorking && !uiState.isCompacting
     Scaffold(
         topBar = {
@@ -771,6 +770,7 @@ private fun ChatContentPreview() {
                         pending = false,
                         tokensBefore = 26_500,
                         tokensAfter = 386,
+                        compactedCount = 12,
                         summary = "The session pinned the retry fix and verified it with the test suite.",
                     ),
                     ChatItem.CompactionDivider(LIVE_COMPACTION_DIVIDER_ID, pending = true),

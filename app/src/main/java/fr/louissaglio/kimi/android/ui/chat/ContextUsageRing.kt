@@ -82,7 +82,7 @@ internal fun ContextUsageRing(
                     text = details,
                     color = if (isHigh) MaterialTheme.colorScheme.error else Color.Unspecified,
                 )
-                // No snackbar: the timeline's compacting divider gives the feedback.
+                // No snackbar: the chat's pending divider gives the feedback.
                 if (isHigh) {
                     Button(
                         onClick = {

@@ -20,11 +20,6 @@ class ConversationMapper @Inject constructor(
     fun toDomain(dto: TurnDto): Turn = Turn(
         turnId = dto.turnId,
         ordinal = dto.ordinal,
-        kind = when (dto.kind) {
-            "agent" -> Turn.Kind.Agent
-            "system" -> Turn.Kind.System
-            else -> Turn.Kind.Other
-        },
         running = dto.status == "running",
         outcome = outcome(dto.outcome),
         endReason = dto.endReason,
@@ -84,6 +79,15 @@ class ConversationMapper @Inject constructor(
                 interactionId = dto.interactionId,
                 startedAt = instant(dto.startedAt),
                 agentRefs = agentRefs(dto.agentRefs).orEmpty(),
+            )
+            "system" if dto.kind == "compaction" -> Item.Compaction(
+                itemId = id,
+                running = running,
+                outcome = outcome,
+                summary = dto.summary.orEmpty(),
+                tokensBefore = dto.tokensBefore,
+                tokensAfter = dto.tokensAfter,
+                compactedCount = dto.compactedCount,
             )
             else -> Item.Other(id, running, outcome, dto.type.orEmpty())
         }

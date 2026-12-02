@@ -58,7 +58,8 @@
   section says to discard them; the web client keeps them, and so does the app:
   a phone reconnects every time it comes back to the foreground), and
   `turns.failed` is kept as the agent's `loadFailure` until the next page, so a
-  screen opened after it shows the failure. `notice` frames are events (`observeNotices`). The state of left
+  screen opened after it shows the failure. `notice` frames are events (`observeNotices`), and so is a
+  compaction item an `item.ended` frame brings (`observeCompactions`; a page never emits one). The state of left
   sessions is bounded by an LRU: `ChatViewModel.onCleared` →
   `ChatRepository.releaseSession` → `SessionSocket.release` keeps the 5 most
   recently left sessions, so a recent session's ended task still shows on its
@@ -309,8 +310,8 @@
   missing-content state with back navigation. `CompactionSummaryStore` (ticket
   130) is the same hand-off for a done compaction divider's markdown (`CompactionSummary`
   route — dividerId only — `CompactionSummaryScreen`, no ViewModel): `MarkdownBody`
-  in a selectable scroll, the token delta in the top bar only when the live divider
-  carried it, the divider row chevroned only while a summary exists. First consumer: the Edit call's
+  in a selectable scroll, the counters the server sent (messages compacted, token
+  delta) in the top bar, the divider row chevroned only while a summary exists. First consumer: the Edit call's
   unified diff screen (`EditDiff` route — toolCallId only — plus `EditDiffScreen`/
   `EditDiffViewModel` in ui/chat), opened from parsed Edit rows on the chat and the
   sub-agent page alike; those rows never expand inline and carry the pencil glyph
@@ -477,7 +478,12 @@
   queued prompt starts and when a turn ends with no turn after it), the queued
   ones marked "Queued #N" by their position in that list; an echo the list no
   longer holds, active or queued, and the conversation does not carry was
-  withdrawn and goes. A `user_message` that activated skills shows them as
+  withdrawn and goes. A compaction is a `system` item: its row is the done
+  divider, which opens the summary; while the main agent's `agent` frame says
+  `compacting`, the ViewModel appends the pending divider after the rows, and a
+  compaction that ends while the chat is open (`observeCompactions`) shows the
+  "Context compacted" snackbar. A `compaction.cancelled` notice shows as a
+  snackbar, not as the banner. A `user_message` that activated skills shows them as
   `/skill:<name>` ahead of its text, as the web client does: the server strips
   the skill's instructions from the text. Older turns: when the list nears its
   top, `ChatRepository.loadOlderTurns` has `SessionSocket.loadOlder` read the 20

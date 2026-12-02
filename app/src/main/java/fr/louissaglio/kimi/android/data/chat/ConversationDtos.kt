@@ -14,7 +14,6 @@ import kotlinx.serialization.json.JsonObject
 data class TurnDto(
     @SerialName("turn_id") val turnId: String = "",
     val ordinal: Int = 0,
-    val kind: String = "",
     val status: String = "",
     val outcome: String? = null,
     @SerialName("end_reason") val endReason: String? = null,
@@ -78,6 +77,11 @@ data class ItemDto(
     @SerialName("interaction_id") val interactionId: String? = null,
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("agent_refs") val agentRefs: List<AgentRefDto>? = null,
+    val kind: String? = null,
+    val summary: String? = null,
+    @SerialName("tokens_before") val tokensBefore: Long? = null,
+    @SerialName("tokens_after") val tokensAfter: Long? = null,
+    @SerialName("compacted_count") val compactedCount: Int? = null,
 )
 
 @Serializable

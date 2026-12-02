@@ -25,6 +25,8 @@
 //   POST /session/<id>/prompt   {text} -> {} sends a prompt without waiting, as
 //                               another client (the web UI) would
 //   POST /session/<id>/<action> archive | restore | delete | cancel, as another client would
+//   POST /session/<id>/compact  compacts the session's context and waits until the
+//                               compaction's system turn is in its conversation
 //   GET  /session/<id>/approval waits until the session has a pending approval
 //                               -> {interactionId, action}
 //   POST /session/<id>/approval {decision?: "approved" | "rejected"} answers the
@@ -249,6 +251,23 @@ async function runTurn(id: string, text: string): Promise<void> {
   throw new Error(`the turn of "${text}" did not end`);
 }
 
+async function systemTurns(id: string): Promise<number> {
+  const { turns } = await api('GET', `/api/v1/sessions/${id}/agents/main/turns?page_size=200`);
+  return (turns as any[]).filter((t) => t.kind === 'system').length;
+}
+
+/** Compacts the session and waits until the compaction's system turn is recorded. */
+async function compact(id: string): Promise<void> {
+  const before = await systemTurns(id);
+  await api('POST', `/api/v1/sessions/${id}:compact`, {});
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    if ((await systemTurns(id)) > before) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`the compaction of session ${id} did not end`);
+}
+
 /** The session's oldest pending approval, once there is one. */
 async function pendingApproval(id: string): Promise<{ interaction_id: string; request: { action: string } }> {
   const deadline = Date.now() + 20_000;
@@ -279,6 +298,7 @@ const control = createServer(async (req, res) => {
     const prompt = url.pathname.match(/^\/session\/([^/]+)\/prompt$/);
     const action = url.pathname.match(/^\/session\/([^/]+)\/(archive|restore|delete|cancel)$/);
     const approval = url.pathname.match(/^\/session\/([^/]+)\/approval$/);
+    const compaction = url.pathname.match(/^\/session\/([^/]+)\/compact$/);
     if (req.method === 'GET' && url.pathname === '/bench') {
       send(res, 200, { serverUrl: `http://${deviceHost}:${serverPort}`, token, workspace, serverVersion });
     } else if (req.method === 'POST' && url.pathname === '/script') {
@@ -302,6 +322,9 @@ const control = createServer(async (req, res) => {
       send(res, 200, {});
     } else if (action && req.method === 'POST') {
       await api('POST', `/api/v1/sessions/${decodeURIComponent(action[1])}:${action[2]}`, {});
+      send(res, 200, {});
+    } else if (compaction && req.method === 'POST') {
+      await compact(decodeURIComponent(compaction[1]));
       send(res, 200, {});
     } else if (approval && req.method === 'GET') {
       const pending = await pendingApproval(decodeURIComponent(approval[1]));

@@ -8,7 +8,7 @@ import javax.inject.Singleton
 @Singleton
 class CompactionSummaryStore @Inject constructor() {
 
-    data class Entry(val summary: String, val tokensBefore: Long?, val tokensAfter: Long?)
+    data class Entry(val summary: String, val tokensBefore: Long?, val tokensAfter: Long?, val compactedCount: Int?)
 
     private val entries = mutableMapOf<String, Entry>()
 

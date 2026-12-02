@@ -92,6 +92,9 @@ class SessionSocket @Inject constructor(
         /** Replay-less: a notice nobody observes is dropped, as the server does. */
         val notices = MutableSharedFlow<SessionNotice>(extraBufferCapacity = NOTICE_BUFFER)
 
+        /** Replay-less, like [notices]. */
+        val compactions = MutableSharedFlow<LiveCompaction>(extraBufferCapacity = NOTICE_BUFFER)
+
         /** Replay-less: a watcher subscribes before it sends `task.watch`, so the tail
          * chunk that follows the reply is never missed. */
         val taskOutputs = MutableSharedFlow<TaskOutputChunk>(extraBufferCapacity = OUTPUT_BUFFER)
@@ -182,6 +185,8 @@ class SessionSocket @Inject constructor(
     }
 
     fun observeNotices(sessionId: String): Flow<SessionNotice> = sessionOf(sessionId).notices.asSharedFlow()
+
+    fun observeCompactions(sessionId: String): Flow<LiveCompaction> = sessionOf(sessionId).compactions.asSharedFlow()
 
     /**
      * Loads [agentId]'s conversation again after a failure: a failed session
@@ -630,6 +635,7 @@ class SessionSocket @Inject constructor(
             "item.started", "item.ended" -> decodeFlat<ItemFrame>(frame.type, text)?.let { itemFrame ->
                 val item = itemFrame.item?.let(conversations::item) ?: return null
                 session.applyConversation(itemFrame.agentId, ConversationFrame.ItemUpserted(itemFrame.turnId, item))
+                if (item is Item.Compaction && !item.running) session.compactions.tryEmit(LiveCompaction(itemFrame.agentId, item))
             }
             "item.updated" -> decodeFlat<ItemFrame>(frame.type, text)?.let { itemFrame ->
                 val itemId = itemFrame.itemId ?: return null

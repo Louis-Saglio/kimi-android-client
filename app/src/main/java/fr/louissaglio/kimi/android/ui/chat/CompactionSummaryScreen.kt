@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import fr.louissaglio.kimi.android.ui.common.formatTokenCount
 
 /** A null [entry] is a store miss: the process died with this screen on top. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,11 +43,10 @@ fun CompactionSummaryScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val before = entry?.tokensBefore
-                        val after = entry?.tokensAfter
-                        if (before != null && after != null) {
+                        val details = entry?.let { compactionDetails(it.compactedCount, it.tokensBefore, it.tokensAfter) }.orEmpty()
+                        if (details.isNotEmpty()) {
                             Text(
-                                text = "${formatTokenCount(before)} → ${formatTokenCount(after)} tokens",
+                                text = details.joinToString(" · "),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall,

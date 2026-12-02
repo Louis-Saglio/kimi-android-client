@@ -104,7 +104,10 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 |---|---|---|
 | The chosen model and effort reach the model request | 017, 031, 032, 038, 107, 108 | ✅ `ModelTest` |
 | The context ring shows the turn's usage | 041, 053, 161 | ✅ `ModelTest` |
-| Compact from the menu; the summary opens | 056, 130, 181 | ✅ `ModelTest` |
+| Compact from the menu: the pending divider, then the snackbar and the divider; the summary opens | 056, 130, 181, 201 | ✅ `ModelTest` |
+| A session compacted before it opened shows the divider with its counters; the summary opens | 201 | ✅ `ModelTest` |
+| Compact on a session without a message shows the server's 40910 message | 201 | ✅ `ModelTest` |
+| A compaction that fails clears the pending divider, says it did not finish and adds no divider | 201 | ✅ `ModelTest` |
 
 ## Todo list, background jobs, sub-agents
 
@@ -148,7 +151,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202); the session
-list and a few routes still speak 2.5.3. The suite passes 64 scenarios out of 72
-(7 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
+list and a few routes still speak 2.5.3. The suite passes 68 scenarios out of 75
+(6 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

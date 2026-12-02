@@ -5067,9 +5067,20 @@ trimmed):
   carried all three counters (`22395`/`23134`/`10` and `23282`/`23293`/`4`),
   and the header omitted `turn_number`.
 - A cancelled or failed compaction leaves nothing in the conversation and
-  pushes a `notice` frame with `code:"compaction.cancelled"` (example in
-  WebSocket → Session frames). No `compaction.started`/`.completed`/`.failed`
-  events exist.
+  pushes a `notice` frame with `code:"compaction.cancelled"`, then, when it
+  failed, an error notice with `code:"compaction.failed"` (examples in
+  WebSocket → Session frames; 2.8.1 bench, 2026-12-02: the model request
+  failed with HTTP 400, not retried). No `compaction.started`/`.completed`/
+  `.failed` events exist.
+- **No HTTP route cancels a compaction.** `POST :cancel` during a compaction
+  (its model request held, 2.8.1 bench, 2026-12-02) answered
+  `{"cancelled":false}` and the compaction completed once the request was let
+  go. The server cancels a compaction only from its own TUI or when the agent
+  is removed. The app does not offer to stop one.
+- **The counters persist (2.8.1 bench, 2026-12-02).** The system item read back
+  from a later `turns` frame and from `GET .../agents/main/turns` carried the
+  same `summary`, `tokens_before`, `tokens_after` and `compacted_count` as the
+  live `item.ended`.
 - A compaction that completes in the middle of a running turn is placed inside
   that turn as a system turn; an idle-session compaction is a turn of its own.
 
@@ -6043,8 +6054,18 @@ offset. The first chunk is the tail (32 KiB default) after `since_offset`;
  "session_id":"session_…","agent_id":"main","event_created_at":"…"}
 ```
 
-A failed compaction's shape is source-derived (not triggered this run):
-`{"type":"notice","level":"error","title":"…","code":"compaction.cancelled"}`.
+A compaction that did not finish sends a warning (2.8.1 bench, 2026-12-02: a
+compaction whose model request failed with HTTP 400):
+
+```json
+{"type":"notice","level":"warning","title":"Context compaction did not finish",
+ "code":"compaction.cancelled","session_id":"session_…","agent_id":"main",
+ "event_created_at":"…"}
+```
+
+A failed one then sends an error notice, `code:"compaction.failed"`, whose
+`title` is the error (`"APIStatusError: testkit error 400"`) and `detail` a
+JSON text.
 Notices are not replayed on subscribe, with one exception: since 2.7.3 a
 session whose saved model is no longer configured gets a **subscribe-time**
 warning, sent once per `subscribe` right after its
@@ -6288,6 +6309,19 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-02 probes on `2.8.1` through the end-to-end bench, compaction: a
+  `{}` compaction gave `agent` (`compacting:true`), `turn.started` (kind
+  `system`, `status:"ended"`, no `turn_number`), one `item.ended` (`type:
+  "system"`, `kind:"compaction"`, `trigger:"manual"`, `summary`,
+  `tokens_before`, `tokens_after`, `compacted_count`), `turn.ended`, `agent`
+  (`compacting:false`); a later `turns` frame and the REST page held the same
+  system turn and item. `:cancel` during a held compaction answered
+  `cancelled:false` and stopped nothing. A compaction whose model request
+  failed with HTTP 400 sent `notice` `compaction.cancelled` (warning, "Context
+  compaction did not finish"), `notice` `compaction.failed` (error), then
+  `compacting:false`. `:compact` on a session without a message answered
+  `40910` "No messages to compact in current history."
 
 - 2026-12-02 probes on `2.8.1` through the end-to-end bench, sub-agents: a
   foreground `Agent` call (`item.updated` `set:{agent_refs:[{agent_id,

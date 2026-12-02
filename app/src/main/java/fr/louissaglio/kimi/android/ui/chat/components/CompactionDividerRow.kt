@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.louissaglio.kimi.android.ui.common.formatTokenCount
 
-/** The server does not persist the token counts, so rows rebuilt from history show none. */
 @Composable
 internal fun CompactionDividerRow(
     item: ChatItem.CompactionDivider,
@@ -56,11 +55,14 @@ internal fun CompactionDividerRow(
 
 internal fun dividerLabel(item: ChatItem.CompactionDivider): String {
     if (item.pending) return "Compacting context…"
-    val before = item.tokensBefore
-    val after = item.tokensAfter
-    return if (before != null && after != null) {
-        "Context compacted (${formatTokenCount(before)} → ${formatTokenCount(after)} tokens)"
-    } else {
-        "Context compacted"
+    val details = compactionDetails(item.compactedCount, item.tokensBefore, item.tokensAfter)
+    return if (details.isEmpty()) "Context compacted" else "Context compacted (${details.joinToString(", ")})"
+}
+
+/** What the server reported of a compaction, empty when it sent no counter. */
+internal fun compactionDetails(compactedCount: Int?, tokensBefore: Long?, tokensAfter: Long?): List<String> = buildList {
+    compactedCount?.let { add(if (it == 1) "1 message" else "$it messages") }
+    if (tokensBefore != null && tokensAfter != null) {
+        add("${formatTokenCount(tokensBefore)} → ${formatTokenCount(tokensAfter)} tokens")
     }
 }

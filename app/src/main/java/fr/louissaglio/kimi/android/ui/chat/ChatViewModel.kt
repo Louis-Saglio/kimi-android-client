@@ -181,7 +181,7 @@ class ChatViewModel @Inject constructor(
         val swarmMembers: Map<String, List<SwarmMember>> = emptyMap(),
         /** Sub-agent id → its spawn description, which the cards' sub-agent badge shows. */
         val subagentNames: Map<String, String> = emptyMap(),
-        /** Gates Compact: a second compaction is a silent no-op on the server. */
+        /** The main agent's `compacting`: the server refuses Compact while it is true. */
         val isCompacting: Boolean = false,
     ) {
         val sessionLabel: String
@@ -285,8 +285,14 @@ class ChatViewModel @Inject constructor(
 
         data class OpenAttachmentFailed(override val message: String) : Effect
 
-        /** The server's own message, e.g. 40910 for an empty session. */
+        /** The server's own message: a 40910 refusal, or the title of the notice of a
+         * compaction that did not finish. */
         data class CompactionFailed(override val message: String) : Effect
+
+        /** A compaction ended while the chat was open. */
+        data object ContextCompacted : Effect {
+            override val message: String get() = "Context compacted"
+        }
 
         /** Nothing changed: the job is still running. */
         data class JobCancelFailed(override val message: String) : Effect
@@ -397,13 +403,16 @@ class ChatViewModel @Inject constructor(
     /** The queued prompts in queue order, as `GET .../prompts` last listed them. */
     private val queuedPromptIds = MutableStateFlow<List<String>>(emptyList())
 
+    /** The main agent's `compacting`, as last received. */
+    private val compacting = MutableStateFlow(false)
+
     private val conversationRows = ConversationRows()
 
     private val swarmRosters = SwarmRosters()
 
     init {
         viewModelScope.launch {
-            combine(conversation.filterNotNull(), tasks, echoes, queuedPromptIds, ::RowsInput)
+            combine(conversation.filterNotNull(), tasks, echoes, queuedPromptIds, compacting, ::RowsInput)
                 .throttleLatest(ROWS_INTERVAL_MILLIS)
                 .map(::rowsOf)
                 .flowOn(rowsDispatcher)
@@ -416,20 +425,21 @@ class ChatViewModel @Inject constructor(
         val tasks: Collection<TaskState>,
         val echoes: List<PromptEcho>,
         val queue: List<String>,
+        val compacting: Boolean,
     )
 
     /** Runs on [rowsDispatcher], one input at a time. Returns the rows and the members
-     * of each swarm call. */
+     * of each swarm call. The conversation holds no running compaction: its pending
+     * divider follows the agent's status. */
     private fun rowsOf(input: RowsInput): Pair<List<ChatItem>, Map<String, List<SwarmMember>>> {
         val swarms = swarmRosters.byCall(AgentState(conversation = input.conversation, tasks = input.tasks.associateBy { it.taskId }))
         val rows = conversationRows.rows(input.conversation, input.tasks)
-        if (input.echoes.isEmpty()) return rows to swarms
-        val carried = input.conversation.promptIds()
-        val pending = input.echoes.filter { it.promptId !in carried }
-        if (pending.isEmpty()) return rows to swarms
-        return rows + pending.map { echo ->
+        val carried = if (input.echoes.isEmpty()) emptySet() else input.conversation.promptIds()
+        val echoRows = input.echoes.filter { it.promptId !in carried }.map { echo ->
             echo.row.copy(queued = input.queue.indexOf(echo.promptId).takeIf { it >= 0 }?.plus(1))
-        } to swarms
+        }
+        val pendingDivider = listOfNotNull(ChatItem.CompactionDivider(LIVE_COMPACTION_DIVIDER_ID, pending = true).takeIf { input.compacting })
+        return rows + echoRows + pendingDivider to swarms
     }
 
     /** The session's connection is held while the screen is started. */
@@ -474,7 +484,16 @@ class ChatViewModel @Inject constructor(
         // Subscribed before the connection opens: a notice is not sent again.
         launch(start = CoroutineStart.UNDISPATCHED) {
             chatRepository.observeNotices(sessionId).collect { notice ->
-                if (notice.agentId == MAIN_AGENT_ID) uiState.update { it.copy(notice = notice) }
+                when {
+                    notice.agentId != MAIN_AGENT_ID -> Unit
+                    notice.code == COMPACTION_CANCELLED_NOTICE -> _effects.send(Effect.CompactionFailed(notice.title))
+                    else -> uiState.update { it.copy(notice = notice) }
+                }
+            }
+        }
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            chatRepository.observeCompactions(sessionId).collect { live ->
+                if (live.agentId == MAIN_AGENT_ID) _effects.send(Effect.ContextCompacted)
             }
         }
         // Queue changes are not pushed: what was queued while away is read again.
@@ -533,6 +552,7 @@ class ChatViewModel @Inject constructor(
 
     private suspend fun onAgentStatus(status: AgentStatus?) {
         if (status == null) return
+        compacting.value = status.compacting
         uiState.update {
             it.copy(
                 agentActiveSince = if (status.running) it.agentActiveSince ?: Instant.now() else null,
@@ -699,16 +719,15 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * POSTs `:compact`. No-ops while a turn runs or a compaction is in progress: the
-     * server rejects the former (40910) and silently ignores the latter. The compacting
-     * state is set on the ack and follows the `agent` frame after.
+     * POSTs `:compact`; the server refuses it (40910) while a turn runs or a compaction
+     * is in progress. Nothing is set on the ACK: the compacting state follows the
+     * `agent` frame, which can already have said the compaction ended.
      */
     fun onCompact() {
         val state = uiState.value
         if (state.isWorking || state.isCompacting) return
         viewModelScope.launch {
             chatRepository.compact(settingsRepository.current(), sessionId)
-                .onSuccess { uiState.update { it.copy(isCompacting = true) } }
                 .onFailure { error -> _effects.send(Effect.CompactionFailed(error.toUserMessage())) }
         }
     }
@@ -796,6 +815,10 @@ class ChatViewModel @Inject constructor(
         }
     }
 }
+
+/** The notice of a compaction that did not finish: cancelled, or failed (an error notice
+ * follows). */
+private const val COMPACTION_CANCELLED_NOTICE = "compaction.cancelled"
 
 /** The prompt ids of every user input the conversation holds. */
 private fun Conversation.promptIds(): Set<String> = buildSet {

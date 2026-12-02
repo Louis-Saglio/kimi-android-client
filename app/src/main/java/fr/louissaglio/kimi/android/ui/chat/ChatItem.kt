@@ -65,13 +65,13 @@ sealed interface ChatItem {
         constructor(tool: ToolActivity) : this(tool.id, listOf(tool))
     }
 
-    /** Only live rows carry token counts: history does not persist them. [summary] is
-     * null only while [pending]. */
+    /** [summary] is null only while [pending]. The server can leave out any counter. */
     data class CompactionDivider(
         override val id: String,
         val pending: Boolean,
         val tokensBefore: Long? = null,
         val tokensAfter: Long? = null,
+        val compactedCount: Int? = null,
         val summary: String? = null,
     ) : ChatItem
 
@@ -80,8 +80,7 @@ sealed interface ChatItem {
     data class TurnEnd(override val id: String, val label: String) : ChatItem
 }
 
-/** One constant: the server runs one compaction per session at a time, and a new run
- * resets the previous run's row in place. */
+/** The pending divider's: the server runs one compaction per session at a time. */
 const val LIVE_COMPACTION_DIVIDER_ID = "compaction_live"
 
 const val TURN_END_ROW_ID = "turn_end"

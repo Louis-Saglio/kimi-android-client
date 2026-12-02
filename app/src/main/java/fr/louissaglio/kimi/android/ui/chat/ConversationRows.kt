@@ -26,7 +26,7 @@ import kotlinx.serialization.json.contentOrNull
  * The chat rows of a conversation. Row keys are item ids, stable while an item
  * streams. A reasoning item shares the row of the reply that follows it, under the
  * reasoning's id. Consecutive tool calls of a turn share one group; `TodoList` calls,
- * notifications and system items render no row.
+ * notifications and system items other than a compaction render no row.
  *
  * Not thread-safe: one instance serves one flow of conversations. A tool call whose
  * item did not change since the previous call reuses its row instead of being
@@ -51,7 +51,6 @@ class ConversationRows {
         val rows = ArrayList<ChatItem>()
         val reused = HashMap<String, CachedTool>()
         for (turn in conversation.turns) {
-            if (turn.kind == Turn.Kind.System) continue
             var thinkingId: String? = null
             val thinking = StringBuilder()
             var group: MutableList<ChatItem.ToolActivity>? = null
@@ -100,6 +99,18 @@ class ConversationRows {
                         }
                         reused[item.itemId] = CachedTool(item, turn.running, spawnTask, row)
                         (group ?: mutableListOf<ChatItem.ToolActivity>().also { group = it }).add(row)
+                    }
+                    is Item.Compaction -> {
+                        closeGroup()
+                        flushThinking()
+                        rows += ChatItem.CompactionDivider(
+                            id = item.itemId,
+                            pending = false,
+                            tokensBefore = item.tokensBefore,
+                            tokensAfter = item.tokensAfter,
+                            compactedCount = item.compactedCount,
+                            summary = item.summary,
+                        )
                     }
                     is Item.Other -> Unit
                 }

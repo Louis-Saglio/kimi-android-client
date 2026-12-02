@@ -4,15 +4,19 @@ import android.view.KeyEvent
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.louissaglio.kimi.android.e2e.Model.hold
+import fr.louissaglio.kimi.android.e2e.Model.httpError
 import fr.louissaglio.kimi.android.e2e.Model.say
 import fr.louissaglio.kimi.android.e2e.Model.withUsage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,17 +67,70 @@ class ModelTest : E2eTest() {
 
     @Test
     fun compactingTheSessionOpensItsSummary() {
-        Bench.script(marker, say("Some history to compact"), say("Summary of $marker so far"))
+        Bench.script(marker, say("Some history to compact"), hold("$marker-summary", 0, say("Summary of $marker so far")))
         openNewSession()
         send("$marker build some history")
         waitForText("Some history to compact")
 
-        compose.onNodeWithContentDescription("Session options").performClick()
-        compose.onNodeWithText("Compact session").performClick()
+        compactFromTheMenu()
 
+        Bench.awaitHold("$marker-summary")
+        waitForText("Compacting context…")
+        Bench.releaseHold("$marker-summary")
+        waitForText("Context compacted", substring = false)
+        waitUntilGone("Compacting context…")
         waitForDescription("Open compaction summary")
         compose.onNodeWithContentDescription("Open compaction summary").performClick()
         waitForText("Summary of $marker so far")
+    }
+
+    @Test
+    fun aSessionCompactedBeforeItOpenedShowsItsSummary() {
+        Bench.script(marker, say("History from before"), say("Summary of $marker from before"))
+        val id = Bench.createSession(prompts = listOf("$marker build some history"))
+        Bench.compact(id)
+
+        App.openSession(id)
+
+        waitForDescription("Open compaction summary")
+        // The divider carries the server's counters.
+        waitForText("tokens)")
+        // The snackbar is for a compaction that ends while the chat is open.
+        assertFalse(isShown("Context compacted", exact = true))
+        compose.onNodeWithContentDescription("Open compaction summary").performClick()
+        waitForText("Summary of $marker from before")
+    }
+
+    @Test
+    fun compactingASessionWithoutAMessageShowsTheServersRefusal() {
+        openNewSession()
+
+        compactFromTheMenu()
+
+        waitForText("No messages to compact in current history.")
+        assertFalse(isShown("Compacting context…"))
+    }
+
+    @Test
+    fun aCompactionThatFailsSaysSoAndAddsNoDivider() {
+        Bench.script(marker, say("History to compact"), hold("$marker-summary", 0, httpError(400)))
+        openNewSession(null, "$marker build some history")
+        waitForText("History to compact")
+
+        compactFromTheMenu()
+
+        Bench.awaitHold("$marker-summary")
+        waitForText("Compacting context…")
+        Bench.releaseHold("$marker-summary")
+        waitForText("Context compaction did not finish")
+        waitUntilGone("Compacting context…")
+        assertFalse(isShown("Context compacted"))
+        assertTrue(compose.onAllNodesWithContentDescription("Open compaction summary").fetchSemanticsNodes().isEmpty())
+    }
+
+    private fun compactFromTheMenu() {
+        compose.onNodeWithContentDescription("Session options").performClick()
+        compose.onNodeWithText("Compact session").performClick()
     }
 
     private fun openModelSheet() {

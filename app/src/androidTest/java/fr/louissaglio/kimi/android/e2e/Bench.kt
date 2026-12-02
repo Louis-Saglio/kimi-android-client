@@ -63,6 +63,12 @@ object Bench {
         call("POST", "/session/$sessionId/$action", JSONObject())
     }
 
+    /** Compacts [sessionId] as another client would and returns once the compaction is
+     * in its conversation. Script the summary as the next reply of the session's prompt. */
+    fun compact(sessionId: String) {
+        call("POST", "/session/$sessionId/compact", JSONObject())
+    }
+
     /** Blocks until [sessionId] waits for an approval; returns its interaction id. */
     fun awaitApproval(sessionId: String): String =
         JSONObject(call("GET", "/session/$sessionId/approval")).getString("interactionId")

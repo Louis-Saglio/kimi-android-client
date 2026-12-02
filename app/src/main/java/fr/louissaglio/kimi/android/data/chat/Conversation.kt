@@ -15,7 +15,6 @@ data class Conversation(
 data class Turn(
     val turnId: String,
     val ordinal: Int,
-    val kind: Kind,
     val running: Boolean,
     val outcome: Outcome? = null,
     val endReason: String? = null,
@@ -28,8 +27,6 @@ data class Turn(
     val steps: List<TurnStep> = emptyList(),
     val items: List<Item> = emptyList(),
 ) {
-    enum class Kind { Agent, System, Other }
-
     enum class Outcome { Completed, Interrupted, Failed, Other }
 
     /** Ended early: cancelled, or failed. */
@@ -114,7 +111,19 @@ sealed interface Item {
         val agentRefs: List<AgentRef> = emptyList(),
     ) : Item
 
-    /** `notification`, `system` and any type this app does not render. */
+    /** A `system` item of kind `compaction`. Each counter can be absent. */
+    data class Compaction(
+        override val itemId: String,
+        override val running: Boolean,
+        override val outcome: Turn.Outcome?,
+        val summary: String,
+        val tokensBefore: Long? = null,
+        val tokensAfter: Long? = null,
+        val compactedCount: Int? = null,
+    ) : Item
+
+    /** `notification`, a `system` item of another kind and any type this app does not
+     * render. */
     data class Other(
         override val itemId: String,
         override val running: Boolean,
@@ -311,6 +320,7 @@ private fun Item.patched(patch: ItemPatch): Item {
             startedAt = patch.startedAt ?: startedAt,
             agentRefs = patch.agentRefs ?: agentRefs,
         )
+        is Item.Compaction -> copy(running = running, outcome = outcome)
         is Item.Other -> copy(running = running, outcome = outcome)
     }
 }

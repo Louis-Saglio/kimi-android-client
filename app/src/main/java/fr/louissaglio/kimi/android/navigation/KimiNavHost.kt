@@ -14,6 +14,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
+import fr.louissaglio.kimi.android.ui.chat.ChatItem
 import fr.louissaglio.kimi.android.ui.chat.ChatScreen
 import fr.louissaglio.kimi.android.ui.chat.CompactionSummaryScreen
 import fr.louissaglio.kimi.android.ui.chat.CompactionSummaryStore
@@ -112,6 +113,24 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
         }
         activity?.addOnNewIntentListener(onLink)
         onDispose { activity?.removeOnNewIntentListener(onLink) }
+    }
+    val openCompactionSummary: (ChatItem.CompactionDivider) -> Unit = remember(navController, compactionSummaryStore) {
+        { divider ->
+            divider.summary?.let { summary ->
+                compactionSummaryStore.put(
+                    divider.id,
+                    CompactionSummaryStore.Entry(
+                        summary = summary,
+                        tokensBefore = divider.tokensBefore,
+                        tokensAfter = divider.tokensAfter,
+                        compactedCount = divider.compactedCount,
+                    ),
+                )
+                navController.navigate(CompactionSummary(divider.id)) {
+                    launchSingleTop = true
+                }
+            }
+        }
     }
     NavHost(navController = navController, startDestination = Sessions) {
         composable<Sessions>(deepLinks = listOf(navDeepLink { uriPattern = SESSIONS_LINK })) { entry ->
@@ -216,21 +235,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                         launchSingleTop = true
                     }
                 },
-                onOpenCompactionSummary = { divider ->
-                    divider.summary?.let { summary ->
-                        compactionSummaryStore.put(
-                            divider.id,
-                            CompactionSummaryStore.Entry(
-                                summary = summary,
-                                tokensBefore = divider.tokensBefore,
-                                tokensAfter = divider.tokensAfter,
-                            ),
-                        )
-                        navController.navigate(CompactionSummary(divider.id)) {
-                            launchSingleTop = true
-                        }
-                    }
-                },
+                onOpenCompactionSummary = openCompactionSummary,
             )
         }
         composable<Subagent> { entry ->
@@ -268,6 +273,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                     navController.previousBackStackEntry?.savedStateHandle?.set(KEY_RESUME_PREFILL, prefill)
                     navController.popBackStack()
                 },
+                onOpenCompactionSummary = openCompactionSummary,
             )
         }
         composable<JobDetail> {
