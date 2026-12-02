@@ -64,6 +64,8 @@ internal fun MessageList(
     /** Called with the composer prefill: the hint's suggested `Agent(resume=…)` call. */
     onContinueSubagent: (String) -> Unit = {},
     onOpenCompactionSummary: (ChatItem.CompactionDivider) -> Unit = {},
+    onContinueTurn: () -> Unit = {},
+    isContinuing: Boolean = false,
     isLoadingMoreHistory: Boolean = false,
     onHistoryTopReached: () -> Unit = {},
     /** Bumped on send: jumps to the tail even when the reader has scrolled up. */
@@ -139,7 +141,7 @@ internal fun MessageList(
                         )
                     is ChatItem.CompactionDivider ->
                         CompactionDividerRow(item, onOpenSummary = { onOpenCompactionSummary(item) })
-                    is ChatItem.TurnEnd -> TurnEndFooter(item.label)
+                    is ChatItem.TurnEnd -> TurnEndFooter(item, continueEnabled = !isContinuing, onContinue = onContinueTurn)
                     // The row function produces no bare rows; they stay renderable for previews.
                     is ChatItem.ToolActivity ->
                         ToolRow(

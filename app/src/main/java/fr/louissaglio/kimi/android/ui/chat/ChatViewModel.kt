@@ -120,8 +120,11 @@ class ChatViewModel @Inject constructor(
         val sessionTitle: String? = null,
         /** Null when the server sent no cwd. */
         val sessionCwd: String? = null,
-        /** A turn runs, or a sent prompt waits for its turn to start. */
+        /** A turn runs, or a sent prompt or a continue waits for its turn to start. */
         val isWorking: Boolean = false,
+        /** A continue was posted and its turn has not started yet: the footer's Continue
+         * is disabled. */
+        val isContinuing: Boolean = false,
         val isReconnecting: Boolean = false,
         val stepRetry: StepRetry? = null,
         /** When this screen saw the main agent become busy; null while idle. */
@@ -270,6 +273,10 @@ class ChatViewModel @Inject constructor(
         /** The turn is still running; the Stop action stays available. */
         data class StopFailed(override val message: String) : Effect
 
+        /** The server's message (40940 nothing to continue, 40901 busy); the footer
+         * still offers Continue. */
+        data class ContinueFailed(override val message: String) : Effect
+
         /** The card stays up: the request is still pending. */
         data class ApprovalFailed(override val message: String) : Effect
 
@@ -408,7 +415,7 @@ class ChatViewModel @Inject constructor(
     /** The main agent's `compacting`, as last received. */
     private val compacting = MutableStateFlow(false)
 
-    private val conversationRows = ConversationRows()
+    private val conversationRows = ConversationRows(offersContinue = true)
 
     private val swarmRosters = SwarmRosters()
 
@@ -571,9 +578,12 @@ class ChatViewModel @Inject constructor(
 
     /** The working state, the retry line and the running tool, from the running turn
      * and the prompts sent but not started yet. A turn that ended into the next one
-     * keeps the chat working until that one starts. */
+     * keeps the chat working until that one starts, and so does a continued turn: the
+     * continue is over once another turn is the last one. */
     private fun refreshTurnState() {
         val last = conversation.value?.turns?.lastOrNull()
+        if (last?.turnId != continuedTurnId) continuedTurnId = null
+        val continuing = continuedTurnId != null
         val turn = last?.takeIf { it.running }
         val chained = last?.takeIf { it.continuesWithNextTurn }
         val queued = queuedPromptIds.value
@@ -581,7 +591,8 @@ class ChatViewModel @Inject constructor(
         val tool = turn?.items?.lastOrNull { it is Item.ToolCall && it.running } as? Item.ToolCall
         uiState.update {
             it.copy(
-                isWorking = turn != null || chained != null || waiting,
+                isWorking = turn != null || chained != null || waiting || continuing,
+                isContinuing = continuing,
                 stepRetry = turn?.retry?.let { retry -> StepRetry(retry.nextAttempt, retry.maxAttempts, retry.errorMessage) },
                 runningTool = tool?.let { running ->
                     RunningTool(running.name, running.startedAt ?: turn.startedAt ?: Instant.now())
@@ -723,6 +734,26 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             chatRepository.cancelTurn(settingsRepository.current(), sessionId)
                 .onFailure { error -> _effects.send(Effect.StopFailed(error.toUserMessage())) }
+        }
+    }
+
+    /** The stopped turn a continue was posted for, while it is still the last turn. */
+    private var continuedTurnId: String? = null
+
+    /** The resumed turn arrives with the conversation; no prompt echo is added, since
+     * the server opens it without a `user_message`. */
+    fun onContinueTurn() {
+        val last = conversation.value?.turns?.lastOrNull() ?: return
+        if (continuedTurnId != null || !last.continuable) return
+        continuedTurnId = last.turnId
+        refreshTurnState()
+        viewModelScope.launch {
+            chatRepository.continueSession(settingsRepository.current(), sessionId)
+                .onFailure { error ->
+                    if (continuedTurnId == last.turnId) continuedTurnId = null
+                    refreshTurnState()
+                    _effects.send(Effect.ContinueFailed(error.toUserMessage()))
+                }
         }
     }
 

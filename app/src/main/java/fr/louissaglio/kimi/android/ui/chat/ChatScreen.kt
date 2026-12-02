@@ -204,6 +204,7 @@ fun ChatScreen(
     }
     val onQuestionRowTapped = remember(viewModel) { viewModel::onQuestionRowTapped }
     val onHistoryTopReached = remember(viewModel) { viewModel::onHistoryTopReached }
+    val onContinueTurn = remember(viewModel) { viewModel::onContinueTurn }
     ChatContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
@@ -211,6 +212,7 @@ fun ChatScreen(
         onRetry = viewModel::onRetry,
         onDismissNotice = viewModel::onDismissNotice,
         onHistoryTopReached = onHistoryTopReached,
+        onContinueTurn = onContinueTurn,
         onInputChange = viewModel::onInputChange,
         onSend = viewModel::onSend,
         onStop = viewModel::onStop,
@@ -378,6 +380,7 @@ private fun ChatContent(
     onRetry: () -> Unit,
     onDismissNotice: () -> Unit = {},
     onHistoryTopReached: () -> Unit = {},
+    onContinueTurn: () -> Unit = {},
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -633,6 +636,8 @@ private fun ChatContent(
                     onOpenSwarm = onOpenSwarm,
                     isLoadingMoreHistory = uiState.isLoadingMoreHistory,
                     onHistoryTopReached = onHistoryTopReached,
+                    onContinueTurn = onContinueTurn,
+                    isContinuing = uiState.isContinuing,
                     scrollToBottomTick = scrollToBottomTick,
                 )
             }

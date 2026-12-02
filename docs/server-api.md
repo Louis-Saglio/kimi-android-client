@@ -3847,6 +3847,20 @@ none (send `{}` or no body). Answers:
   interrupted turn).
 - There is no body field for a new instruction: to say something new, send a
   prompt; `:continue` only re-opens the model loop.
+- The server checks the latest turn of kind `agent` (a `system` turn after it
+  is skipped) and also answers `40940` when a prompt it rejected follows that
+  turn. The continuation's model request carries the
+  `<system-reminder>`-wrapped text "No new user message was sent. Continue the
+  interrupted work from where it stopped; do not repeat steps that already
+  completed." (2.8.1 bundle).
+
+The app offers "Continue" in the footer of the chat's last turn when that turn
+ended `interrupted`, or `failed` with an `end_reason` other than `blocked`,
+from the live `turn.ended` or the `turns` page alike; sub-agent pages never
+offer it. It posts `{}`, adds no prompt echo, and keeps the action disabled
+(and the composer working) from the tap until a newer turn replaces the
+stopped one. A failing envelope (`40940`, `40901`) shows its `msg` in the
+snackbar and leaves the action in place.
 
 ### Delete — `POST /api/v1/sessions/{id}:delete`
 
@@ -6365,6 +6379,16 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-02 on `2.8.1` through the end-to-end bench (`TurnTest`), `:continue`:
+  after a Stop (`:cancel`) mid-reply, and after a `:cancel` from another client
+  before the app opened the session, `POST :continue {}` answered
+  `{"continued":true}`; the model then received a second request on the same
+  conversation whose user texts since the model's last reply held only the
+  hidden reminder (the bench strips it, leaving none), and its reply streamed into a
+  new turn with no `user_message`, so no user bubble was added. The
+  continuation that completed left no footer. `40940` and `40901` were not
+  re-probed.
 
 - 2026-12-02 probe on `2.8.1` through the end-to-end bench, a removed model:
   a session whose prompt named `testkit-think` (its `agent` frame then read

@@ -148,6 +148,11 @@ class ChatRepository @Inject constructor(
     suspend fun cancelTurn(settings: ServerSettings, sessionId: String): Result<Unit> =
         chatApi.cancelTurn(settings, sessionId)
 
+    /** The new turn arrives with the conversation. */
+    suspend fun continueSession(settings: ServerSettings, sessionId: String): Result<Unit> =
+        chatApi.continueSession(settings, sessionId)
+            .onSuccess { activity.record(sessionId) }
+
     /** Like [answerQuestion] and [dismissQuestion], the pending UI clears only when the
      * `ended` `interaction` frame arrives over the WebSocket. */
     suspend fun postApprovalDecision(

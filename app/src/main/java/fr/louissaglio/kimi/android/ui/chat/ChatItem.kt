@@ -79,8 +79,9 @@ sealed interface ChatItem {
     ) : ChatItem
 
     /** Closes a turn that stopped early. Only the newest such turn carries one, reset
-     * in place; the next turn.started removes it. */
-    data class TurnEnd(override val id: String, val label: String) : ChatItem
+     * in place; the next turn.started removes it. [continuable]: the footer offers to
+     * resume the turn. */
+    data class TurnEnd(override val id: String, val label: String, val continuable: Boolean = false) : ChatItem
 }
 
 /** The pending divider's: the server runs one compaction per session at a time. */

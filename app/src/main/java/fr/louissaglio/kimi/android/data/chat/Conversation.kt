@@ -34,12 +34,17 @@ data class Turn(
     val stoppedEarly: Boolean
         get() = !running && (outcome == Outcome.Interrupted || outcome == Outcome.Failed)
 
+    /** The session's `:continue` resumes it, when it is the main agent's latest turn. */
+    val continuable: Boolean
+        get() = !running && (outcome == Outcome.Interrupted || (outcome == Outcome.Failed && endReason != END_REASON_BLOCKED))
+
     /** Ended, and the agent opens the next turn at once: the work goes on. */
     val continuesWithNextTurn: Boolean
         get() = !running && continuation == CONTINUATION_TURN
 }
 
 private const val CONTINUATION_TURN = "turn"
+private const val END_REASON_BLOCKED = "blocked"
 
 data class TurnStep(
     val index: Int,

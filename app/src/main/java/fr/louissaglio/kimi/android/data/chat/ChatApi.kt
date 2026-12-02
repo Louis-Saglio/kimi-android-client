@@ -168,6 +168,14 @@ class ChatApi @Inject constructor(
             api.json.decodeFromString<Envelope<CancelData>>(body).toResult().map { }
         }
 
+    /** Resumes the main agent's latest turn when it ended interrupted or failed. The
+     * resumed work arrives as a new turn on the conversation, opened without a
+     * `user_message`. 40940: no such turn; 40901: the session is busy. */
+    suspend fun continueSession(settings: ServerSettings, sessionId: String): Result<Unit> =
+        api.post(settings, "/api/v1/sessions/$sessionId:continue", api.jsonBody {}) { body ->
+            api.json.decodeFromString<Envelope<JsonObject>>(body).toAckResult()
+        }
+
     /** Success only confirms the decision: the card clears on the `ended` `interaction`
      * frame every subscriber receives. */
     suspend fun postApprovalDecision(

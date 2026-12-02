@@ -55,6 +55,9 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A prompt sent during a turn steers it | 014, 154 | ✅ `ChatTest` |
 | From a steer until the steered reply shows, the composer never offers Send | 215 | ✅ `ChatTest` |
 | A stopped turn shows its interrupt reason | 155 | ✅ `TurnTest` |
+| A stopped reply offers Continue; tapping it resumes the turn: the model gets a request with no new user text, its reply shows, no user bubble is added | 214 | ✅ `TurnTest` |
+| A completed turn offers no Continue | 214 | ✅ `TurnTest` |
+| A session whose turn was stopped from another client offers Continue when opened | 214 | ✅ `TurnTest` |
 | A retried model call surfaces, then the turn completes | 058 | ✅ `ChatTest` |
 | The activity line follows the turn | 148 | ✅ `ChatTest` |
 | Search inside the session | 147 | ✅ `SearchTest` |
@@ -143,6 +146,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Stalled socket, session-lock takeover | 152, 168, 169 | Need the bench to cut the server. The bench can restart it (`Bench.restartServer`, ticket 213); ticket 194 (lose an answer) brings another piece. Returning from the background, which reconnects inside one chat screen, is covered (`ChatTest`, `ApprovalTest`). |
 | Model-upgrade guidance | 166 | Needs a Kimi account's model metadata (`upgrade` in the catalog). The effort descriptions of 170 show for the managed Kimi provider only, which the bench does not have. |
 | "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
+| A refused Continue (`40940`, `40901`) shows the server's message | 214 | The session must turn busy or non-continuable while the footer still offers Continue; a prompt from another client opens a turn, which removes the footer first. |
 
 ## Gaps found while covering
 
@@ -165,7 +169,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202) and the session
 list's socket its global events (ticket 208), and the grouped list reads the v1
-list (ticket 207); a few routes still speak 2.5.3. The suite passes 79 scenarios
-out of 82 (2 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
+list (ticket 207); a few routes still speak 2.5.3. The suite holds 91 scenarios, 1 of
+them ignored. Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

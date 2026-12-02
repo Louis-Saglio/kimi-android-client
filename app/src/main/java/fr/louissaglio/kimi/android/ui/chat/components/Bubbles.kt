@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -194,15 +196,24 @@ internal fun AssistantBubble(message: ChatItem.AssistantMessage) {
     }
 }
 
-/** The only visual mark of a turn that stopped early, and of why it stopped. */
+/** The only visual mark of a turn that stopped early, and of why it stopped. A
+ * [ChatItem.TurnEnd.continuable] turn also offers to resume it. */
 @Composable
-internal fun TurnEndFooter(label: String) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 2.dp),
-    )
+internal fun TurnEndFooter(item: ChatItem.TurnEnd, continueEnabled: Boolean, onContinue: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = item.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        if (item.continuable) {
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = onContinue, enabled = continueEnabled) {
+                Text("Continue")
+            }
+        }
+    }
 }
 
 /** material-icons-core has no copy icon: two overlapping outlined sheets, the

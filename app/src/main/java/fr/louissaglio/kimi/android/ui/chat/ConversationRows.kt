@@ -31,8 +31,11 @@ import kotlinx.serialization.json.contentOrNull
  * Not thread-safe: one instance serves one flow of conversations. A tool call whose
  * item did not change since the previous call reuses its row instead of being
  * enriched again: the reducer keeps the instance of every item a frame does not touch.
+ *
+ * [offersContinue] is true for the main agent's conversation only: the session's
+ * `:continue` resumes no other agent's turn.
  */
-class ConversationRows {
+class ConversationRows(private val offersContinue: Boolean = false) {
 
     private var toolRows = HashMap<String, CachedTool>()
 
@@ -118,10 +121,11 @@ class ConversationRows {
             closeGroup()
             flushThinking()
         }
-        conversation.turns.lastOrNull()
-            ?.takeIf { it.stoppedEarly }
-            ?.let { turnEndCopy(it.endReason, it.error?.message) }
-            ?.let { rows += ChatItem.TurnEnd(TURN_END_ROW_ID, it) }
+        conversation.turns.lastOrNull()?.takeIf { it.stoppedEarly }?.let { last ->
+            turnEndCopy(last.endReason, last.error?.message)?.let { label ->
+                rows += ChatItem.TurnEnd(TURN_END_ROW_ID, label, continuable = offersContinue && last.continuable)
+            }
+        }
         toolRows = reused
         return rows
     }
