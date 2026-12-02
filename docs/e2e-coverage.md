@@ -118,6 +118,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | An effort change in a session with a message shows the effort policy's hint before it applies | 170, 212 | ✅ `ModelTest` |
 | The context ring shows the turn's usage | 041, 053, 161 | ✅ `ModelTest` |
 | An opened session shows its context fill before any prompt | 210 | ✅ `ModelTest` |
+| The context ring's dialog lists what fills the context (system prompt, tool definitions, messages, tool results), largest first | 216 | ✅ `ModelTest` |
+| The context dialog of a second session never shows the first session's rows | 216 | ✅ `ModelTest` |
 | Compact from the menu: the pending divider, then the snackbar and the divider; the summary opens | 056, 130, 181, 201 | ✅ `ModelTest` |
 | A session compacted before it opened shows the divider with its counters; the summary opens | 201 | ✅ `ModelTest` |
 | Compact on a session without a message shows the server's 40910 message | 201 | ✅ `ModelTest` |

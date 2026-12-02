@@ -11,6 +11,7 @@ import fr.louissaglio.kimi.android.data.chat.AgentState
 import fr.louissaglio.kimi.android.data.chat.AgentStatus
 import fr.louissaglio.kimi.android.data.chat.ChatMessage
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
+import fr.louissaglio.kimi.android.data.chat.ContextSummary
 import fr.louissaglio.kimi.android.data.chat.ContextUsage
 import fr.louissaglio.kimi.android.data.chat.Conversation
 import fr.louissaglio.kimi.android.data.chat.Item
@@ -176,6 +177,9 @@ class ChatViewModel @Inject constructor(
         val swarmMode: Boolean = false,
         /** Null until the server reports a fill with a known limit. */
         val contextUsage: ContextUsage? = null,
+        /** What fills the context, read when the ring's dialog opens; null until it arrives
+         * and when it could not be read. */
+        val contextSummary: ContextSummary? = null,
         /** Null or empty hides the todo widget. */
         val todos: List<Todo>? = null,
         /** Background tasks of the main agent; finished ones stay for the sheet. */
@@ -768,6 +772,19 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             chatRepository.compact(settingsRepository.current(), sessionId)
                 .onFailure { error -> _effects.send(Effect.CompactionFailed(error.toUserMessage())) }
+        }
+    }
+
+    private var contextSummaryJob: CoroutineJob? = null
+
+    /** Reads the breakdown afresh on every opening: the previous one is dropped first, and
+     * a failure leaves the dialog with the ring's numbers only. */
+    fun onContextDetailsOpened() {
+        contextSummaryJob?.cancel()
+        uiState.update { it.copy(contextSummary = null) }
+        contextSummaryJob = viewModelScope.launch {
+            chatRepository.getContextSummary(settingsRepository.current(), sessionId)
+                .onSuccess { summary -> uiState.update { it.copy(contextSummary = summary) } }
         }
     }
 

@@ -1,6 +1,8 @@
 package fr.louissaglio.kimi.android.e2e
 
 import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fr.louissaglio.kimi.android.e2e.Model.bash
 import fr.louissaglio.kimi.android.e2e.Model.hold
 import fr.louissaglio.kimi.android.e2e.Model.httpError
 import fr.louissaglio.kimi.android.e2e.Model.say
@@ -190,6 +193,42 @@ class ModelTest : E2eTest() {
     }
 
     @Test
+    fun theContextDialogListsWhatFillsTheContextLargestFirst() {
+        Bench.script(marker, bash("echo plain"), withUsage(input = 30_000, output = 500, step = say("Listed the files")))
+        openNewSession()
+
+        send("$marker run a tool")
+        waitForText("Listed the files")
+        openContextDetails()
+
+        val labels = listOf("System prompt", "Tool definitions", "Your messages", "Tool results")
+        compose.waitUntil(TIMEOUT_MS) { breakdownRows().map { it.first }.containsAll(labels) }
+        val tokens = breakdownRows().map { it.second }
+        assertEquals("rows largest first: ${breakdownRows()}", tokens.sortedDescending(), tokens)
+    }
+
+    @Test
+    fun aSecondSessionsContextDialogNeverShowsTheFirstSessionsRows() {
+        Bench.script(marker, bash("echo plain"), withUsage(input = 30_000, output = 500, step = say("First session done")))
+        Bench.script("$marker-second", withUsage(input = 40_000, output = 500, step = say("Second session done")))
+        val first = Bench.createSession(prompts = listOf("$marker run a tool"))
+        val second = Bench.createSession(prompts = listOf("$marker-second just answer"))
+
+        App.openSession(first)
+        waitForText("First session done")
+        openContextDetails()
+        waitForText("Tool results")
+        compose.onNodeWithText("OK").performClick()
+
+        App.openSession(second)
+        waitForText("Second session done")
+        openContextDetails()
+        assertFalse(isShown("Tool results"))
+        waitForText("Your messages")
+        assertFalse(isShown("Tool results"))
+    }
+
+    @Test
     fun compactingTheSessionOpensItsSummary() {
         Bench.script(marker, say("Some history to compact"), hold("$marker-summary", 0, say("Summary of $marker so far")))
         openNewSession()
@@ -252,6 +291,26 @@ class ModelTest : E2eTest() {
         assertTrue(compose.onAllNodesWithContentDescription("Open compaction summary").fetchSemanticsNodes().isEmpty())
     }
 
+    private fun openContextDetails() {
+        waitForDescription("Context usage:", substring = true)
+        compose.onNode(hasContentDescription("Context usage:", substring = true) and hasClickAction()).performClick()
+        waitForText("Context usage", substring = false)
+    }
+
+    /** The context dialog's breakdown rows, top to bottom: label → token count. */
+    private fun breakdownRows(): List<Pair<String, Double>> =
+        compose.onAllNodes(hasText(" tokens · ", substring = true)).fetchSemanticsNodes()
+            .mapNotNull { node ->
+                val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+                val count = texts.firstNotNullOfOrNull { BREAKDOWN_COUNT.find(it) } ?: return@mapNotNull null
+                val label = texts.firstOrNull { BREAKDOWN_COUNT.find(it) == null } ?: return@mapNotNull null
+                val (number, unit) = count.destructured
+                val scale = when (unit) { "k" -> 1e3; "M" -> 1e6; else -> 1.0 }
+                Triple(node.boundsInRoot.top, label, number.toDouble() * scale)
+            }
+            .sortedBy { it.first }
+            .map { it.second to it.third }
+
     private fun compactFromTheMenu() {
         compose.onNodeWithContentDescription("Session options").performClick()
         compose.onNodeWithText("Compact session").performClick()
@@ -260,5 +319,9 @@ class ModelTest : E2eTest() {
     private fun openModelSheet() {
         waitForDescription("Model:", substring = true)
         compose.onAllNodes(hasContentDescription("Model:", substring = true)).onFirst().performClick()
+    }
+
+    private companion object {
+        val BREAKDOWN_COUNT = Regex("""^([\d.]+)([kM]?) tokens · """)
     }
 }

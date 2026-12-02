@@ -179,6 +179,9 @@ class ChatRepository @Inject constructor(
     suspend fun compact(settings: ServerSettings, sessionId: String): Result<Unit> =
         chatApi.compact(settings, sessionId)
 
+    suspend fun getContextSummary(settings: ServerSettings, sessionId: String): Result<ContextSummary> =
+        chatApi.contextSummary(settings, sessionId)
+
     suspend fun getPromptQueue(settings: ServerSettings, sessionId: String): Result<PromptQueue> =
         promptQueue.promptQueue(settings, sessionId)
 

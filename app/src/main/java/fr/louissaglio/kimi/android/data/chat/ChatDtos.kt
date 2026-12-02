@@ -86,6 +86,22 @@ data class PromptData(
 data class CancelData(val cancelled: Boolean)
 
 @Serializable
+data class ContextSummaryDto(
+    val tokens: ContextTokensDto,
+    val groups: List<ContextGroupDto> = emptyList(),
+)
+
+@Serializable
+data class ContextTokensDto(val used: Long)
+
+@Serializable
+data class ContextGroupDto(
+    val role: String,
+    val count: Int = 0,
+    val tokens: Long = 0,
+)
+
+@Serializable
 data class FileUploadData(
     val id: String = "",
     val name: String = "",

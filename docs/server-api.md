@@ -4507,7 +4507,13 @@ otherwise a scaled estimate; `max` is the model's window and may be absent.
 `groups` are the non-empty roles: `system`, `definition` (one per tool),
 `user`, `reminder` (a system-injected reminder such as `date_change` or
 `permission_mode`), `assistant`, `tool`, and `compaction` for a summary
-message. `captured_at` is epoch milliseconds.
+message. `captured_at` is epoch milliseconds. The groups come in that
+fixed role order, not by size.
+
+The Android app reads the summary (main agent, no `agent_id`) each time the
+composer's context ring opens its dialog, and lists the groups with
+`tokens > 0`, largest first, with their share of `tokens.used`. It uses neither
+`items` route.
 
 ### Items — `GET /api/v1/sessions/{id}/context/items`
 
@@ -6379,6 +6385,14 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-02 probe on `2.8.1` through the end-to-end bench, context summary:
+  after one turn with a Bash call, `GET .../context/summary` answered
+  `"model":"testkit","tokens":{"used":14265,"max":262144}` and the groups
+  `system` (1, 2495), `definition` (26, 11674), `user` (1, 6), `reminder`
+  (1, 71), `assistant` (2, 16), `tool` (1, 3), in that order. A session
+  without a prompt answered only `system` and `definition`; an unknown session
+  `40401` `"Session not found: …"`.
 
 - 2026-12-02 on `2.8.1` through the end-to-end bench (`TurnTest`), `:continue`:
   after a Stop (`:cancel`) mid-reply, and after a `:cancel` from another client

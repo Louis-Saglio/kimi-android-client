@@ -2,8 +2,11 @@ package fr.louissaglio.kimi.android.ui.chat
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -26,15 +29,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import fr.louissaglio.kimi.android.data.chat.ContextRole
+import fr.louissaglio.kimi.android.data.chat.ContextSummary
 import fr.louissaglio.kimi.android.data.chat.ContextUsage
 import fr.louissaglio.kimi.android.ui.common.formatTokenCount
+import kotlin.math.roundToInt
 
-/** The caller hides the ring while the usage is unknown rather than draw it empty. */
+/** The caller hides the ring while the usage is unknown rather than draw it empty. The
+ * dialog lists [summary]'s groups once it arrives; [onDetailsOpened] asks for it. */
 @Composable
 internal fun ContextUsageRing(
     usage: ContextUsage,
+    summary: ContextSummary?,
     compactEnabled: Boolean,
     onCompact: () -> Unit,
+    onDetailsOpened: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pct = contextUsagePercent(usage.usedTokens, usage.maxTokens)
@@ -50,7 +59,10 @@ internal fun ContextUsageRing(
         modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
-            .clickable { showDetails = true }
+            .clickable {
+                showDetails = true
+                onDetailsOpened()
+            }
             .semantics { contentDescription = description },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -82,6 +94,7 @@ internal fun ContextUsageRing(
                     text = details,
                     color = if (isHigh) MaterialTheme.colorScheme.error else Color.Unspecified,
                 )
+                summary?.let { ContextBreakdown(it, Modifier.padding(top = 12.dp)) }
                 // No snackbar: the chat's pending divider gives the feedback.
                 if (isHigh) {
                     Button(
@@ -98,6 +111,50 @@ internal fun ContextUsageRing(
             }
         }
     }
+}
+
+@Composable
+private fun ContextBreakdown(summary: ContextSummary, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (group in summary.groups) {
+            if (group.tokens <= 0) continue
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = group.role.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                Text(
+                    text = "${formatTokenCount(group.tokens)} tokens · ${shareOf(group.tokens, summary.usedTokens)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private val ContextRole.label: String
+    get() = when (this) {
+        ContextRole.System -> "System prompt"
+        ContextRole.Definition -> "Tool definitions"
+        ContextRole.User -> "Your messages"
+        ContextRole.Reminder -> "Reminders"
+        ContextRole.Assistant -> "Assistant"
+        ContextRole.Tool -> "Tool results"
+        ContextRole.Compaction -> "Compaction summary"
+    }
+
+/** A non-empty group never reads 0%. */
+private fun shareOf(tokens: Long, used: Long): String {
+    if (used <= 0) return "–"
+    val pct = (tokens * 100.0 / used).roundToInt()
+    return if (pct < 1) "<1%" else "$pct%"
 }
 
 internal const val HIGH_CONTEXT_USAGE_PERCENT = 80

@@ -252,6 +252,22 @@ class ChatApi @Inject constructor(
             },
         )
 
+    /** What fills the main agent's context window. Groups of a role the app does not
+     * know are left out. */
+    suspend fun contextSummary(settings: ServerSettings, sessionId: String): Result<ContextSummary> =
+        api.get(settings, "/api/v1/sessions/$sessionId/context/summary") { body ->
+            api.json.decodeFromString<Envelope<ContextSummaryDto>>(body).toResult().map { summary ->
+                ContextSummary(
+                    usedTokens = summary.tokens.used,
+                    groups = summary.groups
+                        .mapNotNull { group ->
+                            ContextRole.fromWire(group.role)?.let { ContextGroup(it, group.count, group.tokens) }
+                        }
+                        .sortedByDescending { it.tokens },
+                )
+            }
+        }
+
     /** The ack only confirms the request; the progress arrives over the WebSocket. */
     suspend fun compact(settings: ServerSettings, sessionId: String): Result<Unit> =
         api.post(settings, "/api/v1/sessions/$sessionId:compact", api.jsonBody {}) { body ->

@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fr.louissaglio.kimi.android.data.chat.ContextSummary
 import fr.louissaglio.kimi.android.data.chat.ContextUsage
 import fr.louissaglio.kimi.android.ui.common.formatFileSize
 import fr.louissaglio.kimi.android.ui.common.icons.SparklesIcon
@@ -69,8 +70,10 @@ internal fun ChatInputBar(
     permissionMode: PermissionMode?,
     swarmMode: Boolean,
     contextUsage: ContextUsage?,
+    contextSummary: ContextSummary?,
     compactEnabled: Boolean,
     onCompact: () -> Unit,
+    onContextDetailsOpened: () -> Unit,
     onModelClick: () -> Unit,
     onPermissionClick: () -> Unit,
     onSwarmModeToggle: () -> Unit,
@@ -147,7 +150,13 @@ internal fun ChatInputBar(
                                 )
                             }
                             contextUsage?.let {
-                                ContextUsageRing(it, compactEnabled = compactEnabled, onCompact = onCompact)
+                                ContextUsageRing(
+                                    usage = it,
+                                    summary = contextSummary,
+                                    compactEnabled = compactEnabled,
+                                    onCompact = onCompact,
+                                    onDetailsOpened = onContextDetailsOpened,
+                                )
                             }
                             permissionMode?.let { PermissionModeChip(mode = it, onClick = onPermissionClick) }
                             SwarmModeChip(selected = swarmMode, onToggle = onSwarmModeToggle)
