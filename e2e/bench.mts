@@ -45,12 +45,16 @@
 //                               session's pending approval (waiting for one), as
 //                               another client would -> {interactionId}
 //   POST /dir                   {name} -> {path} creates a directory (a workspace)
+//   GET  /listed?cwd=<root>     -> {count} sessions of that workspace root in the first
+//                               page of GET /api/v1/sessions
 //   POST /config                {defaultModel} -> {} changes the server's default model
 //                               (a model alias of the config below), as another
 //                               client would
-//   POST /restart               {removeModels?: string[]} -> {} restarts the server with
-//                               those model aliases left out of its config (none: the
-//                               full config), once it answers again
+//   POST /restart               {removeModels?: string[], sessionIndex?: boolean} -> {}
+//                               restarts the server with those model aliases left out
+//                               of its config (none: the full config) and, with
+//                               sessionIndex, the server's default session index (see
+//                               writeConfig), once it answers again
 //   GET  /hold/<name>/reached   waits until the model stops at that hold point
 //   POST /hold/<name>/release   lets the held reply continue
 //   GET  /requests?match=<text> -> model requests of that prompt, oldest first:
@@ -227,7 +231,7 @@ const modelSections: Record<string, string[]> = {
   ],
 };
 
-async function writeConfig(removedModels: string[]): Promise<void> {
+async function writeConfig(removedModels: string[], sessionIndex: boolean): Promise<void> {
   const models = Object.entries(modelSections)
     .filter(([alias]) => !removedModels.includes(alias))
     .flatMap(([alias, lines]) => [`[models.${alias}]`, ...lines, '']);
@@ -244,14 +248,15 @@ async function writeConfig(removedModels: string[]): Promise<void> {
       ...models,
       // The session index read model re-indexes when a workspace appears and drops the
       // sessions created meanwhile from GET /api/v1/sessions until its next reconciliation
-      // (up to a minute). Without it the list reads the session files.
+      // (up to a minute). Without it the list reads the session files. The server's
+      // default is the index; the bench runs without it unless a scenario asks.
       '[database]',
-      'base = false',
+      `base = ${sessionIndex}`,
       '',
     ].join('\n'),
   );
 }
-await writeConfig([]);
+await writeConfig([], false);
 
 let serverLog = '';
 
@@ -331,9 +336,10 @@ let token = await waitForToken();
 const meta = await api('GET', '/api/v1/meta');
 const serverVersion = String(meta?.version ?? meta?.server_version ?? 'unknown');
 
-/** Stops the server, rewrites its config without [removedModels] and starts it again on
- * the same port and data directory, so clients keep their sessions and token. */
-async function restartServer(removedModels: string[]): Promise<void> {
+/** Stops the server, rewrites its config without [removedModels] and with or without the
+ * session index, and starts it again on the same port and data directory, so clients keep
+ * their sessions and token. */
+async function restartServer(removedModels: string[], sessionIndex: boolean): Promise<void> {
   const stopping = server;
   stopping.removeAllListeners('exit');
   const exited = new Promise<void>((resolve) => stopping.once('exit', () => resolve()));
@@ -342,7 +348,7 @@ async function restartServer(removedModels: string[]): Promise<void> {
   const killer = setTimeout(() => stopping.kill('SIGKILL'), 3_000);
   await exited;
   clearTimeout(killer);
-  await writeConfig(removedModels);
+  await writeConfig(removedModels, sessionIndex);
   server = startServer();
   token = await waitForToken();
 }
@@ -494,14 +500,18 @@ const control = createServer(async (req, res) => {
       await api('POST', '/api/v1/config', { default_model: String(defaultModel) });
       send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/restart') {
-      const { removeModels } = await bodyOf(req);
-      await restartServer(((removeModels ?? []) as unknown[]).map(String));
+      const { removeModels, sessionIndex } = await bodyOf(req);
+      await restartServer(((removeModels ?? []) as unknown[]).map(String), sessionIndex === true);
       send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/dir') {
       const { name } = await bodyOf(req);
       const path = join(home, String(name).replace(/[^A-Za-z0-9._-]/g, '_'));
       await mkdir(path, { recursive: true });
       send(res, 200, { path });
+    } else if (req.method === 'GET' && url.pathname === '/listed') {
+      const root = url.searchParams.get('cwd') ?? '';
+      const { items } = await api('GET', '/api/v1/sessions');
+      send(res, 200, { count: (items as any[]).filter((s) => (s.workspace_root ?? s.cwd) === root).length });
     } else if (hold && req.method === 'GET' && hold[2] === 'reached') {
       await model.hold(decodeURIComponent(hold[1])).reached({ timeoutMs: 20_000 });
       send(res, 200, {});

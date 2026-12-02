@@ -89,11 +89,21 @@ object Bench {
     }
 
     /** Restarts the server with the model aliases [removeModels] left out of its config,
-     * as an admin editing `config.toml` would; none restores the full config. Returns
-     * once the server answers again; the app's connections drop meanwhile. */
-    fun restartServer(removeModels: List<String> = emptyList()) {
-        call("POST", "/restart", JSONObject().put("removeModels", JSONArray(removeModels)))
+     * as an admin editing `config.toml` would; none restores the full config. With
+     * [sessionIndex] the server lists sessions from its session index, its default, whose
+     * list leaves out a new workspace's sessions for up to a minute. Returns once the
+     * server answers again; the app's connections drop meanwhile. */
+    fun restartServer(removeModels: List<String> = emptyList(), sessionIndex: Boolean = false) {
+        call(
+            "POST",
+            "/restart",
+            JSONObject().put("removeModels", JSONArray(removeModels)).put("sessionIndex", sessionIndex),
+        )
     }
+
+    /** How many sessions of the workspace root [cwd] the server's session list holds now. */
+    fun listedSessions(cwd: String): Int =
+        JSONObject(call("GET", "/listed?cwd=" + URLEncoder.encode(cwd, "UTF-8"))).getInt("count")
 
     /** Creates a directory on the server host (a new workspace) and returns its path. */
     fun createDirectory(name: String): String =

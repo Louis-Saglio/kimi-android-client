@@ -256,7 +256,12 @@
   archive-drop / delete-drop (ticket 151 — final, no undo; a 40401 answer drops the
   row like a success) are mode-aware in the ViewModel; the fork inherits the source's `updated_at` (ticket 127), so
   its insert (ticket 128, from the long-press row dialog) lands at the sorted
-  position next to the source, not at the top like create.
+  position next to the source, not at the top like create. A first page that
+  lacks a session the list inserted in the last 90 s keeps its row
+  (`RecentlyAddedSessions`; the server's session index can leave a new
+  workspace's sessions out of its list for up to a minute), then reads it
+  with `SessionsRepository.findUnarchivedSession` to drop it if it is gone;
+  see `docs/server-api.md` → Sessions → List.
 - `data/search/` — ticket 146's message search: `SearchApi` posts
   `/api/v1/search` (query + page_size 20, the other request fields riding their
   server defaults; the opaque v2 keyset `page_token` passed back verbatim —

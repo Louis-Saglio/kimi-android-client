@@ -3729,11 +3729,22 @@ Session object, verified live on 2.8.1 (create/list/get share it):
 - **Index lag (verified on the 2.8.1 bench).** With the default
   `[database] base = true`, the list reads a session index that is rebuilt
   when a workspace appears. The session that creates a new workspace answers
-  in the list at once, drops out of it about 0.3 s later and comes back at
-  the next reconciliation, 20–60 s later; sessions created meanwhile or
-  shortly before can drop out with it. `GET /api/v1/sessions/{id}` still
-  answers. With `base = false` the list reads the session files and never
-  lags (the bench runs that way).
+  in the list at once and can drop out of it about 0.3 s later (most times,
+  not every time); sessions created meanwhile or shortly before can drop out
+  with it. The index reconciles every 60 s from the server's start
+  (`RECONCILE_INTERVAL_MS`), which lists them again. `GET
+  /api/v1/sessions/{id}` still answers, and puts the session back in the
+  list at once; so does a `subscribe` to it, most times. The grouped view
+  leaves out the new workspace's whole group meanwhile. With `base = false`
+  the list reads the session files and never lags (the bench runs that way;
+  a scenario can restart it with the index).
+- **What the app does about the lag.** A first page (flat or grouped) that
+  lacks a session the list inserted in the last 90 s (from its own create or
+  fork, or from a `session` `created`/`restored` frame), and that nothing
+  archived or deleted since, keeps its row; the app then reads the session
+  with `GET /api/v1/sessions/{id}`, which also puts it back in the server's
+  list: `40401` or `archived:true` removes the row, otherwise it is replaced.
+  In the grouped view the row is kept only in a group the page holds.
 - The app reads `id`, `title`, `workspace_root` (else `cwd`), `updated_at`,
   `activity` (running unless `idle`), `pending_interaction`,
   `last_turn_outcome` (`interrupted` lights the row's badge), `archived` and
@@ -3796,7 +3807,8 @@ deletion is the `:delete` action.
 Returns the same session object as the list. Query `hosts=include` also
 searches SSH hosts (out of scope). There is still no cursor field: the
 conversation is read page by page with `before_ordinal`. Unknown id →
-`40401` with the standard envelope (no `stack`; verified live on 2.7.2).
+`40401` with the standard envelope (no `stack`; verified live on 2.7.2). An
+archived session still answers, with `archived:true`.
 
 ### Wait — `POST /api/v1/sessions/{id}:wait`
 
@@ -6444,6 +6456,22 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-02 probes on `2.8.1` through the end-to-end bench restarted with
+  `[database] base = true`, the session list's index lag: a session created
+  in a new folder and polled every 200 ms in the first page of `GET
+  /api/v1/sessions` was listed, gone 0.15–0.3 s later (in 8 hand probes out
+  of 8; through the app's suite, one bench-created session in four stayed
+  listed), and listed again at the reconciliation (`RECONCILE_INTERVAL_MS =
+  6e4` in the server's `FileSessionIndex`). A `GET /api/v1/sessions/{id}` of
+  the dropped session put it back in the list at once (2 of 2); so did a
+  `subscribe` 1.5 s after the create (1 of 2: the other stayed out for 2 s,
+  until the next new workspace's rebuild listed it). A subscribe 50 ms after
+  the create did not keep it in. A session created 0.6 s before the new
+  workspace, in the bench workspace, dropped out with it; one created 3 s
+  before did not. During the lag the grouped view (`view=by_workspace`)
+  left out the new workspace's group entirely. An archived session's `GET`
+  answered `code:0`, `archived:true`; a deleted one `40401`.
 
 - 2026-12-02 on `2.8.1` through the end-to-end bench (`ChatTest`), direct
   steer: a `POST .../steer` sent while a Bash command waited for a directory

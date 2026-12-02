@@ -143,6 +143,8 @@ class SessionListViewModel @Inject constructor(
      * socket is closed while the chat or another screen shows. */
     private val seenRunning = mutableSetOf<String>()
 
+    private val recentlyAdded = RecentlyAddedSessions()
+
     init {
         // A warm disk cache spares the cold-start spinner and the ON_START load.
         viewModelScope.launch {
@@ -241,6 +243,7 @@ class SessionListViewModel @Inject constructor(
      * no group yet is left out: the next grouped load brings it. */
     private fun insertRow(session: Session) {
         recordEdit(RowEdit(session.id, session, inserts = true))
+        recentlyAdded.add(session)
         uiState.update { state ->
             state.copy(
                 sessions = if (state.groupedView && state.sessions == null) {
@@ -248,13 +251,15 @@ class SessionListViewModel @Inject constructor(
                 } else {
                     state.sessions?.insertSorted(session, moreToLoad = state.hasMore)
                 },
-                groups = state.groups?.map { group ->
-                    if (group.cwd != session.cwd) return@map group
-                    val sessions = group.sessions.insertSorted(session, moreToLoad = group.hasMore)
-                    group.copy(sessions = sessions, total = group.total + sessions.size - group.sessions.size)
-                },
+                groups = state.groups?.insertSorted(session),
             )
         }
+    }
+
+    private fun List<SessionGroup>.insertSorted(session: Session): List<SessionGroup> = map { group ->
+        if (group.cwd != session.cwd) return@map group
+        val sessions = group.sessions.insertSorted(session, moreToLoad = group.hasMore)
+        group.copy(sessions = sessions, total = group.total + sessions.size - group.sessions.size)
     }
 
     /** The row never moves: ordering belongs to full list loads. An id the list does not
@@ -287,6 +292,7 @@ class SessionListViewModel @Inject constructor(
     /** The flat list and the groups can both be loaded: the row leaves both. */
     private fun removeRow(sessionId: String) {
         recordEdit(RowEdit(sessionId, session = null, inserts = false))
+        recentlyAdded.remove(sessionId)
         uiState.update { state ->
             state.copy(
                 sessions = state.sessions?.filterNot { it.id == sessionId },
@@ -735,17 +741,42 @@ class SessionListViewModel @Inject constructor(
     }
 
     private fun applyFirstPage(page: SessionPage, since: Int) {
-        val sessions = page.items.replayEdits(since, moreToLoad = page.hasMore)
+        val kept = keptRows(page.items)
+        val sessions = kept.fold(page.items.replayEdits(since, moreToLoad = page.hasMore)) { rows, session ->
+            rows.insertSorted(session, moreToLoad = page.hasMore)
+        }
         noteRunning(sessions)
         uiState.update {
             it.copy(isLoading = false, isRefreshing = false, sessions = sessions, hasMore = page.hasMore, error = null)
         }
+        recheckKeptRows(kept)
     }
 
     private fun applyGroups(groups: List<SessionGroup>, since: Int) {
-        val replayed = groups.map { it.replayEdits(since) }
+        val kept = keptRows(groups.flatMap(SessionGroup::sessions))
+        val replayed = kept.fold(groups.map { it.replayEdits(since) }) { rows, session -> rows.insertSorted(session) }
         replayed.forEach { noteRunning(it.sessions) }
         uiState.update { it.copy(isLoading = false, isRefreshing = false, groups = replayed, error = null) }
+        recheckKeptRows(kept)
+    }
+
+    /** The recently added sessions [listed] lacks, as the list shows them now. Read from
+     * the server's answer, not from a replayed page: a replayed insert is not a listing. */
+    private fun keptRows(listed: List<Session>): List<Session> =
+        recentlyAdded.missingFrom(listed.mapTo(HashSet(), Session::id)).map { added ->
+            locateRow(added.id)?.session ?: added
+        }
+
+    /** The socket is closed while another screen shows, so a kept row can have been
+     * archived or deleted unseen. */
+    private fun recheckKeptRows(kept: List<Session>) {
+        if (kept.isEmpty()) return
+        viewModelScope.launch {
+            kept.forEach { session ->
+                sessionsRepository.findUnarchivedSession(settingsRepository.current(), session.id)
+                    .onSuccess { current -> if (current == null) removeRow(session.id) else replaceRow(current) }
+            }
+        }
     }
 
     private suspend fun onReloadFailure(error: Throwable, hadContent: Boolean) {

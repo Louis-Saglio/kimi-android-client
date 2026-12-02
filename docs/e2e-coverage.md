@@ -37,6 +37,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A session created elsewhere shows at the top of a list showing its top, without scrolling | 219 | ✅ `SessionListTest` |
 | A session created elsewhere leaves a scrolled list's rows in place | 219 | ✅ `SessionListTest` |
 | An old session restored elsewhere leaves no gap in the older pages | 208 | ✅ `SessionListTest` |
+| On a server with its default session index, a session created elsewhere in a new folder keeps its row through a pull to refresh while the server's list leaves it out | 224 | ✅ `SessionListTest` |
 | A turn read in the chat while it ends leaves no unread dot | 208 | ✅ `SessionListTest` |
 | Archive a session, find it in Archived, restore it | 131, 132 | ✅ `SessionListTest` |
 | A session just created or just archived reads as now, never "In …", while the device's clock lags the server's by half a minute | 113, 220 | ✅ `SessionListTest` |
@@ -168,7 +169,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 | Gap | Ticket |
 |---|---|
 | The session list reads unread marks for the server it was opened with: after the server is changed in Settings, its unread dots stop showing until the list screen is recreated | 228 |
-| On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
+| On a server with its default session index, the grouped view leaves out a new workspace's group for up to a minute, and the app does not add a group for a session created in a workspace the view does not show | 230 |
 | The bench cannot show the chat staying at work between two chained turns: the server sends `turn.ended` (`continuation:"turn"`) and the next `turn.started` within a millisecond, and the app never renders the state between them, so `ChatTest`'s steered-turn scenario passes without that rule too. It guards the composer from the steer to the steered reply | 215 |
 | A steer sent while a tool runs gets no answer until the tool ends: meanwhile the text stays in the composer with Steer disabled and no bubble shows, and text typed meanwhile is cleared by the answer | 229 |
 | Fixed while covering: the paging scenario passed without paging, its check matching the session's title (named after the first prompt) and its three turns fitting the subscribe's page; it now titles the session and creates 12 turns, two more than that page holds | ticket 199 |
@@ -179,7 +180,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202) and the session
 list's socket its global events (ticket 208), and the grouped list reads the v1
-list (ticket 207); a few routes still speak 2.5.3. The suite holds 100 scenarios, none of
+list (ticket 207); a few routes still speak 2.5.3. The suite holds 108 scenarios, none of
 them ignored. Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

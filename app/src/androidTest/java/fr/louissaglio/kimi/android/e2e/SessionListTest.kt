@@ -241,6 +241,37 @@ class SessionListTest : E2eTest() {
         waitForRowInList(created)
     }
 
+    /** On the server's default session index, whose list can leave out a new workspace's
+     * session for up to a minute. Nothing opens or reads the session first: a subscribe or
+     * a `GET` of it puts it back in the server's list. */
+    @Test
+    fun aSessionCreatedElsewhereInANewFolderSurvivesARefreshWhileTheServerIndexLags() {
+        // The index reconciles a minute after the server starts: the lag holds until then.
+        Bench.restartServer(sessionIndex = true)
+        try {
+            refreshList()
+            awaitLiveList()
+            val (dir, left) = createSessionsUntilTheServerLeavesOneOut()
+
+            // The list's socket is closed while Settings shows: only the refresh brings it.
+            val witness = "Witness $marker"
+            openSettings()
+            waitForDescription("Back")
+            compose.waitForIdle()
+            Bench.createSession(title = witness)
+            compose.onNodeWithContentDescription("Back").performClick()
+            check(Bench.listedSessions(dir) == 0) { "the server lists the session again: a refresh would meet no lag" }
+            refreshList()
+            waitForRowInList(witness)
+
+            waitForRowInList(left)
+            // The app's read of the kept session puts it back in the server's list.
+            eventually { Bench.listedSessions(dir) == 1 }
+        } finally {
+            Bench.restartServer()
+        }
+    }
+
     @Test
     fun anArchivedSessionCanBeRestored() {
         // The archived screen leaves out sessions without a message.
@@ -385,6 +416,20 @@ class SessionListTest : E2eTest() {
         compose.waitForIdle()
     }
 
+    /** Creates sessions elsewhere, each in a new folder, until the server's list leaves one
+     * out (whether it does depends on when the index's rebuild reads the session files);
+     * returns that session's folder and title. */
+    private fun createSessionsUntilTheServerLeavesOneOut(): Pair<String, String> {
+        repeat(INDEX_ATTEMPTS) { attempt ->
+            val dir = Bench.createDirectory("indexed-$attempt-$marker")
+            val title = "Indexed $attempt $marker"
+            Bench.createSession(title = title, cwd = dir)
+            waitForRow(title)
+            if (runCatching { eventually(timeoutMs = 2_000) { Bench.listedSessions(dir) == 0 } }.isSuccess) return dir to title
+        }
+        error("the server listed all of $INDEX_ATTEMPTS sessions created in new folders")
+    }
+
     /**
      * Runs [block] with the device's clock half a minute behind the bench server's, which
      * runs on the emulator's host and shares its clock: what the server stamps now is then
@@ -436,5 +481,6 @@ class SessionListTest : E2eTest() {
         const val GROUP_PAGE_SIZE = 5 // sessions per workspace before "Show more"
         const val FILLER_ROWS = 30 // more than a screen holds
         const val CLOCK_LAG_MS = 30_000L // within the minute the app reads as now
+        const val INDEX_ATTEMPTS = 5
     }
 }

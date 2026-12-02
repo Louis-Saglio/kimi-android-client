@@ -1,5 +1,6 @@
 package fr.louissaglio.kimi.android.data.sessions
 
+import fr.louissaglio.kimi.android.data.DataError
 import fr.louissaglio.kimi.android.data.network.ApiClient
 import fr.louissaglio.kimi.android.data.network.Envelope
 import fr.louissaglio.kimi.android.data.network.toResult
@@ -76,6 +77,15 @@ class SessionsRepository @Inject constructor(
     suspend fun getSession(settings: ServerSettings, sessionId: String): Result<Session> =
         api.get(settings, "/api/v1/sessions/$sessionId") { body ->
             json.decodeFromString<Envelope<SessionDto>>(body).toResult().map { it.toDomain() }
+        }
+
+    /** Null when the session is archived or deleted (40401). */
+    suspend fun findUnarchivedSession(settings: ServerSettings, sessionId: String): Result<Session?> =
+        api.get(settings, "/api/v1/sessions/$sessionId") { body ->
+            json.decodeFromString<Envelope<SessionDto>>(body).toResult()
+                .map { dto -> dto.takeUnless { it.archived }?.toDomain() }
+        }.recoverCatching { error ->
+            if (error is DataError.Api && error.code == SESSION_NOT_FOUND_CODE) null else throw error
         }
 
     /** Fails (40409) when [workspaceRoot] does not exist on the server. A null [title] gets
@@ -155,4 +165,8 @@ class SessionsRepository @Inject constructor(
         name = name,
         lastOpenedAt = runCatching { Instant.parse(lastOpenedAt) }.getOrDefault(Instant.EPOCH),
     )
+
+    private companion object {
+        const val SESSION_NOT_FOUND_CODE = 40401
+    }
 }
