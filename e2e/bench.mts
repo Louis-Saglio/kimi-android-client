@@ -22,12 +22,15 @@
 // emulator reaches at 10.0.2.2):
 //   GET  /bench                 -> { serverUrl, token, workspace, serverVersion }
 //                               serverUrl is the forwarding port
-//   POST /drop                  {method, path} -> {} from now on, every request with that
-//                               method whose path ends with `path` reaches the server, and
-//                               once the server has answered, its connection is cut
-//                               instead of the answer being passed on
-//   POST /drop/stop             -> {dropped} passes answers again; dropped counts the
-//                               requests whose answer was lost
+//   POST /drop                  {method, path, refuse?} -> {} from now on, every request
+//                               with that method whose path ends with `path` reaches the
+//                               server, and once the server has answered, its connection
+//                               is cut instead of the answer being passed on; with
+//                               refuse: true its connection is cut before it reaches the
+//                               server
+//   GET  /drop                  -> {dropped} the requests cut so far
+//   POST /drop/stop             -> {dropped} passes requests again; dropped counts the
+//                               requests cut
 //   POST /script                {match, steps: Step[]} -> {}
 //   POST /session               {title?, cwd?, permissionMode?, planMode?, prompts?: string[]} -> {id, cwd}
 //                               creates a session through the server's API and
@@ -289,14 +292,20 @@ function startServer(): ChildProcess {
 }
 
 
-/** The requests whose answer the forwarding port drops, while armed. */
-let dropRule: { method: string; path: string; dropped: number } | undefined;
+/** The requests whose answer the forwarding port drops, or that it refuses, while armed. */
+let dropRule: { method: string; path: string; refuse: boolean; dropped: number } | undefined;
 
 // The port the app talks to. A request reaches the server even when its answer is
-// dropped: the answer is lost on the way back, as on a mobile network.
+// dropped: the answer is lost on the way back, as on a mobile network. A refused
+// request never reaches it.
 const proxy = createServer((req, res) => {
   const path = (req.url ?? '/').split('?')[0];
   const drop = dropRule !== undefined && req.method === dropRule.method && path.endsWith(dropRule.path) ? dropRule : undefined;
+  if (drop?.refuse) {
+    drop.dropped++;
+    req.socket.destroy();
+    return;
+  }
   const upstream = httpRequest(
     { host: '127.0.0.1', port: serverPort, method: req.method, path: req.url, headers: req.headers },
     (answer) => {
@@ -448,9 +457,11 @@ const control = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/bench') {
       send(res, 200, { serverUrl: `http://${deviceHost}:${proxyPort}`, token, workspace, serverVersion });
     } else if (req.method === 'POST' && url.pathname === '/drop') {
-      const { method, path } = await bodyOf(req);
-      dropRule = { method: String(method), path: String(path), dropped: 0 };
+      const { method, path, refuse } = await bodyOf(req);
+      dropRule = { method: String(method), path: String(path), refuse: refuse === true, dropped: 0 };
       send(res, 200, {});
+    } else if (req.method === 'GET' && url.pathname === '/drop') {
+      send(res, 200, { dropped: dropRule?.dropped ?? 0 });
     } else if (req.method === 'POST' && url.pathname === '/drop/stop') {
       send(res, 200, { dropped: dropRule?.dropped ?? 0 });
       dropRule = undefined;

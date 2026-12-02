@@ -164,6 +164,7 @@ internal fun UserBubble(
             }
             val caption = when {
                 copied -> "✓ Copied"
+                message.steerWaiting -> "Waiting for the current step to finish"
                 // Where a queued prompt stands matters more than when it was sent.
                 message.queued != null -> "Queued #${message.queued}"
                 message.createdAt != null -> formatTimestamp(message.createdAt)

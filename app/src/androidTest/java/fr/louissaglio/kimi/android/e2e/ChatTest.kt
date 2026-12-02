@@ -158,14 +158,18 @@ class ChatTest : E2eTest() {
 
         compose.onNodeWithContentDescription("Message input").performTextReplacement(steer)
         compose.onNodeWithText("Steer").performClick()
-        // The server answers the steer only once the command ends; the steer stays in
-        // the composer until then.
+        // The server answers the steer only once the command ends: meanwhile it waits as
+        // a bubble and the composer is free.
+        waitForText(STEER_WAITING)
+        waitUntilComposerLetsGoOf(steer)
+        assertEquals(1, compose.onAllNodesWithText(steer).fetchSemanticsNodes().size)
         Thread.sleep(1_000)
+        assertTrue("the steer stopped waiting before the command ended", isShown(STEER_WAITING))
         assertFalse("the steer ran before the command ended", isShown("Steered after the command"))
         Bench.createDirectory(go)
 
         waitForText("Steered after the command")
-        waitUntilComposerLetsGoOf(steer)
+        waitUntilGone(STEER_WAITING)
         assertEquals(1, compose.onAllNodesWithText(steer).fetchSemanticsNodes().size)
         assertFalse(isShown("The command ran alone"))
         val command = firstNodeWithText("Gated $marker").fetchSemanticsNode().boundsInRoot.top
@@ -195,21 +199,63 @@ class ChatTest : E2eTest() {
         var dropped = 0
         try {
             compose.onNodeWithText("Steer").performClick()
-            waitForText("Retry", substring = false)
+            waitUntilComposerLetsGoOf(steer)
+            waitForText("Reply to the one steer")
+            compose.waitUntil(TIMEOUT_MS) { Bench.droppedAnswers() > 0 }
         } finally {
             dropped = Bench.passAnswers()
         }
         Log.i("E2E", "answers dropped: $dropped")
         assertTrue("the bench dropped no answer", dropped > 0)
 
-        compose.onNodeWithText("Retry").performClick()
+        // The steer landed, so its lost answer is no failure; only a failure that arrives
+        // before the steer's user message offers Retry, which then repeats it harmlessly.
+        Thread.sleep(1_000)
+        if (isShown("Retry", exact = true)) {
+            Log.i("E2E", "the failure arrived before the steer's user message")
+            compose.onNodeWithText("Retry").performClick()
+        }
         waitUntilComposerLetsGoOf(steer)
         Bench.releaseHold(hold)
-        waitForText("Reply to the one steer")
         waitUntilNoDescription("Stop")
         Thread.sleep(1_000)
         assertEquals(1, compose.onAllNodesWithText(steer, substring = true).fetchSemanticsNodes().size)
         assertFalse(isShown("Reply to a duplicate"))
+        assertEquals(1, Bench.requests("$marker-steer").count { request -> request.userTexts.any { it.contains(steer) } })
+    }
+
+    @Test
+    fun aSteerThatFailsGoesBackToTheComposer() {
+        val hold = "$marker-hold"
+        val steer = "$marker-steer refused on the way out"
+        Bench.script(marker, hold(hold, after = 1, step = say("Working on it", " still working")))
+        Bench.script("$marker-steer", say("Reply to the steer"))
+        val id = openNewSession()
+        send("$marker start working")
+        Bench.awaitHold(hold)
+        waitForText("Working on it")
+
+        compose.onNodeWithContentDescription("Message input").performTextReplacement(steer)
+        Bench.refuseRequests("POST", "/sessions/$id/steer")
+        try {
+            compose.onNodeWithText("Steer").performClick()
+            waitForText("Retry", substring = false)
+        } finally {
+            Bench.passAnswers()
+        }
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Message input") and hasText(steer)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("the failed steer kept its bubble", 1, compose.onAllNodesWithText(steer).fetchSemanticsNodes().size)
+        assertFalse(isShown(STEER_WAITING))
+        assertTrue("the failed steer reached the model", Bench.requests("$marker-steer").isEmpty())
+
+        compose.onNodeWithText("Retry").performClick()
+        waitUntilComposerLetsGoOf(steer)
+        waitForText("Reply to the steer")
+        Bench.releaseHold(hold)
+        waitUntilNoDescription("Stop")
+        assertEquals(1, compose.onAllNodesWithText(steer).fetchSemanticsNodes().size)
         assertEquals(1, Bench.requests("$marker-steer").count { request -> request.userTexts.any { it.contains(steer) } })
     }
 
@@ -491,3 +537,5 @@ class ChatTest : E2eTest() {
         const val NEVER_ASK = "auto"
     }
 }
+
+private const val STEER_WAITING = "Waiting for the current step to finish"

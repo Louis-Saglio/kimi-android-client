@@ -115,7 +115,16 @@ object Bench {
         call("POST", "/drop", JSONObject().put("method", method).put("path", path))
     }
 
-    /** Ends [dropAnswers]; returns how many answers were dropped. */
+    /** From now on a [method] request whose path ends with [path] never reaches the
+     * server: its connection is cut. */
+    fun refuseRequests(method: String, path: String) {
+        call("POST", "/drop", JSONObject().put("method", method).put("path", path).put("refuse", true))
+    }
+
+    /** How many requests [dropAnswers] or [refuseRequests] cut so far. */
+    fun droppedAnswers(): Int = JSONObject(call("GET", "/drop")).getInt("dropped")
+
+    /** Ends [dropAnswers] or [refuseRequests]; returns how many requests were cut. */
     fun passAnswers(): Int = JSONObject(call("POST", "/drop/stop", JSONObject())).getInt("dropped")
 
     /** Blocks until the model has stopped at the hold point [name]. */

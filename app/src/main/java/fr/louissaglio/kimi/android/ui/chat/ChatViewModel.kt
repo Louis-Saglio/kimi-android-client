@@ -33,6 +33,7 @@ import fr.louissaglio.kimi.android.data.sessions.SessionsRepository
 import fr.louissaglio.kimi.android.data.sessions.UnreadSessionsStore
 import fr.louissaglio.kimi.android.data.sessions.displayName
 import fr.louissaglio.kimi.android.data.sessions.displayNameFor
+import fr.louissaglio.kimi.android.data.settings.ServerSettings
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import fr.louissaglio.kimi.android.data.toUserMessage
 import fr.louissaglio.kimi.android.di.DefaultDispatcher
@@ -259,7 +260,8 @@ class ChatViewModel @Inject constructor(
 
         data class RefreshFailed(override val message: String) : Effect
 
-        /** The typed text stays in [UiState.inputText]; the snackbar's Retry re-calls [onSend]. */
+        /** The draft is in [UiState.inputText], a failed steer's put back there; the
+         * snackbar's Retry re-calls [onSend]. */
         data class SendFailed(override val message: String) : Effect
 
         /** 40927: the server refused the prompt id; repeating the request cannot succeed,
@@ -464,6 +466,7 @@ class ChatViewModel @Inject constructor(
         val rows = conversationRows.rows(input.conversation, input.tasks)
         val carried = if (input.echoes.isEmpty()) emptySet() else input.conversation.promptIds()
         val echoRows = input.echoes.filter { it.promptId !in carried }.map { echo ->
+            if (echo.row.steerWaiting) return@map echo.row
             echo.row.copy(queued = input.queue.indexOf(echo.promptId).takeIf { it >= 0 }?.plus(1))
         }
         val pendingDivider = listOfNotNull(ChatItem.CompactionDivider(LIVE_COMPACTION_DIVIDER_ID, pending = true).takeIf { input.compacting })
@@ -578,7 +581,32 @@ class ChatViewModel @Inject constructor(
                 if (started.any { it.promptId in queuedPromptIds.value }) loadPromptQueue()
             }
         }
+        if (update != null) settleLandedSteer(update.promptIds())
         refreshTurnState()
+    }
+
+    /** A steer the conversation carries has landed, whatever its request answers. While
+     * the request is still out, this ends the send. After the request failed, the draft
+     * put back for Retry goes, unless the user changed it. */
+    private fun settleLandedSteer(carried: Set<String>) {
+        val waiting = pendingSteer
+        if (waiting != null && waiting.prompt.request.promptId in carried) {
+            pendingSteer = null
+            unsent = null
+            picks.onPromptSent(waiting.prompt.request.swarmMode)
+            sendRecovery.onSendSucceeded()
+            uiState.update { it.copy(isSending = false) }
+            return
+        }
+        val failed = unsent?.takeIf { it.steer && it.request.promptId in carried } ?: return
+        unsent = null
+        uiState.update {
+            if (it.inputText.trim() == failed.text && it.attachments.map(PendingAttachment::localId) == failed.attachmentIds) {
+                it.copy(inputText = "", attachments = emptyList())
+            } else {
+                it
+            }
+        }
     }
 
     private suspend fun onAgentStatus(status: AgentStatus?) {
@@ -626,10 +654,11 @@ class ChatViewModel @Inject constructor(
     /** Prompts another client queued show as queued echoes too, and an echo the
      * queue no longer holds, active or queued, and the conversation does not carry
      * was withdrawn: it goes. Only the echoes that predate the read can go, so a
-     * prompt sent meanwhile stays. A failed read leaves the echoes as they are. */
+     * prompt sent meanwhile stays, and so does a waiting steer: its request or the
+     * conversation settles it. A failed read leaves the echoes as they are. */
     private fun loadPromptQueue() {
         queueJob?.cancel()
-        val known = echoes.value.mapTo(HashSet()) { it.promptId }
+        val known = echoes.value.filterNot { it.row.steerWaiting }.mapTo(HashSet()) { it.promptId }
         queueJob = viewModelScope.launch {
             chatRepository.getPromptQueue(settingsRepository.current(), sessionId).onSuccess { queue ->
                 val carried = conversation.value?.promptIds().orEmpty()
@@ -721,12 +750,23 @@ class ChatViewModel @Inject constructor(
     /** Sending the draft it was built from repeats its request; an edit makes a new one. */
     private var unsent: UnsentPrompt? = null
 
+    /** A steer whose request is out. [attachments] are the chips it took from the
+     * composer, put back if it fails. */
+    private class PendingSteer(val prompt: UnsentPrompt, val attachments: List<PendingAttachment>)
+
+    /** The server answers a steer only once it lands, which waits for a running tool
+     * call to end: meanwhile its echo shows as waiting and the composer is free, but
+     * Steer stays disabled, one steer at a time. */
+    private var pendingSteer: PendingSteer? = null
+
     /**
      * POSTs the current input: a new prompt while the session is idle, a steer into the
      * running turn while it is busy (docs/server-api.md, Steer). No-ops when text and
      * attachments are both empty, or while a send is in flight, which covers the whole
-     * upload phase. A failed upload marks its chip and posts no prompt. On failure the
-     * text stays in the field and [SendFailureRecovery] decides what the user is offered.
+     * upload phase. A failed upload marks its chip and posts no prompt. A send keeps its
+     * text in the field until its answer; a steer leaves it at once for its waiting
+     * echo and puts it back if it fails. On failure [SendFailureRecovery] decides what
+     * the user is offered.
      */
     fun onSend() {
         val state = uiState.value
@@ -742,48 +782,103 @@ class ChatViewModel @Inject constructor(
                 UnsentPrompt(text, attachmentIds, steer = state.isWorking, request)
             }
             unsent = prompt
-            val request = prompt.request
-            val result = if (prompt.steer) {
-                chatRepository.steer(settings, sessionId, request)
-            } else {
-                chatRepository.sendPrompt(settings, sessionId, request)
-            }
-            result
-                .onSuccess { sent ->
-                    unsent = null
-                    if (sent.status == SentPrompt.Status.Refused) {
-                        uiState.update { it.copy(isSending = false) }
-                        _effects.send(Effect.SendFailed("The server did not run the prompt"))
-                        return@onSuccess
-                    }
-                    picks.onPromptSent(request.swarmMode)
-                    sendRecovery.onSendSucceeded()
-                    // The turn and its user message can arrive before this answer, and a
-                    // queue read can have listed the prompt before a repeat's answer.
-                    if (conversation.value?.promptIds()?.contains(sent.promptId) != true) {
-                        val echo = PromptEcho(
-                            sent.promptId,
-                            ChatItem.UserMessage(
-                                id = sent.promptId,
-                                text = request.text,
-                                attachments = request.attachments.filterNot { it.isImage }
-                                    .map { ChatMessage.Part.Attachment(it.name, it.mediaType, it.sizeBytes, it.id) },
-                                images = request.attachments.filter { it.isImage }
-                                    .map { ChatMessage.Part.Image(base64Data = null, fileId = it.id, name = it.name) },
-                            ),
-                        )
-                        echoes.update { current -> if (current.any { it.promptId == sent.promptId }) current else current + echo }
-                    }
-                    if (sent.status == SentPrompt.Status.Queued) loadPromptQueue()
-                    uiState.update { it.copy(inputText = "", attachments = emptyList(), isSending = false) }
-                    refreshTurnState()
-                }
-                .onFailure { error ->
-                    uiState.update { it.copy(isSending = false) }
-                    if (!sendRecovery.onSendFailed(error)) unsent = null
-                }
+            if (prompt.steer) steer(settings, prompt) else send(settings, prompt)
         }
     }
+
+    private suspend fun send(settings: ServerSettings, prompt: UnsentPrompt) {
+        val request = prompt.request
+        chatRepository.sendPrompt(settings, sessionId, request)
+            .onSuccess { sent ->
+                unsent = null
+                if (sent.status == SentPrompt.Status.Refused) {
+                    uiState.update { it.copy(isSending = false) }
+                    _effects.send(Effect.SendFailed(PROMPT_REFUSED_MESSAGE))
+                    return@onSuccess
+                }
+                picks.onPromptSent(request.swarmMode)
+                sendRecovery.onSendSucceeded()
+                // The turn and its user message can arrive before this answer, and a
+                // queue read can have listed the prompt before a repeat's answer.
+                if (conversation.value?.promptIds()?.contains(sent.promptId) != true) {
+                    val echo = request.toEcho(steerWaiting = false)
+                    echoes.update { current -> if (current.any { it.promptId == sent.promptId }) current else current + echo }
+                }
+                if (sent.status == SentPrompt.Status.Queued) loadPromptQueue()
+                uiState.update { it.copy(inputText = "", attachments = emptyList(), isSending = false) }
+                refreshTurnState()
+            }
+            .onFailure { error ->
+                uiState.update { it.copy(isSending = false) }
+                if (!sendRecovery.onSendFailed(error)) unsent = null
+            }
+    }
+
+    /** The conversation can settle the steer before its answer arrives
+     * ([settleLandedSteer]); the answer is then ignored. */
+    private suspend fun steer(settings: ServerSettings, prompt: UnsentPrompt) {
+        val request = prompt.request
+        val pending = PendingSteer(prompt, uiState.value.attachments)
+        pendingSteer = pending
+        if (conversation.value?.promptIds()?.contains(request.promptId) != true) {
+            echoes.update { current -> current.filterNot { it.promptId == request.promptId } + request.toEcho(steerWaiting = true) }
+        }
+        uiState.update {
+            it.copy(inputText = if (it.inputText.trim() == prompt.text) "" else it.inputText, attachments = emptyList())
+        }
+        refreshTurnState()
+        val result = chatRepository.steer(settings, sessionId, request)
+        if (pendingSteer !== pending) return
+        pendingSteer = null
+        result
+            .onSuccess { sent ->
+                if (sent.status == SentPrompt.Status.Refused) {
+                    unsent = null
+                    putBackFailedSteer(pending)
+                    _effects.send(Effect.SendFailed(PROMPT_REFUSED_MESSAGE))
+                    return@onSuccess
+                }
+                unsent = null
+                picks.onPromptSent(request.swarmMode)
+                sendRecovery.onSendSucceeded()
+                echoes.update { current ->
+                    current.map { if (it.promptId == request.promptId) it.copy(row = it.row.copy(steerWaiting = false)) else it }
+                }
+                uiState.update { it.copy(isSending = false) }
+                refreshTurnState()
+            }
+            .onFailure { error ->
+                putBackFailedSteer(pending)
+                if (!sendRecovery.onSendFailed(error)) unsent = null
+            }
+    }
+
+    /** The echo goes and the draft comes back, unless the user typed another one. */
+    private fun putBackFailedSteer(steer: PendingSteer) {
+        val promptId = steer.prompt.request.promptId
+        echoes.update { current -> current.filterNot { it.promptId == promptId } }
+        uiState.update {
+            if (it.inputText.isBlank() && it.attachments.isEmpty()) {
+                it.copy(inputText = steer.prompt.text, attachments = steer.attachments, isSending = false)
+            } else {
+                it.copy(isSending = false)
+            }
+        }
+        refreshTurnState()
+    }
+
+    private fun PromptRequest.toEcho(steerWaiting: Boolean): PromptEcho = PromptEcho(
+        promptId,
+        ChatItem.UserMessage(
+            id = promptId,
+            text = text,
+            attachments = attachments.filterNot { it.isImage }
+                .map { ChatMessage.Part.Attachment(it.name, it.mediaType, it.sizeBytes, it.id) },
+            images = attachments.filter { it.isImage }
+                .map { ChatMessage.Part.Image(base64Data = null, fileId = it.id, name = it.name) },
+            steerWaiting = steerWaiting,
+        ),
+    )
 
     fun onTakeOverSession() = sendRecovery.onTakeOver()
 
@@ -937,6 +1032,8 @@ class ChatViewModel @Inject constructor(
 /** The notice of a compaction that did not finish: cancelled, or failed (an error notice
  * follows). */
 private const val COMPACTION_CANCELLED_NOTICE = "compaction.cancelled"
+
+private const val PROMPT_REFUSED_MESSAGE = "The server did not run the prompt"
 
 /** The prompt ids of every user input the conversation holds. */
 private fun Conversation.promptIds(): Set<String> = buildSet {

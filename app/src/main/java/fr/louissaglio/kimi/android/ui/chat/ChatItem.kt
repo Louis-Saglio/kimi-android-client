@@ -14,7 +14,9 @@ sealed interface ChatItem {
     val id: String
 
     /** [createdAt] is null on a prompt this client sent until its item arrives.
-     * [queued] is the prompt's server-side queue position; null once it leaves it. */
+     * [queued] is the prompt's server-side queue position; null once it leaves it.
+     * [steerWaiting] marks a steer this client sent that the server has not inserted
+     * yet: it waits for the running step, a tool call included, to end. */
     data class UserMessage(
         override val id: String,
         val text: String,
@@ -22,6 +24,7 @@ sealed interface ChatItem {
         val images: List<ChatMessage.Part.Image> = emptyList(),
         val createdAt: Instant? = null,
         val queued: Int? = null,
+        val steerWaiting: Boolean = false,
     ) : ChatItem
 
     data class AssistantMessage(

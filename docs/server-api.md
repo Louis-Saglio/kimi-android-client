@@ -5002,9 +5002,12 @@ curl -s -X POST http://127.0.0.1:58627/api/v1/sessions/<session>/steer \
   reposts the same body to `/steer` and the server answers it as a repeat
   (verified on the bench: four dropped answers, one steer for the model). The
   call reads with a 10-minute timeout instead of the client's 30 s, as a steer
-  behind a long tool is answered only when the tool ends; the text stays in the
-  composer until then, and the echo bubble shows after the ACK. The app does
-  not use `prompts:steer`.
+  behind a long tool is answered only when the tool ends. The steer shows at
+  once as an echo marked waiting and leaves the composer (Steer stays disabled
+  until it settles); the conversation carrying its `prompt_id` settles it as
+  sent, even before the answer, whose failure is then ignored. A failure before
+  that removes the echo and puts the text back. The app does not use
+  `prompts:steer`.
 
 ### Steer queued prompts — `POST /api/v1/sessions/{id}/prompts:steer`
 
