@@ -329,7 +329,7 @@ server `2.7.3`, started `2026-11-23T19:23:56.698Z`.
   "code":"model.not_configured", …}`. A prompt that does not override the
   model runs on the configured default; the session's stored alias stays as
   it was. This is the first `notice` sent at subscribe time (all earlier ones
-  were turn-time).
+  were turn-time). Verified live on 2.8.1 (2026-12-02, verification log).
 - **Turn-end model attribution stays engine-internal** (commit `fce3af9e`).
   The engine's `TurnEnded` payload gained optional
   `replyModel:{provider,model}` and
@@ -4855,7 +4855,9 @@ curl -s -X POST http://127.0.0.1:58627/api/v1/sessions/<session>/prompts \
   `thinking` is a plain effort string (`"low"`/`"high"`/`"max"`, plus `off`).
   An unknown effort answers `50001` with the supported list; an object shape
   answers `40001`; a model without `support_efforts` accepts an effort and
-  degrades it to thinking-on.
+  degrades it to thinking-on. A `model` alias the config does not have answers
+  `40001`, `msg:"Model \"<alias>\" is not configured in config.toml."`
+  (verified live on 2.8.1).
 - `metadata` is an arbitrary client JSON object, echoed on the ACK and
   attached to the user message.
 - The server is asynchronous: the HTTP response only acknowledges the prompt;
@@ -6097,14 +6099,18 @@ JSON text.
 Notices are not replayed on subscribe, with one exception: since 2.7.3 a
 session whose saved model is no longer configured gets a **subscribe-time**
 warning, sent once per `subscribe` right after its
-`turns` page (source-derived from the 2.7.3 contract test):
+`turns` page (verified live on the 2.8.1 bench, 2026-12-02, see the
+verification log):
 
 ```json
 {"type":"notice","level":"warning","title":"old","code":"model.not_configured",
  "session_id":"session_…","agent_id":"main","event_created_at":"…"}
 ```
 
-`title` is the removed model alias. The frame carries no `detail`.
+`title` is the removed model alias. The frame carries no `detail`. The app
+deletes the session's stored model when it equals `title`, so the next prompt
+names the default model instead of the removed alias, which the prompt route
+refuses with `40001`.
 
 **`turns` / `turns.removed` / `turns.failed`** — the conversation page and its
 removals. Verbatim `turns.removed` after an undo:
@@ -6352,6 +6358,22 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-02 probe on `2.8.1` through the end-to-end bench, a removed model:
+  a session whose prompt named `testkit-think` (its `agent` frame then read
+  `"model":"testkit-think","thinking":"high"`); the bench restarted the server
+  with that alias left out of `config.toml` (same data directory: the token
+  and the session survive). A new `subscribe` gave `response` code 0,
+  `task.list`, an `agent` frame without `model`/`thinking`, `context`, `goal`,
+  `todo`, the `turns` page, then
+  `{"type":"notice","level":"warning","title":"testkit-think",
+  "code":"model.not_configured","session_id":…,"agent_id":"main",
+  "event_created_at":…}`. `GET /api/v1/models` no longer listed the alias. A
+  prompt with `"model":"testkit"` ran on `testkit-model` and the next `agent`
+  frame read `"model":"testkit","thinking":"off"`; a prompt with
+  `"model":"testkit-think"` answered `40001` `"Model \"testkit-think\" is not
+  configured in config.toml."`. An open WebSocket keeps the server from
+  exiting on SIGTERM (the bench kills it after 3 s).
 
 - 2026-12-02 on `2.8.1` through the end-to-end bench, the session list's
   socket (the app's logcat and the `SessionListTest`/`SettingsTest`

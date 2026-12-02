@@ -88,6 +88,13 @@ object Bench {
         call("POST", "/config", JSONObject().put("defaultModel", model))
     }
 
+    /** Restarts the server with the model aliases [removeModels] left out of its config,
+     * as an admin editing `config.toml` would; none restores the full config. Returns
+     * once the server answers again; the app's connections drop meanwhile. */
+    fun restartServer(removeModels: List<String> = emptyList()) {
+        call("POST", "/restart", JSONObject().put("removeModels", JSONArray(removeModels)))
+    }
+
     /** Creates a directory on the server host (a new workspace) and returns its path. */
     fun createDirectory(name: String): String =
         JSONObject(call("POST", "/dir", JSONObject().put("name", name))).getString("path")

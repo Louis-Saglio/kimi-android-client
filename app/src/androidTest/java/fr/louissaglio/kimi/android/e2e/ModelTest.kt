@@ -1,5 +1,6 @@
 package fr.louissaglio.kimi.android.e2e
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -127,6 +128,39 @@ class ModelTest : E2eTest() {
         App.openSession(id)
 
         waitForDescription("Model: Testkit Thinking", substring = true)
+    }
+
+    /** The server keeps the session's alias after it left the config and warns on every
+     * subscribe; a prompt naming the alias would be refused. */
+    @Test
+    fun aSessionWhoseModelWasRemovedFallsBackToTheDefault() {
+        Bench.script(marker, say("Answered by the thinking model"), say("Answered by the default model"))
+        val id = openNewSession()
+        openModelSheet()
+        compose.onAllNodes(hasText("Testkit Thinking") and hasClickAction()).onFirst().performClick()
+        waitForDescription("Model: Testkit Thinking", substring = true)
+        pressBack()
+        send("$marker first")
+        waitForText("Answered by the thinking model")
+        assertEquals("testkit-think-model", Bench.requests(marker).last().model)
+
+        App.openSessionList()
+        val left = SystemClock.elapsedRealtime()
+        try {
+            Bench.restartServer(removeModels = listOf("testkit-think"))
+            // Past the few seconds the connection outlives its last screen: the return
+            // opens a new one, whose subscribe brings the notice.
+            Thread.sleep((6_000 - (SystemClock.elapsedRealtime() - left)).coerceAtLeast(0))
+            App.openSession(id)
+
+            waitForText("testkit-think", substring = false)
+            waitForDescription("Model: testkit-model", substring = true)
+            send("$marker second")
+            waitForText("Answered by the default model")
+            assertEquals("testkit-model", Bench.requests(marker).last().model)
+        } finally {
+            Bench.restartServer()
+        }
     }
 
     @Test

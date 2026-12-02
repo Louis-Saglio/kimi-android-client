@@ -487,7 +487,10 @@ class ChatViewModel @Inject constructor(
                 when {
                     notice.agentId != MAIN_AGENT_ID -> Unit
                     notice.code == COMPACTION_CANCELLED_NOTICE -> _effects.send(Effect.CompactionFailed(notice.title))
-                    else -> uiState.update { it.copy(notice = notice) }
+                    else -> {
+                        notice.removedModel?.let(picks::onModelRemoved)
+                        uiState.update { it.copy(notice = notice) }
+                    }
                 }
             }
         }

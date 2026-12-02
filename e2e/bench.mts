@@ -37,6 +37,9 @@
 //   POST /config                {defaultModel} -> {} changes the server's default model
 //                               (a model alias of the config below), as another
 //                               client would
+//   POST /restart               {removeModels?: string[]} -> {} restarts the server with
+//                               those model aliases left out of its config (none: the
+//                               full config), once it answers again
 //   GET  /hold/<name>/reached   waits until the model stops at that hold point
 //   POST /hold/<name>/release   lets the held reply continue
 //   GET  /requests?match=<text> -> model requests of that prompt, oldest first:
@@ -196,23 +199,11 @@ const dataDir = join(home, '.kimi-code');
 const workspace = join(home, 'workspace');
 await mkdir(dataDir, { recursive: true });
 await mkdir(workspace, { recursive: true });
-await writeFile(
-  join(dataDir, 'config.toml'),
-  [
-    'default_model = "testkit"',
-    '',
-    '[providers.testkit]',
-    'type = "kimi"',
-    `base_url = "${model.baseUrl}"`,
-    'api_key = "testkit-key"',
-    '',
-    '[models.testkit]',
-    'provider = "testkit"',
-    'model = "testkit-model"',
-    'max_context_size = 262144',
-    '',
-    // A second model, with thinking efforts, for the model and effort pickers.
-    '[models.testkit-think]',
+// The model aliases of the server's config; a restart can leave some out.
+const modelSections: Record<string, string[]> = {
+  testkit: ['provider = "testkit"', 'model = "testkit-model"', 'max_context_size = 262144'],
+  // A second model, with thinking efforts, for the model and effort pickers.
+  'testkit-think': [
     'provider = "testkit"',
     'model = "testkit-think-model"',
     'display_name = "Testkit Thinking"',
@@ -220,45 +211,85 @@ await writeFile(
     'capabilities = ["thinking"]',
     'support_efforts = ["low", "high"]',
     'default_effort = "low"',
-    '',
-    // The session index read model re-indexes when a workspace appears and drops the
-    // sessions created meanwhile from GET /api/v1/sessions until its next reconciliation
-    // (up to a minute). Without it the list reads the session files.
-    '[database]',
-    'base = false',
-    '',
-  ].join('\n'),
-);
+  ],
+};
 
-const server: ChildProcess = spawn(
-  kimiBin,
-  ['web', '--port', String(serverPort), '--allowed-host', deviceHost, '--no-open'],
-  {
-    cwd: workspace,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: {
-      PATH: process.env.PATH,
-      HOME: home,
-      KIMI_CODE_HOME: dataDir,
-      KIMI_CODE_BASE_URL: servicesUrl,
-      KIMI_CODE_NO_AUTO_UPDATE: '1',
-      KIMI_CODE_TRUST_WORKSPACE: '1',
-      // Off by default since 2.5.0; on here so the search screens have something to find.
-      KIMI_CODE_GLOBAL_SEARCH: '1',
-    },
-  },
-);
+async function writeConfig(removedModels: string[]): Promise<void> {
+  const models = Object.entries(modelSections)
+    .filter(([alias]) => !removedModels.includes(alias))
+    .flatMap(([alias, lines]) => [`[models.${alias}]`, ...lines, '']);
+  await writeFile(
+    join(dataDir, 'config.toml'),
+    [
+      'default_model = "testkit"',
+      '',
+      '[providers.testkit]',
+      'type = "kimi"',
+      `base_url = "${model.baseUrl}"`,
+      'api_key = "testkit-key"',
+      '',
+      ...models,
+      // The session index read model re-indexes when a workspace appears and drops the
+      // sessions created meanwhile from GET /api/v1/sessions until its next reconciliation
+      // (up to a minute). Without it the list reads the session files.
+      '[database]',
+      'base = false',
+      '',
+    ].join('\n'),
+  );
+}
+await writeConfig([]);
+
 let serverLog = '';
-server.stdout?.on('data', (d) => (serverLog += d));
-server.stderr?.on('data', (d) => (serverLog += d));
-server.on('exit', (code) => {
-  console.error(`kimi server exited (${code})\n${serverLog.slice(-2000)}`);
-  void shutdown(1);
-});
 
-const token = await waitForToken();
+function startServer(): ChildProcess {
+  const child = spawn(
+    kimiBin,
+    ['web', '--port', String(serverPort), '--allowed-host', deviceHost, '--no-open'],
+    {
+      cwd: workspace,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        KIMI_CODE_HOME: dataDir,
+        KIMI_CODE_BASE_URL: servicesUrl,
+        KIMI_CODE_NO_AUTO_UPDATE: '1',
+        KIMI_CODE_TRUST_WORKSPACE: '1',
+        // Off by default since 2.5.0; on here so the search screens have something to find.
+        KIMI_CODE_GLOBAL_SEARCH: '1',
+      },
+    },
+  );
+  child.stdout?.on('data', (d) => (serverLog += d));
+  child.stderr?.on('data', (d) => (serverLog += d));
+  child.on('exit', (code) => {
+    console.error(`kimi server exited (${code})\n${serverLog.slice(-2000)}`);
+    void shutdown(1);
+  });
+  return child;
+}
+
+let server = startServer();
+let token = await waitForToken();
 const meta = await api('GET', '/api/v1/meta');
 const serverVersion = String(meta?.version ?? meta?.server_version ?? 'unknown');
+
+/** Stops the server, rewrites its config without [removedModels] and starts it again on
+ * the same port and data directory, so clients keep their sessions and token. */
+async function restartServer(removedModels: string[]): Promise<void> {
+  const stopping = server;
+  stopping.removeAllListeners('exit');
+  const exited = new Promise<void>((resolve) => stopping.once('exit', () => resolve()));
+  stopping.kill('SIGTERM');
+  // An open WebSocket keeps the server from exiting on SIGTERM.
+  const killer = setTimeout(() => stopping.kill('SIGKILL'), 3_000);
+  await exited;
+  clearTimeout(killer);
+  await writeConfig(removedModels);
+  server = startServer();
+  token = await waitForToken();
+}
 
 async function waitForToken(): Promise<string> {
   const deadline = Date.now() + 30_000;
@@ -398,6 +429,10 @@ const control = createServer(async (req, res) => {
     } else if (req.method === 'POST' && url.pathname === '/config') {
       const { defaultModel } = await bodyOf(req);
       await api('POST', '/api/v1/config', { default_model: String(defaultModel) });
+      send(res, 200, {});
+    } else if (req.method === 'POST' && url.pathname === '/restart') {
+      const { removeModels } = await bodyOf(req);
+      await restartServer(((removeModels ?? []) as unknown[]).map(String));
       send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/dir') {
       const { name } = await bodyOf(req);

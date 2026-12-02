@@ -68,4 +68,10 @@ data class SessionNotice(
     val code: String? = null,
 ) {
     enum class Level { Info, Warning, Error }
+
+    /** The session's model alias the server's config no longer has, named by the main
+     * agent's subscribe-time warning. A prompt naming it is refused; one naming no
+     * model runs on the default. */
+    val removedModel: String?
+        get() = title.takeIf { agentId == MAIN_AGENT_ID && code == "model.not_configured" }
 }

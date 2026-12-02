@@ -94,7 +94,11 @@
   carrying it is accepted, so the guard holds across visits of the chat
   (ticket 227). The store owns its writes: they run on the application scope,
   so a pick made just before leaving the chat lands, and reads and writes take
-  one fair mutex, so a read sees every write made before it — plus the ticket-141
+  one fair mutex, so a read sees every write made before it. A main-agent
+  `model.not_configured` notice makes `SessionSocket` delete the stored model
+  when it is the alias the notice names (`clearModel`, which also drops its
+  unsent mark), so prompts fall back to the server default; `SessionPicks`
+  drops it from the chip (ticket 213) — plus the ticket-141
   permission-mode pick, which is deliberately NOT server-synced: the server
   always reports a mode, so write-through would turn follow-the-server
   sessions into stamped ones; the stored pick wins over the report and

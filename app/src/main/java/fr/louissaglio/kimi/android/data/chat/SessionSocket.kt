@@ -70,6 +70,7 @@ class SessionSocket @Inject constructor(
     private val json: Json,
     private val mapper: ChatMessageMapper,
     private val conversations: ConversationMapper,
+    private val prefs: SessionPrefsStore,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
     // The read timeout stays disabled so an idle stream is not cut (the shared client
@@ -661,7 +662,13 @@ class SessionSocket @Inject constructor(
                     it.copy(loadFailure = DataError.Api(failed.code, failed.msg?.takeIf { msg -> msg.isNotBlank() } ?: "The conversation could not be loaded"))
                 }
             }
-            "notice" -> decodeFlat<NoticeFrame>(frame.type, text)?.let { session.notices.tryEmit(conversations.toDomain(it)) }
+            "notice" -> decodeFlat<NoticeFrame>(frame.type, text)?.let { dto ->
+                val notice = conversations.toDomain(dto)
+                // Cleared here, not by a screen: the notice is not sent again while the
+                // connection lasts, and nothing may be observing it.
+                notice.removedModel?.let { prefs.clearModel(sessionId, it) }
+                session.notices.tryEmit(notice)
+            }
             // `status` stays `running` while background work keeps the agent busy.
             "agent" -> decodeFlat<AgentStateFrame>(frame.type, text)?.let { agent ->
                 session.updateAgent(agent.agentId) {

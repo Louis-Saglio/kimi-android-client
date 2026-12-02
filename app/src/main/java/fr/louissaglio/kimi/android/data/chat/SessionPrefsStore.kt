@@ -36,6 +36,14 @@ class SessionPrefsStore @Inject constructor(
 
     fun setModel(sessionId: String, model: String) = write { it[modelKey(sessionId)] = model.trim() }
 
+    /** Only while [model] is the stored one: a pick made since is kept. */
+    fun clearModel(sessionId: String, model: String) = write {
+        if (it[modelKey(sessionId)] == model) {
+            it.remove(modelKey(sessionId))
+            it.remove(unsentModelKey(sessionId))
+        }
+    }
+
     fun pickModel(sessionId: String, model: String) = write {
         it[modelKey(sessionId)] = model.trim()
         it[unsentModelKey(sessionId)] = true

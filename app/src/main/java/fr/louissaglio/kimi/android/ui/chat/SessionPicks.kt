@@ -27,6 +27,10 @@ internal class SessionPicks(
     /** Not persisted: after a recreation the `agent` frame mirrors the server. */
     private var pendingSwarmPick = false
 
+    /** A store read that started before the data layer cleared this alias may still
+     * return it. */
+    private var removedModel: String? = null
+
     /** Null means no gate, including after a fetch failure. */
     private var modelSwitchConfirm: SwitchConfirm? = null
     private var effortSwitchConfig: EffortSwitchConfig? = null
@@ -55,7 +59,7 @@ internal class SessionPicks(
                             serverDefaultModel = serverDefaultModel,
                             // A server sync may have landed while the models fetch was
                             // in flight; its value is newer than this store read.
-                            sessionModel = it.sessionModel ?: storedModel,
+                            sessionModel = it.sessionModel ?: storedModel?.takeIf { stored -> stored != removedModel },
                             sessionEffort = it.sessionEffort ?: storedEffort,
                         )
                     }
@@ -184,6 +188,15 @@ internal class SessionPicks(
         }
     }
 
+    /** The data layer has already dropped the stored [model]; the chip falls back to
+     * the server default. */
+    fun onModelRemoved(model: String) {
+        removedModel = model
+        if (state().sessionModel != model) return
+        pendingModelPick = false
+        updateState { it.copy(sessionModel = null) }
+    }
+
     /** Never written through: the server always reports a mode, and a stored mode is
      * stamped on every prompt, so it would pin the first value seen. The store read
      * keeps a pick made before a recreation. */
@@ -200,6 +213,7 @@ internal class SessionPicks(
 
     private fun selectModel(model: String) {
         pendingModelPick = true
+        removedModel = null
         updateState { it.copy(sessionModel = model) }
         chatRepository.pickSessionModel(sessionId, model)
     }
