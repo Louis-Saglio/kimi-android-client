@@ -344,7 +344,7 @@ class SessionListTest : E2eTest() {
 
         rowAction(title, "Fork session")
 
-        // From the list, the fork lands next to its source and the list stays (ticket 128).
+        // From the list, the fork lands next to its source and the list stays.
         waitForText("Session forked")
         waitForRow("Fork: $title")
         compose.onAllNodes(row("Fork: $title")).onFirst().performClick()

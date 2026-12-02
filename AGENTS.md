@@ -7,7 +7,8 @@ agent from a phone with a native UX instead of the browser. The app talks to
 the same backend as the web client — the HTTP + WebSocket server embedded in
 the `kimi` binary.
 
-The app only ever runs against the LATEST server version: never keep
+The app only ever runs against the LATEST server version, the one pinned in
+`e2e/versions.env`: never keep
 compatibility shims for older server APIs (legacy event shapes, removed error
 codes, superseded fields). When the server drops something, drop it here too —
 `docs/server-api.md` always describes the current version.
@@ -72,7 +73,7 @@ e2e/run.py                               # this checkout, uncommitted changes in
 e2e/run.py --class <FQCN>[#method]       # some scenarios (comma-separated)
 e2e/run.py --ref <branch|sha>            # a clean build of a commit
 e2e/run.py --show                        # the emulator in a window, to watch the scenarios
-KIMI_SERVER_VERSION=2.8.1 e2e/run.py     # try another server version
+KIMI_SERVER_VERSION=<version> e2e/run.py # try another server version
 ```
 
 The last stdout line is `RESULT=pass|fail|infra-error REPORT_DIR=<path>`; exit
@@ -96,8 +97,11 @@ deleted).
 
 - `docs/server-api.md` — the wire protocol reference for the server's HTTP +
   WebSocket API; keep it accurate when touching the data layer.
-- `docs/conventions.md` — code layout and architectural conventions
-  (data layer, the chat's and the sub-agent pages' data flow, chat feature
-  collaborators, streaming, sync).
+- `docs/conventions.md` — the code layout and the conventions the code follows:
+  the data layer, the session socket and its state, the chat, sub-agents and
+  swarms, the session list, search, and the scenario rules.
+- `docs/e2e-coverage.md` — the scenario map: each feature's scenarios, their
+  tickets and the class that holds them, the deferred scenarios and the open
+  gaps; keep it in step with the test sources.
 - `docs/crashlytics.md` — querying Crashlytics issues and stack traces from
   the command line, and closing verified-fixed issues.

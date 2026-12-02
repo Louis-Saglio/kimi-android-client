@@ -2,10 +2,12 @@
 
 What the end-to-end suite (`app/src/androidTest/.../e2e`, see
 [conventions](conventions.md#tests)) proves the app does against a real Kimi Code
-server, feature by feature. A feature is covered when its scenarios pass against
-the server version pinned in `e2e/versions.env`. Ticket numbers point to `done/`.
+server, feature by feature: one row per scenario, with the class that holds it.
+Every scenario runs against the server version pinned in `e2e/versions.env`
+(Kimi Code 2.8.1); a feature is covered when its scenarios pass there. Ticket
+numbers point to `done/`.
 
-Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · ⏸ deferred (reason given).
+Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to write. Scenarios not written yet are under Deferred, with the reason.
 
 ## Connection and settings
 
@@ -43,7 +45,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A turn read in the chat while it ends leaves no unread dot | 208 | ✅ `SessionListTest` |
 | After the server is changed in Settings with the list open, a turn ending elsewhere shows its unread dot | 228 | ✅ `SessionListTest` |
 | Archive a session, find it in Archived, restore it | 131, 132 | ✅ `SessionListTest` |
-| A session just created or just archived reads as now, never "In …", while the device's clock lags the server's by half a minute | 113, 220 | ✅ `SessionListTest` |
+| A session just created reads as now, never "In …", while the device's clock lags the server's by half a minute | 113, 220 | ✅ `SessionListTest` |
+| A session just archived reads as now, never "In …", while the device's clock lags the server's by half a minute | 113, 220 | ✅ `SessionListTest` |
 | Delete a session | 151 | ✅ `SessionListTest` |
 | Fork a session from the list | 128 | ✅ `SessionListTest` |
 | Search messages across sessions | 146 | ✅ `SearchTest` |
@@ -53,19 +56,19 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Scenario | Tickets | Status |
 |---|---|---|
 | The reply streams into the chat | 005, 006 | ✅ `TurnTest` |
-| Stop ends the running turn | 009, 209 | ✅ `TurnTest` |
+| Stop ends the running turn and its end says why it stopped | 009, 155, 209 | ✅ `TurnTest` |
 | The session title shows in the top bar | 026 | ✅ `ChatTest` |
 | Markdown renders without its syntax | 020, 021 | ✅ `ChatTest` |
 | Thinking shows apart from the answer | 005 | ✅ `ChatTest` |
 | Older history pages in when scrolling up | 043, 199 | ✅ `ChatTest` |
-| Copy an answer and a prompt; an ordinary prompt's menu offers no Cancel | 024, 039, 195 | ✅ `ChatTest` |
+| Copy an answer | 024, 039 | ✅ `ChatTest` |
+| Copy a prompt; an ordinary prompt's menu offers no Cancel | 024, 039, 195 | ✅ `ChatTest` |
 | A prompt sent during a turn steers it | 014, 154, 223 | ✅ `ChatTest` |
 | A steer sent while a command runs shows at once as a bubble marked waiting, with the composer empty, until the command ends; then it shows as one bubble whose reply follows the command's result | 223, 229 | ✅ `ChatTest` |
 | A steer whose answer is lost still lands: the composer stays empty, the steered reply shows, the steer has one bubble and the model got it once (a Retry, offered only when the failure beats the steer's user message, repeats it harmlessly) | 223, 229 | ✅ `ChatTest` |
 | A steer that never reaches the server comes back to the composer with no bubble and offers Retry; after Retry it lands once | 229 | ✅ `ChatTest` |
 | From a steer until the steered reply shows, the composer never offers Send | 215 | ✅ `ChatTest` |
 | A send whose answer is lost keeps the text and offers Retry; after Retry the reply shows, the prompt has one bubble and the model got it once | 194 | ✅ `ChatTest` |
-| A stopped turn shows its interrupt reason | 155 | ✅ `TurnTest` |
 | A stopped reply offers Continue; tapping it resumes the turn: the model gets a request with no new user text, its reply shows, no user bubble is added | 214 | ✅ `TurnTest` |
 | A completed turn offers no Continue | 214 | ✅ `TurnTest` |
 | A session whose turn was stopped from another client offers Continue when opened | 214 | ✅ `TurnTest` |
@@ -116,7 +119,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Bash output streams live: a running call's row shows the last lines printed so far | 025, 205 | ✅ `ToolTest` |
 | Consecutive tool calls group into one card | 037 | ✅ `ToolTest` |
 | An Edit opens its diff | 119 | ✅ `ToolTest` |
-| A Read or Write opens the file content | 120 | ✅ `ToolTest` |
+| A Write opens the file content | 120 | ✅ `ToolTest` |
+| A Read opens what was read | 120 | ✅ `ToolTest` |
 | Glob and Grep show their results | 122, 123 | ✅ `ToolTest` |
 | Goal tools show lean rows | 124, 125 | ✅ `AgentWorkTest` |
 | A turn's file changes list, with before/after | 149, 150 | ✅ `ToolTest` |
@@ -145,9 +149,11 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Scenario | Tickets | Status |
 |---|---|---|
 | The todo widget follows the agent's list | 042, 178 | ✅ `AgentWorkTest` |
-| A background command shows in the jobs pill and sheet | 092, 094, 162, 179 | ✅ `AgentWorkTest` |
-| A job's screen streams its output until it ends; a job stops from the sheet, which offers no Stop all for one running job | 096, 097, 180, 211 | ✅ `AgentWorkTest` |
-| Stop all, confirmed, stops every running job from the sheet; during a turn the turn keeps running; cancelling the confirmation stops nothing | 211 | ✅ `AgentWorkTest` |
+| A background command shows in the jobs pill and sheet; its job screen streams its output until it ends | 092, 094, 096, 097, 162, 179, 180 | ✅ `AgentWorkTest` |
+| A job stops from the sheet, which offers no Stop all for one running job | 096, 211 | ✅ `AgentWorkTest` |
+| Stop all, confirmed, stops every running job from the sheet | 211 | ✅ `AgentWorkTest` |
+| Stop all during a turn stops the jobs and the turn keeps running | 211 | ✅ `AgentWorkTest` |
+| Cancelling Stop all's confirmation stops nothing | 211 | ✅ `AgentWorkTest` |
 | A sub-agent spawn row opens its live page, which keeps its content across a trip to the home screen and loads again once left | 044, 045, 157, 182, 202 | ✅ `AgentWorkTest` |
 | A finished sub-agent's page offers Continue with its resume call | 158, 202 | ✅ `AgentWorkTest` |
 | A foreground agent can be sent to the background | 138, 202 | ✅ `AgentWorkTest` |
@@ -168,20 +174,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 
 ## Gaps found while covering
 
-Bugs and missing behaviour the suite surfaced, each with its ticket.
+Behaviour the suite cannot show yet, each with its ticket.
 
 | Gap | Ticket |
 |---|---|
 | The bench cannot show the chat staying at work between two chained turns: the server sends `turn.ended` (`continuation:"turn"`) and the next `turn.started` within a millisecond, and the app never renders the state between them, so `ChatTest`'s steered-turn scenario passes without that rule too. It guards the composer from the steer to the steered reply | 215 |
-| Fixed while covering: the paging scenario passed without paging, its check matching the session's title (named after the first prompt) and its three turns fitting the subscribe's page; it now titles the session and creates 12 turns, two more than that page holds | ticket 199 |
-| Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
-
-## Migration to server 2.8.1
-
-The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
-pages speak its conversation protocol (tickets 198, 199 and 202) and the session
-list's socket its global events (ticket 208), and the grouped list reads the v1
-list (ticket 207); a few routes still speak 2.5.3. The suite holds 112 scenarios, none of
-them ignored. Each failing scenario is named in the acceptance criteria of the
-ticket in `todo/` that turns it green; the statuses above read ✅ again as those
-tickets land.

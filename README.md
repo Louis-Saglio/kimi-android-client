@@ -7,8 +7,7 @@ instead of the browser.
 The app talks to the same backend as the Kimi Code web client — the HTTP +
 WebSocket server embedded in the `kimi` binary. It supports one server version
 at a time, the one pinned in [`e2e/versions.env`](e2e/versions.env), with no
-compatibility code for older ones; [`todo/`](todo/) holds the work to reach the
-latest release. It has been in daily use since July 2026.
+compatibility code for older ones. It has been in daily use since July 2026.
 
 <p align="center">
   <img src="docs/screenshots/sessions.png" width="260" alt="Sessions grouped by workspace">

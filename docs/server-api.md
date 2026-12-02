@@ -534,7 +534,7 @@ used server `2.7.0`, started `2026-11-19T19:23:54.427Z`.
   No drift here.
 - **App impact.** The chat was already cut off at 2.6.0 (tickets 196–203 and
   205); 2.7.0 adds session/global/route breakage on top: the session row's
-  `busy`/`last_turn_reason`/`metadata.cwd` decode as defaults (ticket 206),
+  `busy`/`last_turn_reason`/`metadata.cwd` decode as defaults (206),
   the grouped view's `/api/v2/sessions` is 404 (207), both sockets listen for
   global event types that no longer exist (208), the Stop button calls the
   removed `:abort` (209), the `usage` frame rename leaves the context ring at
@@ -908,7 +908,7 @@ verification used server `2.5.1`, started `2026-11-05T19:23:54.678Z`.
   cold result stays text). The projection emits `name` when the daemon ref
   carries one; `ReadMediaFile` here supplied none. The Android app decodes
   tool `output` as `JsonElement` and pretty-prints arrays, so nothing breaks;
-  it can now show the image instead of JSON (ticket 184).
+  it can now show the image instead of JSON.
 - **Session lists hide sessions of deleted workspaces** (commit `b4e4a84f`;
   verified live 2026-11-05). `GET /api/v1/sessions` and
   `GET /api/v2/sessions` — flat, `view=by_workspace` and the
@@ -3494,7 +3494,7 @@ unchanged from 0.29.2):
   session's `/status` `permission` starts from it (`"yolo"` observed on a
   never-touched throwaway session); the per-session override is
   `POST .../sessions/{id}/profile` (see Sessions). The Settings default
-  picker will consume it (ticket 142). **2.2.0 (verified live
+  picker will consume it. **2.2.0 (verified live
   2026-10-14): it now reads `"auto"`** — config drift, not protocol;
   fresh sessions start in auto mode, which suppresses the model's
   `AskUserQuestion` calls (see Questions). **2.3.0 (verified live
@@ -3512,7 +3512,7 @@ unchanged from 0.29.2):
   (commit `9f0693be`) — catalog *contents* (capabilities/efforts) may shift
   with it; the item shape above is unchanged. Ticket 166 consumes
   `upgrade`; the app already drops its models cache on
-  `event.model_catalog.changed` (ticket 110).
+  `event.model_catalog.changed`.
 - **`disable_feedback_survey`** (new in 2.3.0, commit `ce0834a8`): a
   boolean gating the feedback surveys (see Session rating), accepted by the
   GET/PATCH config schemas. **Absent from this server's GET projection when
@@ -3939,7 +3939,7 @@ capture, trimmed:
 Single-session archive and restore (the v2 batch variants are under Session
 table (v2) below; the 0.42.0 web bundle's row "Archive" action and its toast's
 Undo call these). Body `{}`. Every behavior below verified live 2026-09-14 on
-0.42.0 (ticket 131).
+0.42.0.
 
 ```bash
 curl -s -X POST 'http://127.0.0.1:58627/api/v1/sessions/session_bfc5feb1-...:archive' \
@@ -3999,7 +3999,8 @@ messages on the stream. Body `{}`. Answers the **standard session envelope**
   roster (the lock commit's `reattachSession`), so post-reload snapshots and
   resyncs no longer report stale running turns/sub-agents.
 - The Android app uses it for stale-session send recovery: a 40932 send
-  failure posts `:reload`, then applies one fresh snapshot resync (ticket 168).
+  failure posts `:reload` and asks the user to send again; the reopened
+  session sends its `turns` page to every subscriber again.
 
 ### Takeover — `POST /api/v1/sessions/{id}:takeover`
 
@@ -4116,7 +4117,7 @@ idle).
 ### Session profile — `POST /api/v1/sessions/{id}/profile`
 
 Writes session-level agent config — the per-session permission-mode override
-the chat permission-mode picker (ticket 141) writes through as
+the chat permission-mode picker writes through as
 `agent_config.permission_mode`. Verified live on 2.7.2 (2026-11-20).
 
 ```bash
@@ -5077,7 +5078,7 @@ bench, 2026-12-01). The app's Stop button posts `{}` and treats
 `cancelled:false` as success; it does no local teardown and waits for the
 turn's end. It does not send `include_background`: the server's web client
 never does, and the app stops background jobs from its jobs sheet with
-`task.stop` (ticket 211).
+`task.stop`.
 
 The app stops one swarm member with `{"agent_id":"<member agent id>"}` (the
 member's `agent_refs[].agent_id`, its task's `child_agent_id`): its task ends
@@ -5272,7 +5273,7 @@ Each item is the `pending` interaction's request plus ids — no `status`,
 snapshot; the frames remain the live truth. This is the natural cold seed for
 a client's approval/question queues, but the server's web client (2.8.1) does
 not call it: it seeds from the frames that follow the subscribe `response`,
-and so does the app (ticket 200).
+and so does the app.
 
 ### The `interaction` frame
 
@@ -5617,7 +5618,7 @@ still what the conversation renders:
   `TodoWrite` compatibility. This server's `TodoList` tool emits only the
   schema above; the Android app does not replicate those fallbacks.
 
-The Android app no longer derives the list (ticket 178): the widget is the
+The Android app does not derive the list: the widget is the
 `todo` frame's, and the row function (`ConversationRows`) hides `TodoList`
 tool calls in favour of that summary widget.
 
@@ -5806,7 +5807,7 @@ fetch URL. Status: {N}. {msg}`, `Failed to fetch URL due to network error:
 
 ### Cron tool output text (CronCreate / CronDelete / CronList)
 
-The cron tools' `tool.result` `output` text (ticket 124). Live captures from a
+The cron tools' `tool.result` `output` text. Live captures from a
 real session's `wire.jsonl` on the running 0.39.1 server (v2 backend),
 cross-checked against the bundled tool source
 (`packages/agent-core-v2/src/features/cron/tools/`, extracted with `strings`
@@ -8853,7 +8854,7 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
   session drop). No `todo/` tickets filed.
 
 - 2026-08-05 `session.usage` placeholder re-verified on `0.32.0` (real
-  sessions, after Louis's "ring shows 0/0 on cold open" bug report):
+  sessions, after a "ring shows 0/0 on cold open" bug report):
   `/snapshot`'s `session.usage` is the all-zero placeholder on EVERY read path
   — busy sessions included (`session_4ee7722f-...` busy with 68005 real
   context tokens per `/status`; idle `session_30836352-...` 48034/262144,
@@ -8867,7 +8868,7 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
   `agent.status.updated` frames.
 
 - 2026-08-02 snapshot `messages` order re-verified on `0.31.1` (real session
-  `session_428cd0bf-...`, 375+ messages, after Louis's inverted-timeline bug
+  `session_428cd0bf-...`, 375+ messages, after an inverted-timeline bug
   report): `/messages` newest page returns items newest-first (`..._000375` →
   `..._000326`, descending ids/`created_at`), while `/snapshot`'s `messages`
   returns the SAME newest page OLDEST-first (`..._000276` → `..._000375`,
@@ -8991,7 +8992,7 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
   server. All captured with `websocat` 1.14.0 against
   `ws://127.0.0.1:58627/api/v1/ws` and `curl` against
   `http://127.0.0.1:58627/api/v1/...`.
-- 2026-07-28 transcript round-trips on `0.29.2` (ticket 046): finished
+- 2026-07-28 transcript round-trips on `0.29.2`: finished
   sub-agent (`agent-15`, cold rebuild), running then finished sub-agent
   (`agent-23`, throwaway session `session_59566ec0-...` — first prompt needed
   `"model":"kimi-code/k3"`, a fresh session without one fails silently with an
