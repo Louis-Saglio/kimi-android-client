@@ -23,12 +23,12 @@ chat's context ring never receives a value.
 
 ## Acceptance criteria
 
-- [ ] `ModelTest#theContextRingShowsTheTurnsUsage` passes against the pinned
+- [x] `ModelTest#theContextRingShowsTheTurnsUsage` passes against the pinned
       server.
-- [ ] New scenario: a session that already holds a turn shows its fill in the
+- [x] New scenario: a session that already holds a turn shows its fill in the
       ring when opened, before any new prompt (the frame that follows the
       subscribe).
-- [ ] No source references `UsageFrame` or a `"usage"` session frame.
+- [x] No source references `UsageFrame` or a `"usage"` session frame.
 
 ## Out of scope
 
@@ -44,3 +44,24 @@ chat's context ring never receives a value.
 - Found in the review of ticket 198: `SessionSocket` still matches the frame type
   `usage`, which 2.7.0 renamed `context`; `UsageFrame` already decodes the same fields, so
   only the type string and the name are wrong.
+
+## Implementation notes
+
+- `SessionSocket` now matches the `context` frame and decodes it as
+  `ContextFrame` (renamed from `UsageFrame` in `ChatDtos.kt`, same fields). The
+  `usage` branch is gone. A frame without a positive `max_context_tokens` is
+  still ignored, so the ring stays hidden until it knows the limit.
+- New scenario `ModelTest#anOpenedSessionShowsItsContextFillBeforeAnyPrompt`:
+  the bench creates a session and runs one turn that reports 70k + 2k tokens.
+  The app then opens it and the ring reads "72k of 262.1k" with no prompt
+  sent, so the value can only come from the `context` frame that follows the
+  subscribe.
+- `docs/server-api.md` already described the `context` frame correctly. Only
+  `docs/conventions.md` (the session state's fill) and `docs/e2e-coverage.md`
+  (new row) changed.
+- The only `"usage"` string left in the sources is `Bench.withUsage`'s key in
+  the testkit script. It is the fake model's token report, not a session frame.
+- The server behaved as the ticket says: no deviation.
+- Not covered by a scenario: the 250 ms coalescing, and a frame without
+  `max_context_tokens` (the testkit model always reports a limit).
+

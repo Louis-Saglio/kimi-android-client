@@ -678,10 +678,10 @@ class SessionSocket @Inject constructor(
                 }
             }
             // A frame without a positive limit says nothing: never a 0/0 ring.
-            "usage" -> decodeFlat<UsageFrame>(frame.type, text)?.let { usage ->
-                val used = usage.contextTokens ?: return null
-                val max = usage.maxContextTokens?.takeIf { it > 0 } ?: return null
-                session.updateAgent(usage.agentId) { it.copy(contextUsage = ContextUsage(used, max)) }
+            "context" -> decodeFlat<ContextFrame>(frame.type, text)?.let { context ->
+                val used = context.contextTokens ?: return null
+                val max = context.maxContextTokens?.takeIf { it > 0 } ?: return null
+                session.updateAgent(context.agentId) { it.copy(contextUsage = ContextUsage(used, max)) }
             }
             "todo" -> decodeFlat<TodoFrame>(frame.type, text)?.let { todo ->
                 session.updateAgent(todo.agentId) { it.copy(todos = todo.toTodos()) }

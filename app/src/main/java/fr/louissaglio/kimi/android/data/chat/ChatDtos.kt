@@ -117,7 +117,7 @@ data class AgentStateFrame(
 
 /** A null or `0` [maxContextTokens] means an unknown limit. */
 @Serializable
-data class UsageFrame(
+data class ContextFrame(
     @SerialName("agent_id") val agentId: String = MAIN_AGENT_ID,
     @SerialName("context_tokens") val contextTokens: Long? = null,
     @SerialName("max_context_tokens") val maxContextTokens: Long? = null,

@@ -79,6 +79,20 @@ class ModelTest : E2eTest() {
     }
 
     @Test
+    fun anOpenedSessionShowsItsContextFillBeforeAnyPrompt() {
+        Bench.script(marker, withUsage(input = 70_000, output = 2_000, step = say("An earlier big context")))
+        val id = Bench.createSession(prompts = listOf("$marker fill the context"))
+
+        App.openSession(id)
+
+        waitForText("An earlier big context")
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Context usage: 72k of 262.1k tokens", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
     fun compactingTheSessionOpensItsSummary() {
         Bench.script(marker, say("Some history to compact"), hold("$marker-summary", 0, say("Summary of $marker so far")))
         openNewSession()
