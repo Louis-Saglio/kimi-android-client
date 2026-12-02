@@ -372,6 +372,7 @@ class AgentWorkTest : E2eTest() {
         waitForText("Swarm $marker #2")
         waitForText("Working") // the held member
         waitForText("Completed") // the other one
+        waitForText("Still") // the held member's streamed reply so far
         Bench.releaseHold(heldMember)
         compose.onNodeWithContentDescription("Back").performClick()
         waitForText("The swarm is done")

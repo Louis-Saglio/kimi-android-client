@@ -43,10 +43,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import fr.louissaglio.kimi.android.data.chat.AGENT_SWARM_TOOL_NAME
-import fr.louissaglio.kimi.android.data.chat.AgentState
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
 import fr.louissaglio.kimi.android.data.chat.Item
 import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
+import fr.louissaglio.kimi.android.data.chat.SessionState
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import fr.louissaglio.kimi.android.data.toUserMessage
 import fr.louissaglio.kimi.android.di.DefaultDispatcher
@@ -65,7 +65,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** The roster is the main agent's state: the swarm call and the members' tasks,
- * received while the page is started. */
+ * received while the page is started. Each running member's agent is observed too,
+ * for its latest reply line, and let go once it ended. */
 @HiltViewModel
 class SwarmViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
@@ -111,11 +112,20 @@ class SwarmViewModel @Inject constructor(
     fun onScreenStarted() {
         if (sessionJob?.isActive == true) return
         sessionJob = viewModelScope.launch {
-            chatRepository.observeSession(settingsRepository.current(), sessionId)
+            val settings = settingsRepository.current()
+            val memberHolds = HashMap<String, CoroutineJob>()
+            chatRepository.observeSession(settings, sessionId)
                 .throttleLatest(ROWS_INTERVAL_MILLIS)
-                .map { state -> roster(state.agent(MAIN_AGENT_ID)) }
+                .map(::roster)
                 .flowOn(dispatcher)
                 .collect { (description, members) ->
+                    val running = members.filter { !it.ghost && it.status.isRunning }.mapTo(HashSet()) { it.agentId }
+                    (memberHolds.keys - running).forEach { agentId -> memberHolds.remove(agentId)?.cancel() }
+                    for (agentId in running) {
+                        memberHolds.getOrPut(agentId) {
+                            launch { chatRepository.holdSession(settings, sessionId, agentId) }
+                        }
+                    }
                     uiState.update { current ->
                         current.copy(
                             description = description ?: current.description,
@@ -135,12 +145,18 @@ class SwarmViewModel @Inject constructor(
     }
 
     /** Without the call in the loaded turns, the members are the tasks it spawned. */
-    private fun roster(main: AgentState): Pair<String?, List<SwarmMember>> {
+    private fun roster(state: SessionState): Pair<String?, List<SwarmMember>> {
+        val main = state.agent(MAIN_AGENT_ID)
         val children = main.childTasks()
         val call = main.conversation?.turns?.asReversed()?.firstNotNullOfOrNull { turn ->
             turn.items.firstOrNull { it.itemId == toolCallId } as? Item.ToolCall
         } ?: Item.ToolCall(toolCallId, running = true, outcome = null, name = AGENT_SWARM_TOOL_NAME)
-        return call.descriptionArgument() to swarmRosters.of(call, children)
+        val members = swarmRosters.of(call, children).map { member ->
+            if (member.status != SubagentStatus.Queued && member.status != SubagentStatus.Working) return@map member
+            val line = state.agents[member.agentId]?.conversation?.lastReplyLine() ?: return@map member
+            member.copy(activityLine = line)
+        }
+        return call.descriptionArgument() to members
     }
 
     /** Stops the member's own agent: `task.stop` on a member's task is answered but stops

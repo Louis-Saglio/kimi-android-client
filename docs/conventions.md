@@ -566,7 +566,10 @@
   suspend cause while suspended and the result's or error's first line once
   ended. The chat computes `UiState.swarmMembers` with its rows; the swarm
   card's aggregate is `SwarmProgress`; `SwarmViewModel` observes the main
-  agent while started (for the roster and the member stops). The approval and
+  agent while started (for the roster and the member stops) and holds each
+  running member's agent (`ChatRepository.holdSession` with its id) until it
+  ends, so a queued or working member's activity line is the last non-blank
+  line of its latest reply (`Conversation.lastReplyLine`). The approval and
   question cards name the asking sub-agent by its task's description
   (`UiState.subagentNames`, by `child_agent_id`).
 - Streaming: `ChatViewModel` publishes rows at most every 100 ms while frames

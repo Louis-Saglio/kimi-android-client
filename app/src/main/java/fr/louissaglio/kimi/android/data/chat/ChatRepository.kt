@@ -235,8 +235,10 @@ class ChatRepository @Inject constructor(
     fun observeCompactions(sessionId: String): Flow<LiveCompaction> = socket.observeCompactions(sessionId)
 
     /** Holds the session's connection until cancelled, for a screen that needs it
-     * (task controls) but not the session's state. */
-    suspend fun holdSession(settings: ServerSettings, sessionId: String): Nothing = socket.hold(settings, sessionId)
+     * (task controls) but not the session's state. An [agentId] other than the main
+     * agent stays subscribed meanwhile, its state in the session's. */
+    suspend fun holdSession(settings: ServerSettings, sessionId: String, agentId: String = MAIN_AGENT_ID): Nothing =
+        socket.hold(settings, sessionId, agentId)
 
     /** Loads [agentId]'s conversation again after a failure. */
     fun reloadSession(sessionId: String, agentId: String = MAIN_AGENT_ID) = socket.reload(sessionId, agentId)

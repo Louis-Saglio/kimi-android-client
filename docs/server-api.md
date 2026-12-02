@@ -5897,7 +5897,11 @@ foreground and one `run_in_background:true` spawn), same task-frame shapes as
   `task.stop` on a member's task answers `code:0` but the member keeps
   running; `POST …:cancel {"agent_id":"<member agent id>"}` ends its task
   `killed` and the swarm carries on with the others. The app stops a member
-  that way (see Cancel).
+  that way (see Cancel). A member's reply reaches only a client that
+  subscribes its agent id: the swarm page subscribes each running member for
+  its activity line. Subscribed mid-reply, the member's `turns` page holds its
+  running turn with the `assistant_message` streamed so far (2.8.1 bench,
+  2026-12-02: a member held after its first chunk showed it).
 - **Two id namespaces** — `task_id` is `agent-…`; `child_agent_id` is the
   child's agent id (`agent-0`, …). The child's own frames are stamped
   `agent_id:"agent-0"`, not `"main"`. A swarm member's task id is its agent id
@@ -6456,6 +6460,14 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-02 on `2.8.1` through the end-to-end bench
+  (`AgentWorkTest#aSwarmShowsItsMembersAndTheirProgress`), a swarm member
+  subscribed mid-reply: the member was held after its first chunk ("Still "),
+  and only then did the swarm page subscribe its agent id. Its row showed
+  "Still", so the member's `turns` page carries the running
+  `assistant_message` with the text streamed so far; no delta followed until
+  the hold was released.
 
 - 2026-12-02 probes on `2.8.1` through the end-to-end bench restarted with
   `[database] base = true`, the session list's index lag: a session created

@@ -30,7 +30,8 @@ data class SwarmMember(
     val swarmIndex: Int?,
     val model: String?,
     val thinking: String?,
-    /** The suspend cause while suspended, the result's first line once ended. */
+    /** The suspend cause while suspended, the result's first line once ended. While
+     * it works, only a page observing the member's agent knows its latest line. */
     val activityLine: String?,
     val ghost: Boolean = false,
 ) {
@@ -65,6 +66,17 @@ internal fun Conversation.subagentStatus(): SubagentStatus? {
         Turn.Outcome.Interrupted -> SubagentStatus.Cancelled
         else -> SubagentStatus.Completed
     }
+}
+
+/** The last non-blank line of the latest `assistant_message` holding one. */
+internal fun Conversation.lastReplyLine(): String? {
+    for (turn in turns.asReversed()) {
+        for (item in turn.items.asReversed()) {
+            if (item !is Item.AssistantMessage) continue
+            item.text.lineSequence().lastOrNull { it.isNotBlank() }?.let { return it.trim() }
+        }
+    }
+    return null
 }
 
 /** The `Agent` or `AgentSwarm` call that spawned [childAgentId], by its `agent_refs`,

@@ -174,13 +174,13 @@ class SessionSocket @Inject constructor(
         }
     }
 
-    /** Holds the session's connection until cancelled, without receiving its state. */
-    suspend fun hold(settings: ServerSettings, sessionId: String): Nothing {
-        val session = acquire(settings, sessionId, MAIN_AGENT_ID)
+    /** Like [observe] without receiving the state, until cancelled. */
+    suspend fun hold(settings: ServerSettings, sessionId: String, agentId: String = MAIN_AGENT_ID): Nothing {
+        val session = acquire(settings, sessionId, agentId)
         try {
             awaitCancellation()
         } finally {
-            letGo(sessionId, session, MAIN_AGENT_ID)
+            letGo(sessionId, session, agentId)
         }
     }
 

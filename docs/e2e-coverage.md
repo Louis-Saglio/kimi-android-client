@@ -149,7 +149,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A finished sub-agent's page offers Continue with its resume call | 158, 202 | ✅ `AgentWorkTest` |
 | A foreground agent can be sent to the background | 138, 202 | ✅ `AgentWorkTest` |
 | A turn that leaves a background sub-agent running frees the composer while the jobs pill shows it; its completion opens a turn that replies | 215 | ✅ `AgentWorkTest` |
-| Swarm mode on, a swarm shows its members and progress | 134–136, 140, 174, 202 | ✅ `AgentWorkTest` |
+| Swarm mode on, a swarm shows its members, their progress and a working member's last line | 134–136, 140, 174, 202, 226 | ✅ `AgentWorkTest` |
 | A swarm member can be stopped | 137, 218 | ✅ `AgentWorkTest` |
 
 ## Deferred
