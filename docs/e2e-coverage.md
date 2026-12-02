@@ -39,6 +39,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | An old session restored elsewhere leaves no gap in the older pages | 208 | ✅ `SessionListTest` |
 | A turn read in the chat while it ends leaves no unread dot | 208 | ✅ `SessionListTest` |
 | Archive a session, find it in Archived, restore it | 131, 132 | ✅ `SessionListTest` |
+| A session just created or just archived reads as now, never "In …", while the device's clock lags the server's by half a minute | 113, 220 | ✅ `SessionListTest` |
 | Delete a session | 151 | ✅ `SessionListTest` |
 | Fork a session from the list | 128 | ✅ `SessionListTest` |
 | Search messages across sessions | 146 | ✅ `SearchTest` |
@@ -158,7 +159,6 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 | Gap | Ticket |
 |---|---|
-| Relative dates read "In 0 minutes" when the device clock lags the server's by a few seconds | 220 |
 | Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
 | The session list reads unread marks for the server it was opened with: after the server is changed in Settings, its unread dots stop showing until the list screen is recreated | 228 |
 | On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
@@ -171,7 +171,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202) and the session
 list's socket its global events (ticket 208), and the grouped list reads the v1
-list (ticket 207); a few routes still speak 2.5.3. The suite holds 95 scenarios, none of
+list (ticket 207); a few routes still speak 2.5.3. The suite holds 97 scenarios, none of
 them ignored. Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

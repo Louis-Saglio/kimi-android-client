@@ -4,12 +4,21 @@ import android.text.format.DateUtils
 import java.time.Duration
 import java.time.Instant
 
-/** The framework owns the strings and their localization; the no-Context overload
- * keeps this callable from any composable. */
-internal fun formatTimestamp(instant: Instant): String =
-    DateUtils.getRelativeTimeSpanString(
-        instant.toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
+/**
+ * The framework owns the strings and their localization; the no-Context overload
+ * keeps this callable from any composable. Timestamps come from the server's clock,
+ * which can run a little ahead of the device's: up to [CLOCK_SKEW_MS] in the future
+ * reads as now rather than "In 0 minutes".
+ */
+internal fun formatTimestamp(instant: Instant): String {
+    val now = System.currentTimeMillis()
+    val time = instant.toEpochMilli()
+    return DateUtils.getRelativeTimeSpanString(
+        if (time - now in 1..CLOCK_SKEW_MS) now else time, now, DateUtils.MINUTE_IN_MILLIS,
     ).toString()
+}
+
+private const val CLOCK_SKEW_MS = DateUtils.MINUTE_IN_MILLIS
 
 /** One truncated decimal, dropped when zero: "25.5k", "1M". */
 private fun scaled(count: Long, divisor: Long, suffix: String): String {

@@ -1,5 +1,6 @@
 package fr.louissaglio.kimi.android.e2e
 
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import fr.louissaglio.kimi.android.e2e.Model.bash
 import fr.louissaglio.kimi.android.e2e.Model.hold
 import fr.louissaglio.kimi.android.e2e.Model.say
@@ -40,6 +42,35 @@ class SessionListTest : E2eTest() {
         refreshList()
 
         waitForRow(title, hasText("proj-$marker · ", substring = true))
+    }
+
+    @Test
+    fun aSessionJustCreatedReadsAsNowWhenTheDeviceClockLags() {
+        withDeviceClockBehind {
+            Bench.createSession(title = title, cwd = Bench.createDirectory("lag-$marker"))
+            refreshList()
+
+            waitForRow(title, hasText("lag-$marker · 0 minutes ago"))
+        }
+    }
+
+    @Test
+    fun aSessionJustArchivedReadsAsNowWhenTheDeviceClockLags() {
+        // The archived screen leaves out sessions without a message.
+        Bench.script(marker, say("Something to keep"))
+        val id = Bench.createSession(title = title, prompts = listOf("$marker keep this"))
+        withDeviceClockBehind {
+            Bench.sessionAction(id, "archive")
+            try {
+                compose.onNodeWithContentDescription("More options").performClick()
+                compose.onNodeWithText("Archived sessions").performClick()
+
+                waitForInList(hasText(title))
+                waitForInList(hasText("Archived 0 minutes ago", substring = true))
+            } finally {
+                Bench.sessionAction(id, "restore") // the archived scenarios expect ours alone there
+            }
+        }
     }
 
     @Test
@@ -354,6 +385,30 @@ class SessionListTest : E2eTest() {
         compose.waitForIdle()
     }
 
+    /**
+     * Runs [block] with the device's clock half a minute behind the bench server's, which
+     * runs on the emulator's host and shares its clock: what the server stamps now is then
+     * in the device's future.
+     */
+    private fun withDeviceClockBehind(block: () -> Unit) {
+        val autoTime = shell("settings get global auto_time").trim()
+        shell("settings put global auto_time 0")
+        val before = System.currentTimeMillis()
+        shell("cmd alarm set-time ${before - CLOCK_LAG_MS}")
+        try {
+            check(System.currentTimeMillis() < before) { "the device's clock did not move back" }
+            block()
+        } finally {
+            shell("cmd alarm set-time ${System.currentTimeMillis() + CLOCK_LAG_MS}")
+            shell("settings put global auto_time $autoTime")
+        }
+    }
+
+    private fun shell(command: String): String {
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(output).bufferedReader().use { it.readText() }
+    }
+
     private fun row(title: String): SemanticsMatcher = hasText(title) and hasClickAction()
 
     /** Scrolling to it: for a row that can be out of view. */
@@ -380,5 +435,6 @@ class SessionListTest : E2eTest() {
         const val PAGE_SIZE = 50 // the server's default page
         const val GROUP_PAGE_SIZE = 5 // sessions per workspace before "Show more"
         const val FILLER_ROWS = 30 // more than a screen holds
+        const val CLOCK_LAG_MS = 30_000L // within the minute the app reads as now
     }
 }
