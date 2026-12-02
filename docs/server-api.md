@@ -4368,6 +4368,14 @@ client that applied the deltas must drop that row. On the 2.8.1 bench
 (2026-12-01) a steer instead ended the partial reply with `item.ended`
 (`outcome:"completed"`, the text so far): handle both.
 
+A tool's live output arrives as the process prints it: on the 2.8.1 bench
+(2026-12-01) a Bash call that printed a line, then waited for a directory,
+sent that line as an `item.delta` (`field:"output"`) while still
+`stage:"executing"`, and the next one only once the directory appeared. The
+chunks carry no offset and are appended in arrival order; `item.ended`
+carries the whole result. The Android app keeps the last 8 KiB of the live
+output per call and shows its last four lines in the running call's row.
+
 ### Read turns — `GET /api/v1/sessions/{id}/agents/{agent_id}/turns`
 
 Returns one page of an agent's turns, oldest first, at most 1 MiB. Query

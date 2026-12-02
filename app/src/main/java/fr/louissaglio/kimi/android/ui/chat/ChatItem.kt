@@ -35,7 +35,9 @@ sealed interface ChatItem {
      * fallback when [args] is null. [subagentId] and [agentTaskId] link an `Agent` call
      * to its child and the child's task; an `AgentSwarm` row has neither: its card
      * navigates by [id]. A row linked to a sub-agent or a job never expands. No frame
-     * carries a bash timeout, so the job screen's budget comes from [timeoutSeconds]. */
+     * carries a bash timeout, so the job screen's budget comes from [timeoutSeconds].
+     * [liveTail] is the end of the output an executing call has printed so far; empty
+     * once it ends. */
     data class ToolActivity(
         override val id: String,
         val name: String,
@@ -54,6 +56,7 @@ sealed interface ChatItem {
         val timeoutSeconds: Int? = null,
         val timeoutDisabled: Boolean = false,
         val media: List<ToolMedia> = emptyList(),
+        val liveTail: List<String> = emptyList(),
     ) : ChatItem
 
     /** Consecutive tool calls; a non-tool row splits the run. [id] is the first call's

@@ -38,6 +38,32 @@ class ToolTest : E2eTest() {
     }
 
     @Test
+    fun aRunningBashRowStreamsItsOutput() {
+        val go = "go-$marker"
+        Bench.script(
+            marker,
+            call(
+                "Bash",
+                "command" to "echo first-\$((40 + 2)); while [ ! -d ../$go ]; do sleep 0.1; done; echo second-\$((50 + 5))",
+                "description" to "Stream $marker",
+            ),
+            say("Both printed"),
+        )
+        openNewSession(permissionMode = NEVER_ASK)
+
+        send("$marker stream")
+
+        waitForText("first-42")
+        check(!isShown("second-55")) { "the second line showed before the command printed it" }
+        Bench.createDirectory(go)
+        waitForText("Both printed")
+        waitUntilGone("first-42") // the finished row drops its live tail
+        compose.onAllNodes(hasContentDescription("Expand tool details")).onFirst().performClick()
+        waitForText("first-42")
+        waitForText("second-55")
+    }
+
+    @Test
     fun consecutiveToolCallsGroupIntoOneCard() {
         Bench.script(
             marker,

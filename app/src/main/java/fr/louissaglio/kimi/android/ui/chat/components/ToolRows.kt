@@ -645,6 +645,10 @@ internal fun ToolRow(
                 )
             }
         }
+        // Expanded, the details already show the whole live output.
+        if (activity.liveTail.isNotEmpty() && !(expanded && expandable)) {
+            LiveOutputTail(activity.liveTail, color = detailColor)
+        }
         if (expanded && expandable) {
             Column(
                 modifier = Modifier.padding(bottom = 4.dp),
@@ -963,6 +967,23 @@ internal fun AgentNextStepSection(
                     Text("Continue")
                 }
             }
+        }
+    }
+}
+
+/** One text per line, so a long line ellipsizes instead of wrapping the others out. */
+@Composable
+private fun LiveOutputTail(lines: List<String>, color: Color) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        lines.forEach { line ->
+            Text(
+                text = line,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

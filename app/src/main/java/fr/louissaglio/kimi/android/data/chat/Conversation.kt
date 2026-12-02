@@ -91,7 +91,7 @@ sealed interface Item {
     ) : Item
 
     /** [inputText] streams while [stage] is `input`, before [input] parses. [output]
-     * is the live output while running and the result text after; a failed or
+     * is the live output while running (its last 8 KiB) and the result text after; a failed or
      * interrupted call has [error] instead. [taskId] is null on a foreground `Agent`
      * call: its task is in [agentRefs]. */
     data class ToolCall(
@@ -331,6 +331,16 @@ private fun Item.appended(field: ConversationFrame.ItemDelta.Field, delta: Strin
     field == ConversationFrame.ItemDelta.Field.Text && this is Item.AssistantMessage -> copy(text = text + delta)
     field == ConversationFrame.ItemDelta.Field.Text && this is Item.Reasoning -> copy(text = text + delta)
     field == ConversationFrame.ItemDelta.Field.InputText && this is Item.ToolCall -> copy(inputText = inputText + delta)
-    field == ConversationFrame.ItemDelta.Field.Output && this is Item.ToolCall -> copy(output = output + delta)
+    field == ConversationFrame.ItemDelta.Field.Output && this is Item.ToolCall -> copy(output = (output + delta).liveTail())
     else -> this
+}
+
+/** A running call can print without end; only the end of its live output is kept, and
+ * `item.ended` replaces it with the whole result. */
+private const val LIVE_OUTPUT_LIMIT = 8 * 1024
+
+private fun String.liveTail(): String {
+    if (length <= LIVE_OUTPUT_LIMIT) return this
+    val start = length - LIVE_OUTPUT_LIMIT
+    return substring(if (this[start].isLowSurrogate()) start + 1 else start)
 }

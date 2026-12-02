@@ -146,6 +146,7 @@ class ConversationRows {
             payload = ToolPayloads.of(item.name, args),
             agentCall = item.display?.agentCall(),
             media = item.media,
+            liveTail = if (status == ToolStatus.Running && item.stage == EXECUTING_STAGE) liveTail(item.output) else emptyList(),
             subagentId = if (item.name == AGENT_TOOL_NAME) child?.agentId ?: spawnTask?.childAgentId else null,
             agentTaskId = if (item.name == AGENT_TOOL_NAME) child?.taskId ?: item.taskId ?: spawnTask?.taskId else null,
         ).enriched()
@@ -159,8 +160,13 @@ class ConversationRows {
             null
         }
 
+    private fun liveTail(output: String): List<String> =
+        output.trimEnd().lines().takeLast(LIVE_TAIL_LINES).takeIf { lines -> lines.any { it.isNotBlank() } }.orEmpty()
+
     private companion object {
         val prettyJson = Json { prettyPrint = true }
+        const val EXECUTING_STAGE = "executing"
+        const val LIVE_TAIL_LINES = 4
     }
 }
 

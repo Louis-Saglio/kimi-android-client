@@ -94,7 +94,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Scenario | Tickets | Status |
 |---|---|---|
 | A Bash row shows its description, then its output | 022, 023, 095, 121, 153 | ✅ `ToolTest` |
-| Bash output streams live | 025, 205 | ⏸ server 2.5.3 sends a tool's output only when it ends; 2.8.1 streams it (seen on the bench), ticket 205. Scenario: the command prints a line, waits for a directory the bench creates, prints another; the first line must show while the second does not. |
+| Bash output streams live: a running call's row shows the last lines printed so far | 025, 205 | ✅ `ToolTest` |
 | Consecutive tool calls group into one card | 037 | ✅ `ToolTest` |
 | An Edit opens its diff | 119 | ✅ `ToolTest` |
 | A Read or Write opens the file content | 120 | ✅ `ToolTest` |
@@ -149,7 +149,6 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 | A session created elsewhere lands above the visible part of the list, even when the list is at its top | 219 |
 | Relative dates read "In 0 minutes" when the device clock lags the server's by a few seconds | 220 |
 | Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
-| Running tool output only shows when the tool ends (server 2.5.3 sends it then) | 205 |
 | The session list reads unread marks for the server it was opened with: after the server is changed in Settings, its unread dots stop showing until the list screen is recreated | 228 |
 | On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
 | Fixed while covering: the paging scenario passed without paging, its check matching the session's title (named after the first prompt) and its three turns fitting the subscribe's page; it now titles the session and creates 12 turns, two more than that page holds | ticket 199 |
@@ -160,7 +159,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202) and the session
 list's socket its global events (ticket 208), and the grouped list reads the v1
-list (ticket 207); a few routes still speak 2.5.3. The suite passes 76 scenarios
-out of 79 (2 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
+list (ticket 207); a few routes still speak 2.5.3. The suite passes 77 scenarios
+out of 80 (2 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.
