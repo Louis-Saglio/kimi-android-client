@@ -28,7 +28,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | An untitled session is named after its workspace folder, in its row and in the chat's top bar | 206 | ✅ `SessionListTest` |
 | Long-pressing a row reveals its full name | 117 | ✅ `SessionListTest` |
 | The list pages in older sessions | 010 | ✅ `SessionListTest` |
-| Grouped by workspace, with per-group "show more" | 115, 116 | ✅ `SessionListTest` |
+| Grouped by workspace, with per-group "show more" | 115, 116, 207 | ✅ `SessionListTest` |
 | A turn running in another client shows a spinner, then an unread dot | 087, 145 | ✅ `SessionListTest` |
 | A session waiting for an approval shows the badge | 016 | ✅ `SessionListTest` |
 | A stopped last turn shows the interrupted badge | 159 | ✅ `SessionListTest` |
@@ -157,8 +157,8 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202) and the session
-list's socket its global events (ticket 208); the grouped list and a few routes
-still speak 2.5.3. The suite passes 75 scenarios out of 79 (3 fail, 1 is
-ignored). Each failing scenario is named in the acceptance criteria of the
+list's socket its global events (ticket 208), and the grouped list reads the v1
+list (ticket 207); a few routes still speak 2.5.3. The suite passes 76 scenarios
+out of 79 (2 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

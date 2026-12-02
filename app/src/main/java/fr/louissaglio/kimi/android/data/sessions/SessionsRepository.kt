@@ -64,10 +64,10 @@ class SessionsRepository @Inject constructor(
         }
     }
 
-    /** One request only: its page holds up to 50 groups, and when the server has more the
-     * rest stay unshown. */
+    /** One request only: groups past the server's first page stay unshown. Each group holds
+     * its workspace's 5 newest sessions. */
     suspend fun listSessionGroups(settings: ServerSettings): Result<List<SessionGroup>> =
-        api.get(settings, "/api/v2/sessions?view=by_workspace&group.page_size=5") { body ->
+        api.get(settings, "/api/v1/sessions?view=by_workspace&group_page_size=5") { body ->
             json.decodeFromString<Envelope<SessionGroupListData>>(body).toResult().map { data ->
                 data.groups.map { it.toDomain() }
             }
@@ -138,22 +138,16 @@ class SessionsRepository @Inject constructor(
             }
         }
 
-    private fun SessionGroupDto.toDomain(): SessionGroup = SessionGroup(
-        workspaceId = workspace.id,
-        cwd = workspace.cwd,
-        sessions = sessions.map { it.toDomain() },
-        total = total,
-    )
-
-    private fun SessionV2Dto.toDomain(): Session = Session(
-        id = id,
-        title = meta.title?.takeIf { it.isNotBlank() },
-        cwd = workspace.cwd,
-        updatedAt = runCatching { Instant.ofEpochMilli(meta.updatedAt) }.getOrDefault(Instant.EPOCH),
-        isRunning = activity.status == "running",
-        // The same rule as isAwaitingInteraction for v1.
-        isAwaitingInteraction = activity.status == "approval" || activity.status == "question",
-    )
+    /** The sessions of a workspace share its root; an empty group only has its id to show. */
+    private fun SessionGroupDto.toDomain(): SessionGroup {
+        val sessions = sessions.map { it.toDomain() }
+        return SessionGroup(
+            workspaceId = workspaceId,
+            cwd = sessions.firstNotNullOfOrNull(Session::cwd) ?: workspaceId,
+            sessions = sessions,
+            total = total,
+        )
+    }
 
     private fun WorkspaceDto.toDomain(): Workspace = Workspace(
         id = id,

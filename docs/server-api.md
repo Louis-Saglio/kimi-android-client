@@ -3730,8 +3730,12 @@ Session object, verified live on 2.8.1 (create/list/get share it):
 - The app reads `id`, `title`, `workspace_root` (else `cwd`), `updated_at`,
   `activity` (running unless `idle`), `pending_interaction`,
   `last_turn_outcome` (`interrupted` lights the row's badge), `archived` and
-  `archived_at`. The grouped screen still calls `/api/v2/sessions`
-  (ticket 207).
+  `archived_at`. The grouped screen calls
+  `?view=by_workspace&group_page_size=5` once (first page of groups only),
+  reads each group's `workspace_id`, `sessions` and `total`, and takes the
+  group's root from its sessions (an empty group shows its `workspace_id`);
+  "Show more" pages the rest of a group through the flat list with
+  `workspace_id`.
 
 
 ### Create — `POST /api/v1/sessions`

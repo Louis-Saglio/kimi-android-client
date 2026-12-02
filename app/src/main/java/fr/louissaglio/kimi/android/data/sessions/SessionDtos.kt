@@ -68,50 +68,21 @@ internal fun SessionDto.toArchivedDomain(): ArchivedSession = ArchivedSession(
     updatedAt = runCatching { Instant.parse(updatedAt) }.getOrDefault(Instant.EPOCH),
 )
 
-// GET /api/v2/sessions?view=by_workspace. Not shared with the v1 DTOs: v2 sends epoch-ms
-// timestamps and explicit nulls for unset fields.
-
+/** The grouped list (`view=by_workspace`): [total] counts groups, not sessions. */
 @Serializable
 data class SessionGroupListData(
     val groups: List<SessionGroupDto> = emptyList(),
+    val total: Int = 0,
     @SerialName("has_more") val hasMore: Boolean = false,
     @SerialName("next_page_token") val nextPageToken: String? = null,
-    val total: Int = 0,
 )
 
 @Serializable
 data class SessionGroupDto(
-    val workspace: SessionV2WorkspaceDto,
-    val sessions: List<SessionV2Dto> = emptyList(),
+    @SerialName("workspace_id") val workspaceId: String,
+    val sessions: List<SessionDto> = emptyList(),
     /** The workspace's full session count; [sessions] holds only the first page. */
     val total: Int = 0,
-)
-
-@Serializable
-data class SessionV2Dto(
-    val id: String,
-    val workspace: SessionV2WorkspaceDto,
-    val meta: SessionV2MetaDto = SessionV2MetaDto(),
-    val activity: SessionV2ActivityDto = SessionV2ActivityDto(),
-)
-
-@Serializable
-data class SessionV2WorkspaceDto(
-    val id: String,
-    val cwd: String,
-)
-
-@Serializable
-data class SessionV2MetaDto(
-    val title: String? = null,
-    /** Epoch milliseconds. */
-    @SerialName("updated_at") val updatedAt: Long = 0,
-)
-
-@Serializable
-data class SessionV2ActivityDto(
-    /** "idle" | "running" | "approval" | "question". */
-    val status: String = "idle",
 )
 
 @Serializable

@@ -228,9 +228,10 @@
   while another cwd labels the same); the flat rows' supporting lines consume it
   via `SessionListViewModel.UiState.workspaceLabels`, the 115 group headers reuse
   it. The grouped view itself (ticket 115) comes from
-  `SessionsRepository.listSessionGroups` — the app's one v2 call
-  (`/api/v2/sessions?view=by_workspace&group.page_size=5`, one unpaged request,
-  epoch-ms v2 DTOs kept separate from v1's). A group holding fewer rows than its
+  `SessionsRepository.listSessionGroups`
+  (`/api/v1/sessions?view=by_workspace&group_page_size=5`, one unpaged request,
+  each group's sessions mapped like the flat list's, the group's root read from
+  its sessions). A group holding fewer rows than its
   server-side `total` gets a show-more footer (ticket 116) paging the rest of the
   workspace through the v1 list (`workspace_id` + `before_id`, `page_size=5` like
   the grouped first page), appends deduped by session id, with a per-group Job

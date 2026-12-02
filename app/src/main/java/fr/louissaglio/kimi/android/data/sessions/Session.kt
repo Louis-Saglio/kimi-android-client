@@ -63,6 +63,7 @@ data class ArchivedSessionPage(
  * workspace's full matching count on the server. */
 data class SessionGroup(
     val workspaceId: String,
+    /** The workspace root; [workspaceId] for a group with no session to read it from. */
     val cwd: String,
     val sessions: List<Session>,
     val total: Int,
