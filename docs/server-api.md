@@ -5235,11 +5235,22 @@ value is informational — the client knows what it picked.
 Notes:
 
 - **Pending re-send after subscribe.** After an accepted `subscribe`, every
-  still-pending interaction of the session is sent to that connection as an
-  `interaction` frame, before the agent state frames. There is no reset
-  snapshot: the frames are the only seed, and a second `subscribe` for the same
-  session re-sends them all. Dedupe by `interaction_id`; a resolved
-  interaction is never re-sent.
+  still-pending interaction of the session (every agent's, whatever
+  `agent_ids` names) is sent to that connection as an `interaction` frame,
+  right after the `response` and before any other frame. There is no reset
+  snapshot and no end-of-batch marker: the frames are the only seed, and a
+  second `subscribe` for the same session re-sends them all. Dedupe by
+  `interaction_id`; a resolved interaction is never re-sent. An interaction
+  answered while the client had no connection gets no `ended` frame on the
+  next one: it is simply not re-sent. The app (`SessionSocket`) therefore
+  ends the batch at the first frame after the `response` that is not an
+  `interaction` and then closes every card the batch did not name; it never
+  empties its queues in between, so a card that stays pending does not
+  flicker and a question keeps its drafts. A first subscribe is followed by
+  `task.list` at once; a `subscribe` that adds no agent is followed by
+  nothing (bench, 2026-12-02), so its batch ends with the next frame of any
+  kind, at the latest the 10 s `ping`. The app remembers the last 256 ended
+  ids so that a late `pending` frame cannot bring a closed card back.
 - **Ended frames reach every subscriber.** Close the card on the `ended`
   frame, not on the REST response.
 - **Retention.** The server remembers ended interactions for 60 s, at most 256
@@ -5924,7 +5935,9 @@ order after `turns`, so nothing is lost. An agent listed in `agent_ids` that
 has not joined yet announces itself with `task` and state frames when it joins.
 A `subscribe` for a session already subscribed only sends `task.list`, state
 frames and `turns` for the newly added agents, but re-sends **all** pending
-interactions every time.
+interactions every time; one that adds no agent sends the `response` and the
+pending interactions and nothing else. See Interactions → Notes for how a
+client rebuilds its pending queues from them.
 
 ### When the server closes and reopens a session
 
@@ -6378,6 +6391,19 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
     client_configs`, body `{"name": <name>}`, without credentials, and passes
     on the `config` of an answer shaped `{"name": <name>, "config": {…}}`; any
     other answer reads as `config:null` (or an empty disabled config).
+- 2026-12-02 probe on `2.8.1` through the end-to-end bench: the pending
+  re-send after `subscribe`. A session waiting on two approvals (two Bash
+  calls in one reply), subscribed with `agent_ids:["main"]`, received
+  `response` → both `interaction` `pending` frames → `task.list` → `agent` →
+  `context` → `goal` → `todo` → `turns`. A second `subscribe` with the same
+  `agent_ids` received `response` and the same two frames, then nothing. A
+  `subscribe` naming another (unknown) agent received `response`, the two
+  frames, then `task.list` and `turns.failed` `40401` for that agent: the
+  re-send covers the whole session whatever `agent_ids` names. Answering one
+  approval sent its `ended` frame to the subscribed socket; an approval
+  answered while the app had no connection was absent from the next
+  connection's batch, with no `ended` frame (scenario
+  `ApprovalTest#anApprovalAnsweredElsewhereWhileTheAppIsAwayIsGoneOnReturn`).
   Also read in the 2.8.1 web bundle (`dist-web`): the web client takes the
   latest page of a conversation from the `turns` frame only and calls
   `GET .../agents/{agent_id}/turns` just for older pages (`before_ordinal`);

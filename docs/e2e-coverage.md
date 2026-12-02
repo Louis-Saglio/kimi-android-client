@@ -71,6 +71,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A plan review card shows the plan; approving it ends planning | 173 | ✅ `ApprovalTest` |
 | Stop while an approval card is up closes the card; the command does not run | 209 | ✅ `ApprovalTest` |
 | A sub-agent's approval names the asking sub-agent | 139, 156, 202 | ✅ `AgentWorkTest` |
+| A session another client left waiting for an approval shows the card when opened; Allow runs the command | 200 | ✅ `ApprovalTest` |
+| An approval answered elsewhere while the app is away is gone on return, and the reply shows | 200 | ✅ `ApprovalTest` |
 
 ## Questions
 
@@ -123,7 +125,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 |---|---|---|
 | Attach files and see them in history | 033, 034, 059, 063, 160 | Needs the system file picker; to drive with UiAutomator. |
 | Images from `session_media` | 104, 184 | Needs a tool that returns media (a Bash call that writes a small PNG, then `ReadMediaFile`, would do). |
-| Stalled socket, session-lock takeover | 152, 168, 169 | Need the bench to cut or restart the server. Tickets 194 (lose an answer), 200 (reconnect) and 213 (restart) each bring a piece of it. Returning from the background is covered (`ChatTest`). |
+| Stalled socket, session-lock takeover | 152, 168, 169 | Need the bench to cut or restart the server. Tickets 194 (lose an answer) and 213 (restart) each bring a piece of it. Returning from the background, which reconnects inside one chat screen, is covered (`ChatTest`, `ApprovalTest`). |
 | Cloud-gated model guidance | 166, 167, 170 | 167 and 170: the bench's managed-services stub can serve the client configs, ticket 212. 166 needs a Kimi account's model metadata. |
 | "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
 
@@ -146,7 +148,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202); the session
-list and a few routes still speak 2.5.3. The suite passes 62 scenarios out of 70
+list and a few routes still speak 2.5.3. The suite passes 64 scenarios out of 72
 (7 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

@@ -43,7 +43,9 @@
   A `turns` frame that does not decode is a load failure, not a silent drop. The state is a `SessionState` (`data/chat/SessionState.kt`): the
   connection status, the pending approvals and questions (`interaction`
   frames: `pending` upserts in place, `ended` removes — `ChatMessageMapper.
-  toInteraction`) and one `AgentState` per agent: its `Conversation`, the
+  toInteraction`; after each accepted `subscribe` the cards the re-sent batch
+  does not name close, and a `pending` frame of an id already ended is
+  dropped) and one `AgentState` per agent: its `Conversation`, the
   `turns.failed` error, the `agent` frame (`AgentStatus`), the `usage` fill
   (only with a positive limit), the `todo` list and the tasks by id (`task`
   replaces one, `task.list` lists the running ones and drops the running ones

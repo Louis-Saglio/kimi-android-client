@@ -25,6 +25,11 @@
 //   POST /session/<id>/prompt   {text} -> {} sends a prompt without waiting, as
 //                               another client (the web UI) would
 //   POST /session/<id>/<action> archive | restore | delete | cancel, as another client would
+//   GET  /session/<id>/approval waits until the session has a pending approval
+//                               -> {interactionId, action}
+//   POST /session/<id>/approval {decision?: "approved" | "rejected"} answers the
+//                               session's pending approval (waiting for one), as
+//                               another client would -> {interactionId}
 //   POST /dir                   {name} -> {path} creates a directory (a workspace)
 //   GET  /hold/<name>/reached   waits until the model stops at that hold point
 //   POST /hold/<name>/release   lets the held reply continue
@@ -244,6 +249,18 @@ async function runTurn(id: string, text: string): Promise<void> {
   throw new Error(`the turn of "${text}" did not end`);
 }
 
+/** The session's oldest pending approval, once there is one. */
+async function pendingApproval(id: string): Promise<{ interaction_id: string; request: { action: string } }> {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    const { items } = await api('GET', `/api/v1/sessions/${id}/interactions`);
+    const approval = (items as any[]).find((i) => i.kind === 'approval');
+    if (approval) return approval;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`session ${id} has no pending approval`);
+}
+
 function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
@@ -261,6 +278,7 @@ const control = createServer(async (req, res) => {
     const hold = url.pathname.match(/^\/hold\/([^/]+)\/(reached|release)$/);
     const prompt = url.pathname.match(/^\/session\/([^/]+)\/prompt$/);
     const action = url.pathname.match(/^\/session\/([^/]+)\/(archive|restore|delete|cancel)$/);
+    const approval = url.pathname.match(/^\/session\/([^/]+)\/approval$/);
     if (req.method === 'GET' && url.pathname === '/bench') {
       send(res, 200, { serverUrl: `http://${deviceHost}:${serverPort}`, token, workspace, serverVersion });
     } else if (req.method === 'POST' && url.pathname === '/script') {
@@ -285,6 +303,18 @@ const control = createServer(async (req, res) => {
     } else if (action && req.method === 'POST') {
       await api('POST', `/api/v1/sessions/${decodeURIComponent(action[1])}:${action[2]}`, {});
       send(res, 200, {});
+    } else if (approval && req.method === 'GET') {
+      const pending = await pendingApproval(decodeURIComponent(approval[1]));
+      send(res, 200, { interactionId: pending.interaction_id, action: pending.request.action });
+    } else if (approval && req.method === 'POST') {
+      const id = decodeURIComponent(approval[1]);
+      const { decision } = await bodyOf(req);
+      const pending = await pendingApproval(id);
+      await api('POST', `/api/v1/sessions/${id}/interactions/${pending.interaction_id}`, {
+        kind: 'approval',
+        decision: decision ?? 'approved',
+      });
+      send(res, 200, { interactionId: pending.interaction_id });
     } else if (req.method === 'POST' && url.pathname === '/dir') {
       const { name } = await bodyOf(req);
       const path = join(home, String(name).replace(/[^A-Za-z0-9._-]/g, '_'));

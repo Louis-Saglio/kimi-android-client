@@ -148,7 +148,15 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
 
 /** What one `interaction` frame does to the session's pending interactions. */
 sealed interface InteractionChange {
-    data class ApprovalPending(val approval: PendingApprovalRequest) : InteractionChange
-    data class QuestionPending(val question: PendingQuestion) : InteractionChange
-    data class Ended(val interactionId: String) : InteractionChange
+    val interactionId: String
+
+    data class ApprovalPending(val approval: PendingApprovalRequest) : InteractionChange {
+        override val interactionId: String get() = approval.approvalId
+    }
+
+    data class QuestionPending(val question: PendingQuestion) : InteractionChange {
+        override val interactionId: String get() = question.questionId
+    }
+
+    data class Ended(override val interactionId: String) : InteractionChange
 }

@@ -35,6 +35,43 @@ class ApprovalTest : E2eTest() {
     }
 
     @Test
+    fun anApprovalLeftWaitingElsewhereShowsWhenTheSessionOpens() {
+        Bench.script(marker, bash(RAN_COMMAND), say("Ran once allowed"))
+        val id = Bench.createSession()
+        Bench.sendPrompt(id, "$marker run a command")
+        Bench.awaitApproval(id)
+
+        App.openSession(id)
+        // A command waiting for approval shows twice: its row and the card.
+        compose.waitUntil(TIMEOUT_MS) { countText(RAN_COMMAND) == 2 }
+        compose.onNodeWithText("Allow").performClick()
+
+        waitForText("Ran once allowed")
+        waitUntilGone("Permission request")
+        assertTrue(Bench.requests(marker)[1].toolResult.orEmpty().contains(RAN_OUTPUT))
+    }
+
+    @Test
+    fun anApprovalAnsweredElsewhereWhileTheAppIsAwayIsGoneOnReturn() {
+        Bench.script(marker, bash(RAN_COMMAND), say("Ran on the other client's word"))
+        val id = openNewSession()
+        send("$marker run a command")
+        waitForText("Permission request")
+
+        App.goHome()
+        // Past the few seconds the connection outlives its last screen: the answer's
+        // `ended` frame reaches no connection of the app, and the return opens a new one.
+        Thread.sleep(6_000)
+        Bench.answerApproval(id)
+        eventually { Bench.requestStates(marker).count { it == "finished" } == 2 }
+        App.bringBack()
+
+        waitForText("Ran on the other client's word")
+        waitUntilGone("Permission request")
+        assertTrue(Bench.requests(marker)[1].toolResult.orEmpty().contains(RAN_OUTPUT))
+    }
+
+    @Test
     fun stoppingTheTurnClosesTheApprovalCardAndTheCommandDoesNotRun() {
         Bench.script(marker, bash(RAN_COMMAND), say("The command ran anyway"))
         Bench.script("$marker-after", say("Back after the stop"))

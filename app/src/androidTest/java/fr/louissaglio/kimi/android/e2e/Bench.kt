@@ -63,6 +63,15 @@ object Bench {
         call("POST", "/session/$sessionId/$action", JSONObject())
     }
 
+    /** Blocks until [sessionId] waits for an approval; returns its interaction id. */
+    fun awaitApproval(sessionId: String): String =
+        JSONObject(call("GET", "/session/$sessionId/approval")).getString("interactionId")
+
+    /** Answers the approval [sessionId] waits for (`approved` or `rejected`), as another client would. */
+    fun answerApproval(sessionId: String, decision: String = "approved") {
+        call("POST", "/session/$sessionId/approval", JSONObject().put("decision", decision))
+    }
+
     /** Creates a directory on the server host (a new workspace) and returns its path. */
     fun createDirectory(name: String): String =
         JSONObject(call("POST", "/dir", JSONObject().put("name", name))).getString("path")

@@ -10,7 +10,8 @@ data class SessionState(
     /** Set when the session cannot be received at all; nothing is retried after it. */
     val failure: DataError? = null,
     val agents: Map<String, AgentState> = emptyMap(),
-    /** In arrival order; an `ended` frame removes its entry. */
+    /** In arrival order; an `ended` frame removes its entry, and so does an accepted
+     * subscribe after which the server does not send it again. */
     val approvals: List<PendingApprovalRequest> = emptyList(),
     val questions: List<PendingQuestion> = emptyList(),
 ) {

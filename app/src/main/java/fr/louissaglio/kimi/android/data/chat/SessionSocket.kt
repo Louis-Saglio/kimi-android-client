@@ -60,8 +60,9 @@ import okhttp3.WebSocketListener
  * last observer leaves: still subscribed and its state kept, so a page stopped and
  * started again (rotation, a trip to the home screen) shows it at once. The connection outlives its observers on
  * purpose, which is why it runs on the application scope. A dropped connection
- * reconnects with backoff and subscribes again; the state stays meanwhile, and the
- * next `turns` frame replaces the conversation.
+ * reconnects with backoff and subscribes again; the state stays meanwhile, the next
+ * `turns` frame replaces the conversation, and the pending interactions the server
+ * sends again after the subscribe replace the held ones.
  */
 @Singleton
 class SessionSocket @Inject constructor(
@@ -120,14 +121,33 @@ class SessionSocket @Inject constructor(
         /** `turns` frames received per agent: an older page read across one of them
          * no longer joins the conversation. */
         val pagesReceived = HashMap<String, Int>()
+
+        /** Ids of the interactions an `ended` frame closed, most recent last: a `pending`
+         * frame of one of them arrives late and must not bring its card back. */
+        val endedInteractions = LinkedHashSet<String>()
     }
 
-    /** One open socket, its subscribe commands and its task controls awaiting a
+    /** One open socket, its subscription commands and its task controls awaiting a
      * `response`, by `request_id`. */
     private class LiveConnection(val webSocket: WebSocket, val id: Long) {
-        /** true for the subscribe that opens the session on this connection. */
-        val subscribes = ConcurrentHashMap<String, Boolean>()
+        val subscriptions = ConcurrentHashMap<String, Subscription>()
         val controls = ConcurrentHashMap<String, PendingControl>()
+
+        /**
+         * Non-null while the server re-sends the session's pending interactions, which it
+         * does right after every accepted `subscribe` and before any other frame: the
+         * pending ids held before it that the re-sent frames have not named yet. The
+         * first frame that is not an `interaction` ends the batch, and the ids left are
+         * no longer pending. Touched by the frame loop only.
+         */
+        var unconfirmedInteractions: MutableSet<String>? = null
+    }
+
+    private enum class Subscription {
+        /** The subscribe that opens the session on its connection. */
+        Opening,
+        AgentAdded,
+        Unsubscribe,
     }
 
     /** A control's reply carries no `agent_id`: its task state is recorded for the
@@ -184,7 +204,7 @@ class SessionSocket @Inject constructor(
             if (agentId != MAIN_AGENT_ID && live != null) {
                 if (agentId in session.agentHolders) {
                     unsubscribe(live, sessionId, listOf(agentId))
-                    subscribe(live, sessionId, listOf(agentId), opening = false)
+                    subscribe(live, sessionId, listOf(agentId), Subscription.AgentAdded)
                 }
                 return
             }
@@ -257,7 +277,7 @@ class SessionSocket @Inject constructor(
                 session.parked.remove(agentId)?.cancel()
                 val count = session.agentHolders[agentId]
                 session.agentHolders[agentId] = (count ?: 0) + 1
-                if (count == null) session.live?.let { subscribe(it, sessionId, listOf(agentId), opening = false) }
+                if (count == null) session.live?.let { subscribe(it, sessionId, listOf(agentId), Subscription.AgentAdded) }
             }
             if (session.connectionJob?.isActive != true) {
                 // Cleared before the first value reaches the new holder.
@@ -524,7 +544,7 @@ class SessionSocket @Inject constructor(
                             listOf(MAIN_AGENT_ID) + session.agentHolders.keys
                         }
                         session.openConnection.value = connection.id
-                        subscribe(connection, sessionId, agentIds, opening = true)
+                        subscribe(connection, sessionId, agentIds, Subscription.Opening)
                     }
                     is Signal.Text -> handleFrame(signal.text, sessionId, session, connection, onSubscribed)?.let { return it }
                     Signal.Closed -> return ConnectionEnd.Closed
@@ -543,15 +563,15 @@ class SessionSocket @Inject constructor(
         }
     }
 
-    private fun subscribe(connection: LiveConnection, sessionId: String, agentIds: List<String>, opening: Boolean) {
+    private fun subscribe(connection: LiveConnection, sessionId: String, agentIds: List<String>, kind: Subscription) {
         val requestId = nextRequestId()
-        connection.subscribes[requestId] = opening
+        connection.subscriptions[requestId] = kind
         connection.webSocket.send(subscriptionFrame(SUBSCRIBE, requestId, sessionId, agentIds))
     }
 
     private fun unsubscribe(connection: LiveConnection, sessionId: String, agentIds: List<String>) {
         val requestId = nextRequestId()
-        connection.subscribes[requestId] = false
+        connection.subscriptions[requestId] = Subscription.Unsubscribe
         connection.webSocket.send(subscriptionFrame(UNSUBSCRIBE, requestId, sessionId, agentIds))
     }
 
@@ -570,6 +590,7 @@ class SessionSocket @Inject constructor(
             Log.w(TAG, "Dropping malformed frame", e)
             return null
         }
+        if (frame.type != "interaction") session.endInteractionResend(connection)
         // Global events reach every connection and must never touch the session; a
         // frame without session_id (ping, response, global events) is let through.
         if (frame.sessionId != null && frame.sessionId != sessionId) return null
@@ -674,9 +695,10 @@ class SessionSocket @Inject constructor(
                 val task = decodeFlat<TaskStateDto>(frame.type, text)?.toTaskState()
                 if (owner != null && task != null) session.recordTask(owner, task)
             }
-            "interaction" -> decodeFlat<InteractionFrame>(frame.type, text)
-                ?.let(mapper::toInteraction)
-                ?.let { change -> session.state.update { it.applying(change) } }
+            "interaction" -> decodeFlat<InteractionFrame>(frame.type, text)?.let { interaction ->
+                connection.unconfirmedInteractions?.remove(interaction.interactionId)
+                mapper.toInteraction(interaction)?.let { session.applyInteraction(it) }
+            }
             "task.output" -> decodeFlat<TaskOutputFrame>(frame.type, text)
                 ?.let { session.taskOutputs.emit(TaskOutputChunk(it.agentId, it.taskId, it.offset, it.text)) }
             else -> Log.d(TAG, "Ignoring '${frame.type}' frame")
@@ -694,14 +716,22 @@ class SessionSocket @Inject constructor(
         onSubscribed: () -> Unit,
     ): ConnectionEnd? {
         val requestId = response.requestId ?: return null
-        val opening = connection.subscribes.remove(requestId)
-        if (opening != null) {
+        val subscription = connection.subscriptions.remove(requestId)
+        if (subscription != null) {
             when {
-                response.code == 0 -> if (opening) {
-                    onSubscribed()
-                    session.state.update { it.copy(connection = SessionState.Connection.Open) }
+                response.code == 0 -> {
+                    if (subscription == Subscription.Opening) {
+                        onSubscribed()
+                        session.state.update { it.copy(connection = SessionState.Connection.Open) }
+                    }
+                    if (subscription != Subscription.Unsubscribe) {
+                        val held = session.state.value
+                        connection.unconfirmedInteractions =
+                            (held.approvals.map { it.approvalId } + held.questions.map { it.questionId }).toHashSet()
+                    }
                 }
-                !opening -> Log.w(TAG, "Agent subscription refused: ${response.code} ${response.msg}")
+                subscription != Subscription.Opening ->
+                    Log.w(TAG, "$subscription refused: ${response.code} ${response.msg}")
                 response.code == SESSION_NOT_FOUND -> return ConnectionEnd.Refused(DataError.SessionNotFound)
                 response.code in FINAL_SUBSCRIBE_CODES -> {
                     Log.w(TAG, "subscribe refused for good: ${response.code} ${response.msg}")
@@ -737,6 +767,31 @@ class SessionSocket @Inject constructor(
 
     private fun Session.recordTask(agentId: String, task: TaskState) =
         updateAgent(agentId) { it.copy(tasks = it.tasks + (task.taskId to task)) }
+
+    private fun Session.applyInteraction(change: InteractionChange) {
+        synchronized(this) {
+            if (change is InteractionChange.Ended) {
+                endedInteractions.add(change.interactionId)
+                if (endedInteractions.size > ENDED_INTERACTIONS_KEPT) endedInteractions.remove(endedInteractions.first())
+            } else if (change.interactionId in endedInteractions) {
+                return
+            }
+            state.update { it.applying(change) }
+        }
+    }
+
+    /** Closes the cards of the interactions the re-sent batch did not name, once it ends. */
+    private fun Session.endInteractionResend(connection: LiveConnection) {
+        val stale = connection.unconfirmedInteractions ?: return
+        connection.unconfirmedInteractions = null
+        if (stale.isEmpty()) return
+        state.update { held ->
+            held.copy(
+                approvals = held.approvals.filterNot { it.approvalId in stale },
+                questions = held.questions.filterNot { it.questionId in stale },
+            )
+        }
+    }
 
     private fun SessionState.applying(change: InteractionChange): SessionState = when (change) {
         is InteractionChange.ApprovalPending -> copy(approvals = approvals.upserted(change.approval) { it.approvalId })
@@ -818,6 +873,9 @@ class SessionSocket @Inject constructor(
         const val OUTPUT_BUFFER = 64
 
         const val NOTICE_BUFFER = 8
+
+        /** As many ended interactions as the server remembers. */
+        const val ENDED_INTERACTIONS_KEPT = 256
 
         fun backoffMillis(attempt: Int): Long = (1_000L shl attempt).coerceAtMost(30_000L)
     }
