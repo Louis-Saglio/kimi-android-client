@@ -65,6 +65,7 @@ internal fun MessageList(
     onContinueSubagent: (String) -> Unit = {},
     onOpenCompactionSummary: (ChatItem.CompactionDivider) -> Unit = {},
     onContinueTurn: () -> Unit = {},
+    onCancelQueuedPrompt: (String) -> Unit = {},
     isContinuing: Boolean = false,
     isLoadingMoreHistory: Boolean = false,
     onHistoryTopReached: () -> Unit = {},
@@ -131,6 +132,7 @@ internal fun MessageList(
                             onImageClick = onImageClick,
                             onOpenAttachment = onOpenAttachment,
                             loadImageBytes = loadImageBytes,
+                            onCancelQueued = onCancelQueuedPrompt,
                         )
                     is ChatItem.AssistantMessage -> AssistantBubble(item)
                     is ChatItem.ToolGroup ->

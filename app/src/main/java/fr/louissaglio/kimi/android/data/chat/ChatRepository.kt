@@ -1,5 +1,6 @@
 package fr.louissaglio.kimi.android.data.chat
 
+import fr.louissaglio.kimi.android.data.DataError
 import fr.louissaglio.kimi.android.data.sessions.SessionActivityStore
 import fr.louissaglio.kimi.android.data.settings.ServerSettings
 import javax.inject.Inject
@@ -173,6 +174,13 @@ class ChatRepository @Inject constructor(
     suspend fun getPromptQueue(settings: ServerSettings, sessionId: String): Result<PromptQueue> =
         promptQueue.promptQueue(settings, sessionId)
 
+    /** Succeeds once the prompt is out of the queue, also when it already was: 40402
+     * means it started or was withdrawn elsewhere. */
+    suspend fun withdrawQueuedPrompt(settings: ServerSettings, sessionId: String, promptId: String): Result<Unit> {
+        val result = chatApi.abortQueuedPrompt(settings, sessionId, promptId)
+        return if ((result.exceptionOrNull() as? DataError.Api)?.code == PROMPT_NOT_FOUND) Result.success(Unit) else result
+    }
+
     /** The socket keeps the state of the few most recently left sessions only. */
     fun releaseSession(sessionId: String) = socket.release(sessionId)
 
@@ -250,5 +258,6 @@ class ChatRepository @Inject constructor(
     private companion object {
         /** The server's web client reads older turns 20 at a time. */
         const val OLDER_TURNS_PAGE_SIZE = 20
+        const val PROMPT_NOT_FOUND = 40402
     }
 }

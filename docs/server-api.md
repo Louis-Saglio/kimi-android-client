@@ -4905,7 +4905,15 @@ curl -s -X POST http://127.0.0.1:58627/api/v1/sessions/<session>/prompts \
   turn ended `interrupted`/`user_cancelled`. On 2.6.3 a prompt queued behind a
   running `sleep` was withdrawn the same way: `{aborted:true}`, the queue
   snapshot dropped it, and a second call answered `40402` (`prompt … not
-  found`). A queued withdrawal sends no WebSocket frame.
+  found`). A queued withdrawal sends no WebSocket frame. Re-verified on 2.8.1
+  (bench, 2026-12-02): `{}` and an empty body both work, every answer is HTTP
+  200 with the code in the envelope, the prompt behind the withdrawn one moves
+  up in the snapshot, and the model never receives the withdrawn prompt.
+- **The app** withdraws a queued prompt from its bubble's menu (Cancel) with
+  `{}`, drops the bubble on `{aborted:true}`, and reads `40402` as "no longer
+  queued" (it started or was withdrawn elsewhere): the bubble goes without an
+  error. It offers no Cancel on a running prompt: Stop (`:cancel`) ends a turn.
+  The web client calls this route only for its current prompt.
 - **Prompt entities are gone.** The transcript's `prompt.upsert` and
   `prompts[]` arrays do not exist on 2.6.0. A prompt's fate is visible from
   the conversation: its `user_message` item carries the `prompt_id` in

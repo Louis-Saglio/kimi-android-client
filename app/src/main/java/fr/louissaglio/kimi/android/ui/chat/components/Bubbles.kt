@@ -58,6 +58,7 @@ private fun CopyableMessage(
     text: String,
     copied: Boolean,
     onCopiedChange: (Boolean) -> Unit,
+    onCancel: (() -> Unit)? = null,
     content: @Composable (longPress: Modifier) -> Unit,
 ) {
     val clipboard = LocalClipboard.current
@@ -91,6 +92,15 @@ private fun CopyableMessage(
                     }
                 },
             )
+            if (onCancel != null) {
+                DropdownMenuItem(
+                    text = { Text("Cancel") },
+                    onClick = {
+                        menuExpanded = false
+                        onCancel()
+                    },
+                )
+            }
         }
     }
 }
@@ -101,11 +111,18 @@ internal fun UserBubble(
     onImageClick: (ChatMessage.Part.Image) -> Unit = {},
     onOpenAttachment: (ChatMessage.Part.Attachment) -> Unit = {},
     loadImageBytes: suspend (ChatMessage.Part.Image) -> ByteArray? = { null },
+    /** Called with the prompt id; only a queued prompt offers it. */
+    onCancelQueued: (String) -> Unit = {},
 ) {
     var copied by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Column(horizontalAlignment = Alignment.End) {
-            CopyableMessage(message.text, copied, onCopiedChange = { copied = it }) { longPress ->
+            CopyableMessage(
+                message.text,
+                copied,
+                onCopiedChange = { copied = it },
+                onCancel = if (message.queued != null) ({ onCancelQueued(message.id) }) else null,
+            ) { longPress ->
                 val bubbleShape = MaterialTheme.shapes.large.copy(bottomEnd = CornerSize(4.dp))
                 Surface(
                     modifier = Modifier

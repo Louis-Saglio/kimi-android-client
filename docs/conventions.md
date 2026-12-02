@@ -503,7 +503,10 @@
   queued prompt starts and when a turn ends with no turn after it), the queued
   ones marked "Queued #N" by their position in that list; an echo the list no
   longer holds, active or queued, and the conversation does not carry was
-  withdrawn and goes. A compaction is a `system` item: its row is the done
+  withdrawn and goes. A queued bubble's menu offers Cancel
+  (`ChatRepository.withdrawQueuedPrompt`, `prompts/{prompt_id}:abort`): no frame
+  follows, so the ViewModel drops the echo and its queue position itself, and
+  `40402` (started or withdrawn elsewhere) counts as done. A compaction is a `system` item: its row is the done
   divider, which opens the summary; while the main agent's `agent` frame says
   `compacting`, the ViewModel appends the pending divider after the rows, and a
   compaction that ends while the chat is open (`observeCompactions`) shows the

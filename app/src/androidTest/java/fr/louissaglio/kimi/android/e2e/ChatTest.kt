@@ -110,6 +110,9 @@ class ChatTest : E2eTest() {
         waitForText("Fine")
 
         firstNodeWithText("$marker copy me").performTouchInput { longClick() }
+        waitForText("Copy")
+        // Only a queued prompt can be withdrawn.
+        assertFalse(isShown("Cancel", exact = true))
         compose.onNodeWithText("Copy").performClick()
 
         waitForText("✓ Copied")
@@ -289,6 +292,60 @@ class ChatTest : E2eTest() {
         waitUntilNoDescription("Stop")
         Thread.sleep(1_000)
         assertEquals(1, compose.onAllNodesWithText("$marker-second waits its turn", substring = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aQueuedPromptCanBeCancelledFromItsBubble() {
+        val hold = "$marker-hold"
+        Bench.script("$marker-first", hold(hold, after = 1, step = say("First ", "reply")))
+        Bench.script("$marker-second", say("Second reply"))
+        val id = Bench.createSession()
+        Bench.sendPrompt(id, "$marker-first go")
+        Bench.awaitHold(hold)
+        Bench.sendPrompt(id, "$marker-second queued by mistake")
+
+        App.openSession(id)
+        waitForText("Queued #1")
+
+        firstNodeWithText("$marker-second queued by mistake").performTouchInput { longClick() }
+        compose.onNodeWithText("Cancel").performClick()
+
+        waitUntilGone("$marker-second queued by mistake")
+        assertFalse(isShown("Queued #"))
+        Bench.releaseHold(hold)
+        waitForText("First reply")
+        waitUntilNoDescription("Stop")
+        // Past the queue read the turn's end triggers: the prompt stays gone.
+        Thread.sleep(1_000)
+        assertFalse(isShown("$marker-second queued by mistake"))
+        assertTrue("the cancelled prompt reached the model", Bench.requests("$marker-second").isEmpty())
+    }
+
+    @Test
+    fun cancellingTheFirstQueuedPromptMovesTheNextUp() {
+        val hold = "$marker-hold"
+        Bench.script("$marker-first", hold(hold, after = 1, step = say("First ", "reply")))
+        Bench.script("$marker-second", say("Second reply"))
+        Bench.script("$marker-third", say("Third reply"))
+        val id = Bench.createSession()
+        Bench.sendPrompt(id, "$marker-first go")
+        Bench.awaitHold(hold)
+        Bench.sendPrompt(id, "$marker-second withdrawn")
+        Bench.sendPrompt(id, "$marker-third kept")
+
+        App.openSession(id)
+        waitForText("Queued #2")
+
+        firstNodeWithText("$marker-second withdrawn").performTouchInput { longClick() }
+        compose.onNodeWithText("Cancel").performClick()
+
+        waitUntilGone("$marker-second withdrawn")
+        waitUntilGone("Queued #2")
+        assertEquals(1, compose.onAllNodesWithText("Queued #1").fetchSemanticsNodes().size)
+        assertTrue(isShown("$marker-third kept"))
+        Bench.releaseHold(hold)
+        waitForText("Third reply")
+        assertTrue("the cancelled prompt reached the model", Bench.requests("$marker-second").isEmpty())
     }
 
     @Test

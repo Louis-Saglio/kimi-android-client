@@ -288,6 +288,9 @@ class ChatViewModel @Inject constructor(
          * still offers Continue. */
         data class ContinueFailed(override val message: String) : Effect
 
+        /** The queued bubble stays. */
+        data class CancelQueuedFailed(override val message: String) : Effect
+
         /** The card stays up: the request is still pending. */
         data class ApprovalFailed(override val message: String) : Effect
 
@@ -636,6 +639,24 @@ class ChatViewModel @Inject constructor(
                 queuedPromptIds.value = queue.queued.map { it.promptId }
                 refreshTurnState()
             }
+        }
+    }
+
+    /** No frame follows a withdrawal: the bubble goes here, and the prompts behind it
+     * move up. A queue read in flight may predate the withdrawal, so it is read again.
+     * The route stops the turn of a prompt that started, so one the conversation
+     * already carries is left alone. */
+    fun onCancelQueuedPrompt(promptId: String) {
+        if (conversation.value?.promptIds()?.contains(promptId) == true) return
+        viewModelScope.launch {
+            chatRepository.withdrawQueuedPrompt(settingsRepository.current(), sessionId, promptId)
+                .onSuccess {
+                    echoes.update { current -> current.filterNot { it.promptId == promptId } }
+                    queuedPromptIds.update { it - promptId }
+                    refreshTurnState()
+                    if (queueJob?.isActive == true) loadPromptQueue()
+                }
+                .onFailure { error -> _effects.send(Effect.CancelQueuedFailed(error.toUserMessage())) }
         }
     }
 

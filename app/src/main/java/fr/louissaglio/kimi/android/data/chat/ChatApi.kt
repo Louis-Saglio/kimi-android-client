@@ -150,6 +150,13 @@ class ChatApi @Inject constructor(
         }
     }
 
+    /** Withdraws a queued prompt; no frame follows. On the running prompt the same route
+     * stops its turn. A prompt no longer queued or running fails with [DataError.Api] 40402. */
+    suspend fun abortQueuedPrompt(settings: ServerSettings, sessionId: String, promptId: String): Result<Unit> =
+        api.post(settings, "/api/v1/sessions/$sessionId/prompts/$promptId:abort", api.jsonBody {}) { body ->
+            api.json.decodeFromString<Envelope<JsonObject>>(body).toAckResult()
+        }
+
     /** Stops the turn of [agentId], the main agent when null. Answers the server's
      * `cancelled`: false when nothing was running. Only the turn's or the task's end in
      * the conversation proves it stopped. */

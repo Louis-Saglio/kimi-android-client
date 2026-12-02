@@ -54,7 +54,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Markdown renders without its syntax | 020, 021 | ✅ `ChatTest` |
 | Thinking shows apart from the answer | 005 | ✅ `ChatTest` |
 | Older history pages in when scrolling up | 043, 199 | ✅ `ChatTest` |
-| Copy an answer and a prompt | 024, 039 | ✅ `ChatTest` |
+| Copy an answer and a prompt; an ordinary prompt's menu offers no Cancel | 024, 039, 195 | ✅ `ChatTest` |
 | A prompt sent during a turn steers it | 014, 154 | ✅ `ChatTest` |
 | From a steer until the steered reply shows, the composer never offers Send | 215 | ✅ `ChatTest` |
 | A send whose answer is lost keeps the text and offers Retry; after Retry the reply shows, the prompt has one bubble and the model got it once | 194 | ✅ `ChatTest` |
@@ -68,6 +68,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Fork the session from the chat | 127, 133 | ✅ `ChatTest` |
 | A turn from another client streams in live | 005, 060 | ✅ `ChatTest` |
 | A prompt another client queued shows "Queued #1", then runs as an ordinary bubble | 154, 198 | ✅ `ChatTest` |
+| A queued prompt cancelled from its bubble's menu goes, and the model never receives it | 195 | ✅ `ChatTest` |
+| Cancelling the first of two queued prompts leaves the second as "Queued #1" | 195 | ✅ `ChatTest` |
 | A model failure that is not retried shows the server's notice until dismissed | 198 | ✅ `ChatTest` |
 | A turn that ends while the app is on the home screen shows its reply once on return | 048, 198 | ✅ `ChatTest` |
 
