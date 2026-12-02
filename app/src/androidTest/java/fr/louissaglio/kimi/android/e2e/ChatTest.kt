@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.louissaglio.kimi.android.e2e.Model.call
 import fr.louissaglio.kimi.android.e2e.Model.hold
 import fr.louissaglio.kimi.android.e2e.Model.httpError
 import fr.louissaglio.kimi.android.e2e.Model.say
@@ -135,6 +136,87 @@ class ChatTest : E2eTest() {
         waitForText("Steered as asked")
         val steered = Bench.requests(marker).any { request -> request.userTexts.any { it.contains("$marker change course") } }
         assertTrue("the steer never reached the model", steered)
+    }
+
+    @Test
+    fun aSteerSentWhileACommandRunsLandsAfterItsResult() {
+        val go = "go-$marker"
+        val steer = "$marker-steer change course"
+        Bench.script(
+            marker,
+            call(
+                "Bash",
+                "command" to "echo first-\$((40 + 2)); while [ ! -d ../$go ]; do sleep 0.1; done; echo second-\$((50 + 5))",
+                "description" to "Gated $marker",
+            ),
+            say("The command ran alone"),
+        )
+        Bench.script("$marker-steer", say("Steered after the command"))
+        openNewSession(permissionMode = NEVER_ASK)
+        send("$marker run something long")
+        waitForText("first-42")
+
+        compose.onNodeWithContentDescription("Message input").performTextReplacement(steer)
+        compose.onNodeWithText("Steer").performClick()
+        // The server answers the steer only once the command ends; the steer stays in
+        // the composer until then.
+        Thread.sleep(1_000)
+        assertFalse("the steer ran before the command ended", isShown("Steered after the command"))
+        Bench.createDirectory(go)
+
+        waitForText("Steered after the command")
+        waitUntilComposerLetsGoOf(steer)
+        assertEquals(1, compose.onAllNodesWithText(steer).fetchSemanticsNodes().size)
+        assertFalse(isShown("The command ran alone"))
+        val command = firstNodeWithText("Gated $marker").fetchSemanticsNode().boundsInRoot.top
+        val bubble = firstNodeWithText(steer).fetchSemanticsNode().boundsInRoot.top
+        val reply = firstNodeWithText("Steered after the command").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("the steer shows above its command", command < bubble)
+        assertTrue("the reply shows above the steer", bubble < reply)
+        val steered = Bench.requests("$marker-steer").single()
+        assertTrue("the steer reached the model without the command's result", steered.toolResult.orEmpty().contains("second-55"))
+        assertTrue("the steer never reached the model", steered.userTexts.any { it.contains(steer) })
+    }
+
+    @Test
+    fun aSteerWhoseAnswerIsLostIsRetriedWithoutASecondTurn() {
+        val hold = "$marker-hold"
+        val steer = "$marker-steer answer lost on the way back"
+        Bench.script(marker, hold(hold, after = 1, step = say("Working on it", " still working")))
+        // A second turn for the same text would get the second reply.
+        Bench.script("$marker-steer", say("Reply to the one steer"), say("Reply to a duplicate"))
+        val id = openNewSession()
+        send("$marker start working")
+        Bench.awaitHold(hold)
+        waitForText("Working on it")
+
+        compose.onNodeWithContentDescription("Message input").performTextReplacement(steer)
+        Bench.dropAnswers("POST", "/sessions/$id/steer")
+        var dropped = 0
+        try {
+            compose.onNodeWithText("Steer").performClick()
+            waitForText("Retry", substring = false)
+        } finally {
+            dropped = Bench.passAnswers()
+        }
+        Log.i("E2E", "answers dropped: $dropped")
+        assertTrue("the bench dropped no answer", dropped > 0)
+
+        compose.onNodeWithText("Retry").performClick()
+        waitUntilComposerLetsGoOf(steer)
+        Bench.releaseHold(hold)
+        waitForText("Reply to the one steer")
+        waitUntilNoDescription("Stop")
+        Thread.sleep(1_000)
+        assertEquals(1, compose.onAllNodesWithText(steer, substring = true).fetchSemanticsNodes().size)
+        assertFalse(isShown("Reply to a duplicate"))
+        assertEquals(1, Bench.requests("$marker-steer").count { request -> request.userTexts.any { it.contains(steer) } })
+    }
+
+    private fun waitUntilComposerLetsGoOf(text: String) {
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Message input") and hasText(text)).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test
@@ -403,5 +485,9 @@ class ChatTest : E2eTest() {
             text = manager.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
         }
         return text
+    }
+
+    private companion object {
+        const val NEVER_ASK = "auto"
     }
 }

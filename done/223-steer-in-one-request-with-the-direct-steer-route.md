@@ -47,11 +47,12 @@ waits for the tool. There is no same-turn continuation.
 
 ## Acceptance criteria
 
-- [ ] `ChatTest#aPromptSentDuringATurnSteersIt` passes against the pinned
+- [x] `ChatTest#aPromptSentDuringATurnSteersIt` passes against the pinned
       server: the steer reaches the model and its reply shows.
-- [ ] New `ChatTest` scenario: a steer sent while a command runs shows as a
+- [x] New `ChatTest` scenario: a steer sent while a command runs shows as a
       bubble once, and its reply follows the command's result.
-- [ ] No source references `prompts:steer` or `postSteer`.
+      (`ChatTest#aSteerSentWhileACommandRunsLandsAfterItsResult`)
+- [x] No source references `prompts:steer` or `postSteer`.
 
 ## Out of scope
 
@@ -77,3 +78,57 @@ waits for the tool. There is no same-turn continuation.
   `queued` can see `prompts:steer` fail when the running turn ends at that moment (the
   server starts the queued prompt itself); `ChatRepository.steer` then reports a failure
   for a prompt that runs, and sending it again runs it twice.
+
+## Implementation notes
+
+**What was built**
+
+- `ChatApi.postDirectSteer` posts to `/api/v1/sessions/{id}/steer`; it and
+  `postPrompt` share one private builder (`submitPrompt`: content parts,
+  `prompt_id`, `model`, `thinking`, `permission_mode`, `swarm_mode`, and the
+  ACK decoding). `ChatApi.postSteer` is gone.
+- `ChatRepository.steer` is that single call. The ViewModel is unchanged: the
+  route a send took stays in `UnsentPrompt.steer`, so a Retry reposts the same
+  `PromptRequest` to `/steer`.
+- `ApiClient.post`/`execute`/`executeResponse` take an optional per-call
+  `readTimeout` (a derived OkHttp client sharing the pool). The steer reads
+  with 10 minutes instead of the client's 30 s.
+- Scenarios (`ChatTest`): `aSteerSentWhileACommandRunsLandsAfterItsResult`
+  (gated Bash command, steer while it runs: the steer has one bubble, it sits
+  between the command row and the reply, and the model's request for it holds
+  the command's full output as its last tool result) and
+  `aSteerWhoseAnswerIsLostIsRetriedWithoutASecondTurn` (the bench drops the
+  answers to `/steer`; Retry; one steered reply, one bubble, the model got the
+  steer once).
+
+**What the server turned out to do (contradicts the ticket's Notes)**
+
+The Notes said the ACK reads `running` while the steer waits for an insertion
+point. On 2.8.1 the route does not answer before the steer lands: after
+`sendNow` on a running session it awaits `handle.launched` (the server
+source), and on the bench a `/steer` sent while a Bash command ran stayed open
+until the command ended. Mid-reply the step is interrupted at once, so the
+answer is immediate there. `docs/server-api.md` is corrected and the probe is
+in its verification log. The server's web client does steer through `/steer`
+(`steerPrompt` → `submitPromptToPath(…, "steer", …)`); it keeps
+`prompts:steer` only to promote queued prompts.
+
+**Decisions**
+
+- The ticket's failure semantics stay: the echo is added after the ACK and a
+  failed steer keeps its text. Consequence: while a tool runs, the steer stays
+  in the composer with Steer disabled until the tool ends, where the old
+  two-request steer cleared the composer at once. Showing a pending steer like
+  the web client's "Waiting for the previous step to finish" receipt changes
+  the echo and failure design, so it is filed as ticket 229.
+- 10-minute read timeout for `/steer`: long enough for most tool runs, bounded
+  so a dead connection does not hold the composer forever. Past it the
+  composer offers Retry, which reposts the same body; the server then waits on
+  the first attempt or returns its result, so the steer never runs twice.
+
+**Not covered by a scenario**
+
+- The race the ticket removes (the turn ending between two requests) cannot be
+  provoked on demand, as the ticket says.
+- A steer outliving the 10-minute timeout, and Stop pressed while a steer
+  waits for a tool.

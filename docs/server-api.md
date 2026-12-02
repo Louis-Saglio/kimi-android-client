@@ -4973,9 +4973,11 @@ curl -s -X POST http://127.0.0.1:58627/api/v1/sessions/<session>/steer \
 
 - On an **idle** session the call starts a normal turn, exactly like
   `POST .../prompts`.
-- On a **busy** session the ACK also says `status:"running"`, even while the
-  steer is held until the current step/tool reaches an insertion point. Trust
-  the conversation, not the ACK status.
+- On a **busy** session the server answers only once the steer lands
+  (`await handle.launched`, 2.8.1 source): at once during streamed text, whose
+  step it interrupts, but only when the tool ends during a running tool call
+  (verified on the 2.8.1 bench, 2026-12-02: the request stayed open for the
+  whole gated command). The ACK then says `status:"running"`.
 - Errors: empty or missing `content` → `40001`; unknown session → `40401`;
   the rest match the prompt POST (`40927`, `40407`, `40931`/`40932`).
 - Live mid-stream capture (prompt A streaming its essay, direct steer B
@@ -4983,6 +4985,14 @@ curl -s -X POST http://127.0.0.1:58627/api/v1/sessions/<session>/steer \
   turn ends `completed`, B's `item.ended` opens the next turn with
   `placement:"opener"`. A queued steer while a `sleep` tool ran waited for the
   tool and opened the next turn the same way.
+- **The app** steers through this route only (the composer's Steer, while the
+  main agent works), with the `PromptRequest` a Send would post, so a Retry
+  reposts the same body to `/steer` and the server answers it as a repeat
+  (verified on the bench: four dropped answers, one steer for the model). The
+  call reads with a 10-minute timeout instead of the client's 30 s, as a steer
+  behind a long tool is answered only when the tool ends; the text stays in the
+  composer until then, and the echo bubble shows after the ACK. The app does
+  not use `prompts:steer`.
 
 ### Steer queued prompts — `POST /api/v1/sessions/{id}/prompts:steer`
 
@@ -6434,6 +6444,16 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-02 on `2.8.1` through the end-to-end bench (`ChatTest`), direct
+  steer: a `POST .../steer` sent while a Bash command waited for a directory
+  got no answer until the command ended; the model's next request then held the
+  command's full output as its last tool result and the steered text as the
+  next turn's opener. Sent mid-reply, the steer was answered at once. Four
+  answers to one `/steer` were dropped on the way back (OkHttp re-sent the
+  request) and the same body was posted again: the model received the steer
+  once. Source: the route awaits `handle.launched` after `sendNow` on a running
+  session.
 
 - 2026-12-02 probe on `2.8.1` through the end-to-end bench, approval scope and
   feedback (manual mode, Bash): after `{decision:"approved", scope:"session"}`

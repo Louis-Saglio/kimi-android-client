@@ -59,16 +59,9 @@ class ChatRepository @Inject constructor(
         chatApi.postPrompt(settings, sessionId, request)
             .onSuccess { onSent(sessionId, it) }
 
-    /** The server queues the posted prompt while a turn runs; `prompts:steer` then has
-     * it open the next turn at once, so it is no longer queued. */
-    suspend fun steer(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> {
-        val sent = chatApi.postPrompt(settings, sessionId, request)
-            .getOrElse { return Result.failure(it) }
-        if (sent.status != SentPrompt.Status.Queued) return Result.success(sent).onSuccess { onSent(sessionId, it) }
-        return chatApi.postSteer(settings, sessionId, sent.promptId)
-            .map { sent.copy(status = SentPrompt.Status.Running) }
+    suspend fun steer(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> =
+        chatApi.postDirectSteer(settings, sessionId, request)
             .onSuccess { onSent(sessionId, it) }
-    }
 
     /** A queued prompt still carries the picks it was posted with when it starts. */
     private fun onSent(sessionId: String, sent: SentPrompt) {

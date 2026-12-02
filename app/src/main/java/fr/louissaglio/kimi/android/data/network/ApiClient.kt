@@ -3,6 +3,8 @@ package fr.louissaglio.kimi.android.data.network
 import fr.louissaglio.kimi.android.data.DataError
 import fr.louissaglio.kimi.android.data.settings.ServerSettings
 import java.io.IOException
+import kotlin.time.Duration
+import kotlin.time.toJavaDuration
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -34,25 +36,28 @@ class ApiClient(
     suspend fun <T> get(settings: ServerSettings, path: String, parse: (String) -> Result<T>): Result<T> =
         when (val request = request(settings, path)) {
             null -> Result.failure(DataError.InvalidUrl)
-            else -> execute(request, parse)
+            else -> execute(request, parse = parse)
         }
 
+    /** [readTimeout] replaces the client's for a route that answers only once the server
+     * reaches a point it waits for. */
     suspend fun <T> post(
         settings: ServerSettings,
         path: String,
         body: RequestBody,
+        readTimeout: Duration? = null,
         parse: (String) -> Result<T>,
     ): Result<T> =
         when (val request = request(settings, path, body)) {
             null -> Result.failure(DataError.InvalidUrl)
-            else -> execute(request, parse)
+            else -> execute(request, readTimeout, parse)
         }
 
     /** For binary downloads. */
     suspend fun <T> getResponse(settings: ServerSettings, path: String, read: (Response) -> Result<T>): Result<T> =
         when (val request = request(settings, path)) {
             null -> Result.failure(DataError.InvalidUrl)
-            else -> executeResponse(request, read)
+            else -> executeResponse(request, read = read)
         }
 
     /** Null for an invalid URL. */
@@ -65,15 +70,20 @@ class ApiClient(
         null
     }
 
-    suspend fun <T> execute(request: Request, parse: (String) -> Result<T>): Result<T> =
-        executeResponse(request) { response -> parse(response.body?.string().orEmpty()) }
+    suspend fun <T> execute(request: Request, readTimeout: Duration? = null, parse: (String) -> Result<T>): Result<T> =
+        executeResponse(request, readTimeout) { response -> parse(response.body?.string().orEmpty()) }
 
     /** `execute()` blocks and ignores coroutine cancellation, so a cancelled GET aborts
      * its call instead of waiting for the read timeout. A POST is left to finish: aborting
      * it could drop a prompt the server half-received. */
-    suspend fun <T> executeResponse(request: Request, read: (Response) -> Result<T>): Result<T> =
+    suspend fun <T> executeResponse(
+        request: Request,
+        readTimeout: Duration? = null,
+        read: (Response) -> Result<T>,
+    ): Result<T> =
         withContext(Dispatchers.IO) {
-            val call = client.newCall(request)
+            val callClient = readTimeout?.let { client.newBuilder().readTimeout(it.toJavaDuration()).build() } ?: client
+            val call = callClient.newCall(request)
             val abortOnCancel = if (request.method == "GET") {
                 // UNDISPATCHED: armed before execute() starts, even if cancelled first.
                 launch(start = CoroutineStart.UNDISPATCHED) {

@@ -55,7 +55,9 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Thinking shows apart from the answer | 005 | ✅ `ChatTest` |
 | Older history pages in when scrolling up | 043, 199 | ✅ `ChatTest` |
 | Copy an answer and a prompt; an ordinary prompt's menu offers no Cancel | 024, 039, 195 | ✅ `ChatTest` |
-| A prompt sent during a turn steers it | 014, 154 | ✅ `ChatTest` |
+| A prompt sent during a turn steers it | 014, 154, 223 | ✅ `ChatTest` |
+| A steer sent while a command runs stays in the composer until the command ends, then shows as one bubble whose reply follows the command's result | 223 | ✅ `ChatTest` |
+| A steer whose answer is lost keeps the text and offers Retry; after Retry the steered reply shows, the steer has one bubble and the model got it once | 223 | ✅ `ChatTest` |
 | From a steer until the steered reply shows, the composer never offers Send | 215 | ✅ `ChatTest` |
 | A send whose answer is lost keeps the text and offers Retry; after Retry the reply shows, the prompt has one bubble and the model got it once | 194 | ✅ `ChatTest` |
 | A stopped turn shows its interrupt reason | 155 | ✅ `TurnTest` |
@@ -167,7 +169,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 | The session list reads unread marks for the server it was opened with: after the server is changed in Settings, its unread dots stop showing until the list screen is recreated | 228 |
 | On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
 | The bench cannot show the chat staying at work between two chained turns: the server sends `turn.ended` (`continuation:"turn"`) and the next `turn.started` within a millisecond, and the app never renders the state between them, so `ChatTest`'s steered-turn scenario passes without that rule too. It guards the composer from the steer to the steered reply | 215 |
-| A retried steer posts its prompt again, then `prompts:steer`: when the first attempt was steered already, or its turn ended meanwhile, that second request answers `40402` and the retry reports a failure for a prompt that ran. Not scripted on the bench; the direct `/steer` route removes the second request | 223 |
+| A steer sent while a tool runs gets no answer until the tool ends: meanwhile the text stays in the composer with Steer disabled and no bubble shows, and text typed meanwhile is cleared by the answer | 229 |
 | Fixed while covering: the paging scenario passed without paging, its check matching the session's title (named after the first prompt) and its three turns fitting the subscribe's page; it now titles the session and creates 12 turns, two more than that page holds | ticket 199 |
 | Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
 

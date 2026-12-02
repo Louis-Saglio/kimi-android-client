@@ -9,6 +9,8 @@ import fr.louissaglio.kimi.android.data.network.toResult
 import fr.louissaglio.kimi.android.data.settings.ServerSettings
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -91,7 +93,21 @@ class ChatApi @Inject constructor(
         }
     }
 
-    suspend fun postPrompt(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> {
+    suspend fun postPrompt(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> =
+        submitPrompt(settings, "/api/v1/sessions/$sessionId/prompts", request)
+
+    /** Steers [request] into the running turn, or starts a turn like [postPrompt] when the
+     * session is idle. On a busy session the server answers once the steer lands: at once
+     * mid-reply, which it interrupts, but only when a running tool ends. */
+    suspend fun postDirectSteer(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> =
+        submitPrompt(settings, "/api/v1/sessions/$sessionId/steer", request, STEER_READ_TIMEOUT)
+
+    private suspend fun submitPrompt(
+        settings: ServerSettings,
+        path: String,
+        request: PromptRequest,
+        readTimeout: Duration? = null,
+    ): Result<SentPrompt> {
         val body = api.jsonBody {
             put("prompt_id", request.promptId)
             putJsonArray("content") {
@@ -126,7 +142,7 @@ class ChatApi @Inject constructor(
             if (request.permissionMode != null) put("permission_mode", request.permissionMode)
             put("swarm_mode", request.swarmMode)
         }
-        return api.post(settings, "/api/v1/sessions/$sessionId/prompts", body) { responseBody ->
+        return api.post(settings, path, body, readTimeout) { responseBody ->
             api.json.decodeFromString<Envelope<PromptData>>(responseBody).toResult().map { data ->
                 SentPrompt(
                     promptId = data.promptId,
@@ -137,16 +153,6 @@ class ChatApi @Inject constructor(
                     },
                 )
             }
-        }
-    }
-
-    /** Injects the queued prompt into the active turn. */
-    suspend fun postSteer(settings: ServerSettings, sessionId: String, promptId: String): Result<Unit> {
-        val body = api.jsonBody {
-            putJsonArray("prompt_ids") { add(promptId) }
-        }
-        return api.post(settings, "/api/v1/sessions/$sessionId/prompts:steer", body) { responseBody ->
-            api.json.decodeFromString<Envelope<JsonObject>>(responseBody).toAckResult()
         }
     }
 
@@ -284,4 +290,9 @@ class ChatApi @Inject constructor(
         api.post(settings, "/api/v1/sessions/$sessionId:compact", api.jsonBody {}) { body ->
             api.json.decodeFromString<Envelope<JsonObject>>(body).toAckResult()
         }
+
+    private companion object {
+        /** Past it the composer offers Retry, which waits on the same steer again. */
+        val STEER_READ_TIMEOUT = 10.minutes
+    }
 }
