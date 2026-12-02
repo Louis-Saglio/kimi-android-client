@@ -47,7 +47,6 @@ import fr.louissaglio.kimi.android.data.chat.AgentState
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
 import fr.louissaglio.kimi.android.data.chat.Item
 import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
-import fr.louissaglio.kimi.android.data.chat.TaskControl
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import fr.louissaglio.kimi.android.data.toUserMessage
 import fr.louissaglio.kimi.android.di.DefaultDispatcher
@@ -144,15 +143,18 @@ class SwarmViewModel @Inject constructor(
         return call.descriptionArgument() to swarmRosters.of(call, children)
     }
 
-    /** No optimistic status flip: the member settles when its ended task state (outcome
-     * `killed`) or the call's result lands. An already-ended member replies with code 0. */
+    /** Stops the member's own agent: `task.stop` on a member's task is answered but stops
+     * nothing. No optimistic status flip: the member settles when its ended task (outcome
+     * `killed`) or the call's result lands. `cancelled:false` means it had already ended. */
     fun onStopMember(memberId: String) {
         val member = uiState.value.members.firstOrNull { it.agentId == memberId } ?: return
         if (!member.stoppable || member.agentId in uiState.value.stoppingMemberIds) return
-        val taskId = member.taskId ?: return
         uiState.update { it.copy(stoppingMemberIds = it.stoppingMemberIds + memberId) }
         viewModelScope.launch {
-            chatRepository.sendTaskControl(sessionId, TaskControl.Stop, taskId)
+            chatRepository.cancelTurn(settingsRepository.current(), sessionId, agentId = memberId)
+                .onSuccess { cancelled ->
+                    if (!cancelled) uiState.update { it.copy(stoppingMemberIds = it.stoppingMemberIds - memberId) }
+                }
                 .onFailure { error ->
                     uiState.update { it.copy(stoppingMemberIds = it.stoppingMemberIds - memberId) }
                     _effects.send(Effect.MemberStopFailed(error.toUserMessage()))

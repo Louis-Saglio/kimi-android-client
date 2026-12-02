@@ -15,7 +15,6 @@ import fr.louissaglio.kimi.android.e2e.Model.say
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -269,7 +268,6 @@ class AgentWorkTest : E2eTest() {
         waitForText("The swarm is done")
     }
 
-    @Ignore("Fails on server 2.5.3: the member's Stop answers \"Server unreachable\" after 15 s and the member keeps running (docs/e2e-coverage.md, gaps)")
     @Test
     fun aSwarmMemberCanBeStopped() {
         openSwarmWithAHeldMember()

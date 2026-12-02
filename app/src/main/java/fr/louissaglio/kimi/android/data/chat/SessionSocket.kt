@@ -10,7 +10,6 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -380,9 +379,9 @@ class SessionSocket @Inject constructor(
      * Sends one task control (`{type, request_id, session_id, agent_id, task_id}`) and
      * awaits its `response`. A code-0 reply's task state is recorded before this
      * returns it. A non-zero code fails with [DataError.Api] (`40933` not movable to the
-     * background, `40406` no such task…); no open connection, a connection dropped
-     * mid-request or no reply within [CONTROL_TIMEOUT_MILLIS] fail with
-     * [DataError.Network].
+     * background, `40406` no such task…); no open connection or a connection dropped
+     * mid-request fail with [DataError.Network]; no reply within [CONTROL_TIMEOUT_MILLIS]
+     * fails with [DataError.NoReply].
      */
     suspend fun sendTaskControl(
         sessionId: String,
@@ -440,7 +439,7 @@ class SessionSocket @Inject constructor(
                 return Result.failure(DataError.Network(IOException("The session socket is closing")))
             }
             val response = withTimeoutOrNull(CONTROL_TIMEOUT_MILLIS) { pending.reply.await() }
-                ?: return Result.failure(DataError.Network(TimeoutException("No reply to $wire")))
+                ?: return Result.failure(DataError.NoReply)
             if (response.code != 0) {
                 Result.failure(DataError.Api(response.code, response.msg?.takeIf { it.isNotBlank() } ?: "$wire failed"))
             } else {

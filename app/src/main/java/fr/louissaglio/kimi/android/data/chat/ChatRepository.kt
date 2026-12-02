@@ -144,9 +144,10 @@ class ChatRepository @Inject constructor(
     suspend fun getEffortSwitchConfig(settings: ServerSettings): Result<EffortSwitchConfig?> =
         models.effortSwitchConfig(settings)
 
-    /** The teardown arrives with the conversation. */
-    suspend fun cancelTurn(settings: ServerSettings, sessionId: String): Result<Unit> =
-        chatApi.cancelTurn(settings, sessionId)
+    /** The teardown arrives with the conversation. A swarm member is stopped this way,
+     * with its agent id: `task.stop` on its task does not stop it. */
+    suspend fun cancelTurn(settings: ServerSettings, sessionId: String, agentId: String? = null): Result<Boolean> =
+        chatApi.cancelTurn(settings, sessionId, agentId)
 
     /** The new turn arrives with the conversation. */
     suspend fun continueSession(settings: ServerSettings, sessionId: String): Result<Unit> =

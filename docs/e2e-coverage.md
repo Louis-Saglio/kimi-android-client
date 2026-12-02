@@ -137,7 +137,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A foreground agent can be sent to the background | 138, 202 | ✅ `AgentWorkTest` |
 | A turn that leaves a background sub-agent running frees the composer while the jobs pill shows it; its completion opens a turn that replies | 215 | ✅ `AgentWorkTest` |
 | Swarm mode on, a swarm shows its members and progress | 134–136, 140, 174, 202 | ✅ `AgentWorkTest` |
-| A swarm member can be stopped | 137 | ❌ `AgentWorkTest` (`@Ignore`): fails on 2.5.3, see gaps |
+| A swarm member can be stopped | 137, 218 | ✅ `AgentWorkTest` |
 
 ## Deferred
 
@@ -156,7 +156,6 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 | Gap | Ticket |
 |---|---|
-| Stopping a swarm member shows "Server unreachable" after the 15 s control timeout and the member keeps running. On 2.8.1 the app's `task.stop` is answered but stops nothing; `:cancel` with the member's `agent_id` does | 218 |
 | A session created elsewhere lands above the visible part of the list, even when the list is at its top | 219 |
 | Relative dates read "In 0 minutes" when the device clock lags the server's by a few seconds | 220 |
 | Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |

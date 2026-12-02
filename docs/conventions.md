@@ -68,8 +68,8 @@
   the flat task controls (`sendTaskControl` — `task.stop`/`task.background`,
   `{type, request_id, session_id, agent_id, task_id}`): a code-0 reply's task is
   recorded before the call returns it, a non-zero code fails with
-  `DataError.Api`, and no connection / a dropped one / no reply in 15 s fails with
-  `DataError.Network`. `watchTask` sends `task.watch` (`since_offset?`,
+  `DataError.Api`, no connection or a dropped one fails with `DataError.Network`,
+  and no reply in 15 s with `DataError.NoReply` ("The server did not answer"). `watchTask` sends `task.watch` (`since_offset?`,
   `tail_bytes?`), `unwatchTask` `task.unwatch` fire-and-forget, and every
   `task.output` frame is a `TaskOutputChunk` on a hot, replay-less per-session
   flow (`observeTaskOutput` — a watcher subscribes BEFORE sending the watch).

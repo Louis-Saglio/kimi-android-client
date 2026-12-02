@@ -5031,6 +5031,12 @@ turn's end. It does not send `include_background`: the server's web client
 never does, and the app stops background jobs from its jobs sheet with
 `task.stop` (ticket 211).
 
+The app stops one swarm member with `{"agent_id":"<member agent id>"}` (the
+member's `agent_refs[].agent_id`, its task's `child_agent_id`): its task ends
+`killed`, its model request is aborted and the swarm carries on with the
+other members. It keeps the member's Stop disabled until that ended `task`
+frame arrives; `cancelled:false` (the member had already ended) re-enables it.
+
 Stop while an approval is pending (2.8.1 bench, 2026-12-02): the interaction
 ends (the app's card closes) and the command never runs — the next model
 request carries the call's result as
@@ -5826,7 +5832,8 @@ foreground and one `run_in_background:true` spawn), same task-frame shapes as
   `swarm_index`. **Stopping one member (2.8.1 bench, 2026-12-01):**
   `task.stop` on a member's task answers `code:0` but the member keeps
   running; `POST …:cancel {"agent_id":"<member agent id>"}` ends its task
-  `killed` and the swarm carries on with the others (ticket 218).
+  `killed` and the swarm carries on with the others. The app stops a member
+  that way (see Cancel).
 - **Two id namespaces** — `task_id` is `agent-…`; `child_agent_id` is the
   child's agent id (`agent-0`, …). The child's own frames are stamped
   `agent_id:"agent-0"`, not `"main"`. A swarm member's task id is its agent id

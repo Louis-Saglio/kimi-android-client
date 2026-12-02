@@ -161,12 +161,17 @@ class ChatApi @Inject constructor(
         }
     }
 
-    /** Stops the main agent's turn. `cancelled:false` (nothing was running) is a success too:
-     * only the turn's end in the conversation proves it stopped. */
-    suspend fun cancelTurn(settings: ServerSettings, sessionId: String): Result<Unit> =
-        api.post(settings, "/api/v1/sessions/$sessionId:cancel", api.jsonBody {}) { body ->
-            api.json.decodeFromString<Envelope<CancelData>>(body).toResult().map { }
+    /** Stops the turn of [agentId], the main agent when null. Answers the server's
+     * `cancelled`: false when nothing was running. Only the turn's or the task's end in
+     * the conversation proves it stopped. */
+    suspend fun cancelTurn(settings: ServerSettings, sessionId: String, agentId: String? = null): Result<Boolean> {
+        val body = api.jsonBody {
+            if (agentId != null) put("agent_id", agentId)
         }
+        return api.post(settings, "/api/v1/sessions/$sessionId:cancel", body) { responseBody ->
+            api.json.decodeFromString<Envelope<CancelData>>(responseBody).toResult().map { it.cancelled }
+        }
+    }
 
     /** Resumes the main agent's latest turn when it ended interrupted or failed. The
      * resumed work arrives as a new turn on the conversation, opened without a

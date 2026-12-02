@@ -8,6 +8,8 @@ sealed class DataError(message: String, cause: Throwable? = null) : Exception(me
     data object InvalidUrl : DataError("Invalid server URL")
     data object Auth : DataError("Authentication failed")
     data class Network(override val cause: Throwable) : DataError("Network error", cause)
+    /** A WebSocket command whose `response` did not arrive in time, on a connection still open. */
+    data object NoReply : DataError("No reply from the server")
     data class Http(val code: Int) : DataError("HTTP $code")
     /** [details] is read only for the 40931 occupancy holder; null on every other error. */
     data class Api(val code: Int, val serverMessage: String, val details: JsonObject? = null) :
@@ -23,6 +25,7 @@ internal fun Throwable.toUserMessage(): String = when (this) {
     is DataError.InvalidUrl -> "Invalid server URL — check Settings"
     is DataError.Auth -> "Authentication failed — check Settings"
     is DataError.Network -> "Server unreachable"
+    is DataError.NoReply -> "The server did not answer"
     is DataError.Http -> "Unexpected server response (HTTP $code)"
     is DataError.Api -> serverMessage.ifBlank { "Server error $code" }
     is DataError.MalformedResponse -> "Malformed server response"
