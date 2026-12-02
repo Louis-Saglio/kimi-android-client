@@ -160,8 +160,8 @@ class ChatRepository @Inject constructor(
         settings: ServerSettings,
         sessionId: String,
         approvalId: String,
-        approved: Boolean,
-    ): Result<Unit> = chatApi.postApprovalDecision(settings, sessionId, approvalId, approved)
+        decision: ApprovalDecision,
+    ): Result<Unit> = chatApi.postApprovalDecision(settings, sessionId, approvalId, decision)
 
     suspend fun answerQuestion(
         settings: ServerSettings,

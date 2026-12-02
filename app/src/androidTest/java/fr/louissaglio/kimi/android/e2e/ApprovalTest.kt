@@ -1,9 +1,13 @@
 package fr.louissaglio.kimi.android.e2e
 
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fr.louissaglio.kimi.android.e2e.Model.bash
 import fr.louissaglio.kimi.android.e2e.Model.call
@@ -32,6 +36,46 @@ class ApprovalTest : E2eTest() {
         val result = Bench.requests(marker)[1].toolResult
         assertTrue("no tool result reached the model", result != null)
         assertFalse("the command ran: $result", result!!.contains(RAN_OUTPUT))
+    }
+
+    @Test
+    fun aDenialsMessageReachesTheModel() {
+        val message = "Use printf instead, $marker"
+        Bench.script(marker, bash(RAN_COMMAND), say("Understood, using printf"))
+        openNewSession()
+
+        send("$marker run a command")
+        waitForText("Deny with message…")
+        compose.onNodeWithText("Deny with message…").performClick()
+        compose.onAllNodes(hasSetTextAction()).filterToOne(hasText("Message to Kimi"))
+            .performTextReplacement(message)
+        hideKeyboard()
+        compose.onNodeWithText("Deny").performClick()
+
+        waitForText("Understood, using printf")
+        val result = Bench.requests(marker)[1].toolResult.orEmpty()
+        assertTrue("the message did not reach the model: $result", result.contains(message))
+        assertFalse("the command ran: $result", result.contains(RAN_OUTPUT))
+    }
+
+    /** The server remembers a `Bash` approval for the session as the exact command. */
+    @Test
+    fun aCommandAllowedForTheSessionRunsAgainWithoutAsking() {
+        Bench.script(marker, bash(RAN_COMMAND), say("Ran it once"))
+        Bench.script("$marker-again", bash(RAN_COMMAND), say("Ran it again"))
+        openNewSession()
+
+        send("$marker run a command")
+        waitForText("Allow for this session")
+        compose.onNodeWithText("Allow for this session").performClick()
+        waitForText("Ran it once")
+        waitUntilGone("Permission request")
+
+        // A card would hold the turn: the reply only comes once the command ran unasked.
+        send("$marker-again run it again")
+        waitForText("Ran it again")
+        assertFalse(isShown("Permission request"))
+        assertTrue(Bench.requests("$marker-again")[1].toolResult.orEmpty().contains(RAN_OUTPUT))
     }
 
     @Test

@@ -3,6 +3,7 @@ package fr.louissaglio.kimi.android.ui.chat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -26,13 +28,23 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -40,7 +52,7 @@ import fr.louissaglio.kimi.android.data.chat.MAIN_AGENT_ID
 import fr.louissaglio.kimi.android.data.chat.PendingQuestion
 
 /** The plan body is capped to a share of the height the keyboard leaves, so the
- * Allow/Deny row stays on screen in landscape and with the IME up. */
+ * answer buttons stay on screen in landscape and with the IME up. */
 private val PLAN_MAX_HEIGHT = 240.dp
 private val PLAN_MIN_HEIGHT = 72.dp
 private const val PLAN_HEIGHT_FRACTION = 0.3f
@@ -62,12 +74,13 @@ internal fun ApprovalCard(
     queueSize: Int,
     subagentName: String? = null,
     onAllow: () -> Unit,
-    onDeny: () -> Unit,
+    onAllowForSession: () -> Unit,
+    onDeny: (feedback: String) -> Unit,
 ) {
-    // Keyed by the approval: when the head resolves and the next one is also a plan
-    // review, its body must open at the top, not at the previous plan's scroll offset.
+    // Keyed by the approval: the next one opens with no message draft, and a plan
+    // review's body at the top, not at the previous plan's scroll offset.
     key(approval.approvalId) {
-        ApprovalCardBody(approval, queueSize, subagentName, onAllow, onDeny)
+        ApprovalCardBody(approval, queueSize, subagentName, onAllow, onAllowForSession, onDeny)
     }
 }
 
@@ -77,8 +90,11 @@ private fun ApprovalCardBody(
     queueSize: Int,
     subagentName: String?,
     onAllow: () -> Unit,
-    onDeny: () -> Unit,
+    onAllowForSession: () -> Unit,
+    onDeny: (feedback: String) -> Unit,
 ) {
+    // Null while no message is being written.
+    var feedback by rememberSaveable { mutableStateOf<String?>(null) }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -132,14 +148,60 @@ private fun ApprovalCardBody(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            ) {
-                OutlinedButton(onClick = onDeny) { Text("Deny") }
-                Button(onClick = onAllow) { Text("Allow") }
+            val draft = feedback
+            if (draft != null) {
+                DenyMessageField(
+                    text = draft,
+                    onTextChange = { feedback = it },
+                    onCancel = { feedback = null },
+                    onDeny = { onDeny(draft) },
+                )
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    // A plan review keeps Allow and Deny only: a session rule means
+                    // nothing for a plan.
+                    if (!approval.isPlanReview) {
+                        TextButton(onClick = { feedback = "" }) { Text("Deny with message…") }
+                    }
+                    OutlinedButton(onClick = { onDeny("") }) { Text("Deny") }
+                    if (!approval.isPlanReview) {
+                        OutlinedButton(onClick = onAllowForSession) { Text("Allow for this session") }
+                    }
+                    Button(onClick = onAllow) { Text("Allow") }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun DenyMessageField(
+    text: String,
+    onTextChange: (String) -> Unit,
+    onCancel: () -> Unit,
+    onDeny: () -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
+    OutlinedTextField(
+        value = text,
+        onValueChange = onTextChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester),
+        label = { Text("Message to Kimi") },
+        maxLines = 4,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+    ) {
+        TextButton(onClick = onCancel) { Text("Cancel") }
+        Button(onClick = onDeny) { Text("Deny") }
     }
 }
 

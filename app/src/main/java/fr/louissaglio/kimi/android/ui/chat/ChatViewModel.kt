@@ -9,6 +9,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import fr.louissaglio.kimi.android.data.attachments.AttachmentStore
 import fr.louissaglio.kimi.android.data.chat.AgentState
 import fr.louissaglio.kimi.android.data.chat.AgentStatus
+import fr.louissaglio.kimi.android.data.chat.ApprovalDecision
 import fr.louissaglio.kimi.android.data.chat.ChatMessage
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
 import fr.louissaglio.kimi.android.data.chat.ContextSummary
@@ -76,13 +77,14 @@ class ChatViewModel @Inject constructor(
 
     /** One pending permission request, surfaced as the approval card above the input
      * row. [agentId] is the asking agent, which the card names when it is a sub-agent.
-     * [plan] is the Markdown of an `ExitPlanMode` review. */
+     * [plan] is the Markdown of an `ExitPlanMode` review, which a plan review can lack. */
     data class PendingApproval(
         val approvalId: String,
         val toolName: String,
         val summary: String,
         val agentId: String = MAIN_AGENT_ID,
         val plan: String? = null,
+        val isPlanReview: Boolean = false,
     )
 
     /** A failed model request waiting for attempt [nextAttempt] of [maxAttempts]. */
@@ -811,9 +813,12 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun onAllow() = approvals.decide(approved = true)
+    fun onAllow() = approvals.decide(ApprovalDecision.Approve)
 
-    fun onDeny() = approvals.decide(approved = false)
+    fun onAllowForSession() = approvals.decide(ApprovalDecision.ApproveForSession)
+
+    /** A blank [feedback] denies without one. */
+    fun onDeny(feedback: String) = approvals.decide(ApprovalDecision.Reject(feedback.trim().ifEmpty { null }))
 
     fun onQuestionOptionPicked(itemId: String, optionId: String) = questions.onOptionPicked(itemId, optionId)
 

@@ -76,7 +76,8 @@
   `observeConnection` is the open connection's id: a watch dies with its
   connection, so a new id tells a watcher to watch again. Approvals and
   questions answer through `.../interactions/{interaction_id}`
-  (`ChatApi.postApprovalDecision`: `{"kind":"approval","decision":…}`;
+  (`ChatApi.postApprovalDecision` maps an `ApprovalDecision` to
+  `{"kind":"approval","decision":…}` plus `scope:"session"` or `feedback`;
   `answerQuestion`: `{"kind":"question","answers":{…}}`; `dismissQuestion`:
   `{"kind":"question","dismissed":true}`); the cards close on the `ended`
   frame, never on the POST response),

@@ -1,5 +1,6 @@
 package fr.louissaglio.kimi.android.ui.chat
 
+import fr.louissaglio.kimi.android.data.chat.ApprovalDecision
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
 import fr.louissaglio.kimi.android.data.chat.PendingApprovalRequest
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
@@ -20,11 +21,11 @@ internal class ApprovalQueue(
 
     /** The card clears on the server's `ended` frame, for our own decisions too, so a
      * failed POST leaves it up. */
-    fun decide(approved: Boolean) {
+    fun decide(decision: ApprovalDecision) {
         val approval = state().pendingApprovals.firstOrNull() ?: return
         scope().launch {
             chatRepository.postApprovalDecision(
-                settingsRepository.current(), sessionId, approval.approvalId, approved,
+                settingsRepository.current(), sessionId, approval.approvalId, decision,
             ).onFailure { error -> sendEffect(ChatViewModel.Effect.ApprovalFailed(error.toUserMessage())) }
         }
     }
@@ -35,5 +36,5 @@ internal class ApprovalQueue(
     }
 
     private fun PendingApprovalRequest.toPendingApproval() =
-        ChatViewModel.PendingApproval(approvalId, toolName, summary, agentId, plan)
+        ChatViewModel.PendingApproval(approvalId, toolName, summary, agentId, plan, isPlanReview)
 }

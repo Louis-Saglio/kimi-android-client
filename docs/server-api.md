@@ -5377,6 +5377,29 @@ Errors (standard envelope):
   session; `40902`: the interaction already ended; `40001`: validation failure
   or a `kind` mismatch.
 
+**Session scope and feedback** (2.8.1, bench). `scope:"session"` with
+`approved` stores the call's own approval rule for the rest of the session;
+later calls matching it run with no `interaction` at all. The rule is the
+tool's: `Bash` stores the literal command (`Bash(<command>)`), so only the
+identical command passes — `echo ran-$((40 + 2))` allowed for the session let
+the same command through in the same turn and in a later one, while
+`echo ran-$((40 +2))`, `echo ran-$((1 + 2))`, `touch`, `mkdir` and `rm` each
+asked again. In the server's source, file tools store the literal path and
+most other tools the tool name (not probed). The web client's "Approve for
+session" sends exactly `{decision:"approved", scope:"session"}`.
+
+`feedback` on a rejection reaches the model in the call's result:
+
+```text
+<system>ERROR: Tool execution failed.</system>
+Tool "Bash" was not run because the user rejected the approval request. Reason: Use printf instead
+```
+
+Without `feedback` the result ends at `…the approval request.`. The web
+client sends a trimmed message and omits the field when it is empty. The app
+offers "Allow for this session" and "Deny with message…" on every approval
+card except a plan review's.
+
 ### Approval flow, end to end
 
 A prompt submitted with `permission_mode:"manual"` that needs a tool (2.6.0):
@@ -6392,6 +6415,16 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-02 probe on `2.8.1` through the end-to-end bench, approval scope and
+  feedback (manual mode, Bash): after `{decision:"approved", scope:"session"}`
+  on `echo ran-$((40 + 2))`, the same command later in the turn (and in the
+  next turn, `ApprovalTest`) ran with no interaction; `echo ran-$((40 +2))`, `echo ran-$((1 + 2))`,
+  `echo other > f.txt`, `touch`, `mkdir`, `rm -rf` each asked (the server's
+  rule is `literalRulePattern(tool, command)`). `{decision:"rejected",
+  feedback:"Use printf instead"}` answered `code:0` `outcome:"rejected"`, and
+  the model's tool result ended `…rejected the approval request. Reason: Use
+  printf instead`.
 
 - 2026-12-02 probe on `2.8.1` through the end-to-end bench, context summary:
   after one turn with a Bash call, `GET .../context/summary` answered

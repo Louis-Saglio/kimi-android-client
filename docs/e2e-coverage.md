@@ -76,6 +76,8 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 |---|---|---|
 | A tool call runs once allowed | 007, 069, 171 | ✅ `TurnTest` |
 | A denied command does not run, and the model is told | 007 | ✅ `ApprovalTest` |
+| A denial's message reaches the model in the tool result | 221 | ✅ `ApprovalTest` |
+| A command allowed for the session runs again, in a later turn, without a card | 221 | ✅ `ApprovalTest` |
 | Parallel tool calls ask one after the other | 007, 171 | ✅ `ApprovalTest` |
 | "Never Ask" runs commands without asking | 141 | ✅ `ApprovalTest` |
 | The permission mode stays with the session | 141, 165, 227 | ✅ `ApprovalTest` |
@@ -159,7 +161,6 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 
 | Gap | Ticket |
 |---|---|
-| Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
 | The session list reads unread marks for the server it was opened with: after the server is changed in Settings, its unread dots stop showing until the list screen is recreated | 228 |
 | On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
 | The bench cannot show the chat staying at work between two chained turns: the server sends `turn.ended` (`continuation:"turn"`) and the next `turn.started` within a millisecond, and the app never renders the state between them, so `ChatTest`'s steered-turn scenario passes without that rule too. It guards the composer from the steer to the steered reply | 215 |

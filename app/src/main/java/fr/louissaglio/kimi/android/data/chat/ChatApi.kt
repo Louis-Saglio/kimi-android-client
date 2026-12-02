@@ -187,11 +187,21 @@ class ChatApi @Inject constructor(
         settings: ServerSettings,
         sessionId: String,
         approvalId: String,
-        approved: Boolean,
+        decision: ApprovalDecision,
     ): Result<Unit> {
         val body = api.jsonBody {
             put("kind", "approval")
-            put("decision", if (approved) "approved" else "rejected")
+            when (decision) {
+                ApprovalDecision.Approve -> put("decision", "approved")
+                ApprovalDecision.ApproveForSession -> {
+                    put("decision", "approved")
+                    put("scope", "session")
+                }
+                is ApprovalDecision.Reject -> {
+                    put("decision", "rejected")
+                    decision.feedback?.let { put("feedback", it) }
+                }
+            }
         }
         return postInteraction(settings, sessionId, approvalId, body)
     }

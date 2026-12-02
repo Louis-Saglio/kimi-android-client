@@ -217,6 +217,7 @@ fun ChatScreen(
         onSend = viewModel::onSend,
         onStop = viewModel::onStop,
         onAllow = viewModel::onAllow,
+        onAllowForSession = viewModel::onAllowForSession,
         onDeny = viewModel::onDeny,
         onQuestionOptionPicked = viewModel::onQuestionOptionPicked,
         onQuestionOptionToggled = viewModel::onQuestionOptionToggled,
@@ -386,7 +387,8 @@ private fun ChatContent(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onAllow: () -> Unit,
-    onDeny: () -> Unit,
+    onAllowForSession: () -> Unit,
+    onDeny: (feedback: String) -> Unit,
     onQuestionOptionPicked: (itemId: String, optionId: String) -> Unit,
     onQuestionOptionToggled: (itemId: String, optionId: String) -> Unit,
     onQuestionOtherTextChange: (itemId: String, text: String) -> Unit,
@@ -510,6 +512,7 @@ private fun ChatContent(
                         queueSize = uiState.pendingApprovals.size,
                         subagentName = uiState.subagentNames[approval.agentId],
                         onAllow = onAllow,
+                        onAllowForSession = onAllowForSession,
                         onDeny = onDeny,
                     )
                 }
@@ -868,6 +871,7 @@ private fun ChatContentPreview() {
             onSend = {},
             onStop = {},
             onAllow = {},
+            onAllowForSession = {},
             onDeny = {},
             onQuestionOptionPicked = { _, _ -> },
             onQuestionOptionToggled = { _, _ -> },

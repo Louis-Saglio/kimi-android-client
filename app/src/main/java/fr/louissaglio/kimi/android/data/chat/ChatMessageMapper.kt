@@ -120,6 +120,8 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
                             summary = summary(request.toolInputDisplay, request.action),
                             agentId = frame.agentId.takeIf { it.isNotBlank() } ?: MAIN_AGENT_ID,
                             plan = planReview(request.toolInputDisplay),
+                            isPlanReview = request.toolName == EXIT_PLAN_MODE_TOOL_NAME ||
+                                request.toolInputDisplay?.kind == PLAN_REVIEW_KIND,
                         ),
                     )
                 }
@@ -141,6 +143,7 @@ class ChatMessageMapper @Inject constructor(private val json: Json) {
     private companion object {
         const val TAG = "ChatMessageMapper"
         const val PLAN_REVIEW_KIND = "plan_review"
+        const val EXIT_PLAN_MODE_TOOL_NAME = "ExitPlanMode"
         val INTERACTION_KINDS = setOf("approval", "question")
         val DATA_URL_RE = Regex("""^data:([^;,]+);base64,(.*)$""", RegexOption.DOT_MATCHES_ALL)
     }
