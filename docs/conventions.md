@@ -218,8 +218,11 @@
   (ticket 111): the last-known list as one JSON file per server under
   `filesDir/session-list-cache/` (file name = SHA-256 hex of the base URL), so a
   cold start renders before any network traffic. The session-list ViewModel owns
-  both sides — init load, plus one debounced (~500 ms, IO) write-through
-  collection covering every mutation path. A corrupt file is deleted and treated
+  both sides — a load per server URL, plus one debounced (~500 ms, IO) write-through
+  collection covering every mutation path, keyed by the server the rows came from.
+  It follows `SettingsRepository.serverUrl`: on a change it drops the rows and every
+  load in flight, loads the new server's cache, reloads, and collects that server's
+  unread marks. A corrupt file is deleted and treated
   as absent. The list never refreshes itself (ticket 112): ON_START with rows on
   screen only re-opens the socket — refresh is pull-to-refresh, the error state's
   Retry, the visible initial load when the cache is empty, one silent re-sync on

@@ -28,9 +28,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class SessionListViewModel @Inject constructor(
@@ -46,6 +48,9 @@ class SessionListViewModel @Inject constructor(
     /** [sessions] is null until the disk cache or the first load fills it. [error] shows
      * only when there is no list to display. */
     data class UiState(
+        /** The server the rows, the disk cache and the unread marks belong to; null until
+         * the settings are read. */
+        val serverUrl: String? = null,
         val isLoading: Boolean = false,
         val isRefreshing: Boolean = false,
         val sessions: List<Session>? = null,
@@ -146,30 +151,54 @@ class SessionListViewModel @Inject constructor(
     private val recentlyAdded = RecentlyAddedSessions()
 
     init {
-        // A warm disk cache spares the cold-start spinner and the ON_START load.
         viewModelScope.launch {
-            val cached = sessionListCache.load(settingsRepository.current().serverUrl) ?: return@launch
-            uiState.update { state ->
-                if (state.sessions == null) state.copy(sessions = cached.sessions, hasMore = cached.hasMore) else state
-            }
-        }
-        viewModelScope.launch {
-            unreadStore.unreadIds(settingsRepository.current().serverUrl).collect { ids ->
-                uiState.update { it.copy(unreadIds = ids) }
+            settingsRepository.serverUrl.collectLatest { serverUrl ->
+                val switched = uiState.value.serverUrl != null
+                if (switched) dropServer(serverUrl) else uiState.update { it.copy(serverUrl = serverUrl) }
+                // A warm disk cache spares the cold-start spinner and the ON_START load.
+                val cached = withContext(Dispatchers.IO) { sessionListCache.load(serverUrl) }
+                if (cached != null) {
+                    uiState.update { state ->
+                        if (state.sessions == null) state.copy(sessions = cached.sessions, hasMore = cached.hasMore) else state
+                    }
+                }
+                if (switched) {
+                    reload()
+                    if (socketJob?.isActive == true) {
+                        socketJob?.cancel()
+                        startSocket()
+                    }
+                }
+                withContext(Dispatchers.IO) { unreadStore.unreadIds(serverUrl) }.collect { ids ->
+                    uiState.update { it.copy(unreadIds = ids) }
+                }
             }
         }
         // The single cache writer, for every mutation path of the list.
         @OptIn(FlowPreview::class)
         viewModelScope.launch(Dispatchers.IO) {
             uiState
-                .map { it.sessions to it.hasMore }
+                .map { Triple(it.serverUrl, it.sessions, it.hasMore) }
                 .distinctUntilChanged()
                 .debounce(CACHE_WRITE_DEBOUNCE_MS)
-                .collect { (sessions, hasMore) ->
-                    if (sessions == null) return@collect
-                    sessionListCache.save(settingsRepository.current().serverUrl, sessions, hasMore)
+                .collect { (serverUrl, sessions, hasMore) ->
+                    if (serverUrl == null || sessions == null) return@collect
+                    sessionListCache.save(serverUrl, sessions, hasMore)
                 }
         }
+    }
+
+    /** Forgets everything the previous server's list held, as a cold start would. Loads in
+     * flight are cancelled before their page can land on the new server's list. */
+    private fun dropServer(serverUrl: String) {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+        groupLoadJobs.values.forEach(Job::cancel)
+        groupLoadJobs.clear()
+        recentlyAdded.clear()
+        seenRunning.clear()
+        pendingArchive = null
+        uiState.update { UiState(serverUrl = serverUrl, groupedView = it.groupedView) }
     }
 
     fun onScreenStarted() {
@@ -200,7 +229,8 @@ class SessionListViewModel @Inject constructor(
     }
 
     fun clearUnread(sessionId: String) {
-        viewModelScope.launch { unreadStore.clear(settingsRepository.current().serverUrl, sessionId) }
+        val serverUrl = uiState.value.serverUrl ?: return
+        unreadStore.clear(serverUrl, sessionId)
     }
 
     private fun startSocket() {
@@ -227,7 +257,7 @@ class SessionListViewModel @Inject constructor(
                 } else if (seenRunning.remove(session.id) && event.lastTurnOutcome == "completed") {
                     // The socket only runs while the list is visible, so no chat is open
                     // on this session: the finished turn is unseen.
-                    unreadStore.mark(settingsRepository.current().serverUrl, session.id)
+                    uiState.value.serverUrl?.let { unreadStore.mark(it, session.id) }
                 }
             }
             is SessionListEvent.SessionRemoved -> {

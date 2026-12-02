@@ -11,9 +11,11 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -44,6 +46,8 @@ class SettingsRepository @Inject constructor(
 
     // Unlike settings.value, never returns the defaults in place of stored values.
     suspend fun current(): ServerSettings = settingsFlow.first()
+
+    val serverUrl: Flow<String> = settingsFlow.map { it.serverUrl }.distinctUntilChanged()
 
     suspend fun save(settings: ServerSettings) {
         dataStore.edit { prefs ->

@@ -118,10 +118,31 @@ class SessionListTest : E2eTest() {
     }
 
     @Test
+    fun aServerChangedInSettingsShowsItsUnreadDots() {
+        // The same server through another URL: the list's cache and unread marks are
+        // keyed by the URL as typed.
+        saveServer(Bench.info.serverUrl + "/")
+        try {
+            val hold = "$marker-hold"
+            Bench.script(marker, hold(hold, after = 1, step = say("Busy", " then done")))
+            val id = Bench.createSession(title = title)
+            refreshList()
+            waitForRow(title)
+
+            Bench.sendPrompt(id, "$marker work elsewhere")
+            Bench.awaitHold(hold)
+            waitForRow(title, hasContentDescription("Session running"))
+            Bench.releaseHold(hold)
+
+            waitForRow(title, hasContentDescription("Session has unread activity"))
+        } finally {
+            App.openSessionList()
+            saveServer(Bench.info.serverUrl)
+        }
+    }
+
+    @Test
     fun aTurnReadInTheChatLeavesNoUnreadDot() {
-        // The list reads unread marks for the server it was opened with: reopen it now
-        // that the app is connected to the bench.
-        App.openSessionList()
         val hold = "$marker-hold"
         Bench.script(marker, hold(hold, after = 1, step = say("Busy", " then read")))
         val id = Bench.createSession(title = title)

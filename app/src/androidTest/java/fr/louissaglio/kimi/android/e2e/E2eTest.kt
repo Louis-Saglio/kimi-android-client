@@ -61,13 +61,18 @@ abstract class E2eTest {
     /** Points the app at the bench server through the Settings screen (once per run: it persists). */
     private fun connectToBench() {
         if (connected) return
+        saveServer(Bench.info.serverUrl)
+        connected = true
+    }
+
+    /** Saves [url] with the bench's token in Settings, then goes back. */
+    protected fun saveServer(url: String) {
         openSettings()
-        typeServer(Bench.info.serverUrl, Bench.info.token)
+        typeServer(url, Bench.info.token)
         hideKeyboard()
         compose.onNodeWithText("Save").performClick()
         waitForText("Settings saved")
         compose.onNodeWithContentDescription("Back").performClick()
-        connected = true
     }
 
     protected fun openSettings() {

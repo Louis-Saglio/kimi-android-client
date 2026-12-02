@@ -24,6 +24,8 @@ internal class RecentlyAddedSessions {
         entries -= sessionId
     }
 
+    fun clear() = entries.clear()
+
     /** Forgets the sessions [listedIds] holds and those added too long ago; returns the
      * others as they were added. */
     fun missingFrom(listedIds: Set<String>): List<Session> {
