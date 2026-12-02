@@ -53,6 +53,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Older history pages in when scrolling up | 043, 199 | ✅ `ChatTest` |
 | Copy an answer and a prompt | 024, 039 | ✅ `ChatTest` |
 | A prompt sent during a turn steers it | 014, 154 | ✅ `ChatTest` |
+| From a steer until the steered reply shows, the composer never offers Send | 215 | ✅ `ChatTest` |
 | A stopped turn shows its interrupt reason | 155 | ✅ `TurnTest` |
 | A retried model call surfaces, then the turn completes | 058 | ✅ `ChatTest` |
 | The activity line follows the turn | 148 | ✅ `ChatTest` |
@@ -129,6 +130,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | A sub-agent spawn row opens its live page, which keeps its content across a trip to the home screen and loads again once left | 044, 045, 157, 182, 202 | ✅ `AgentWorkTest` |
 | A finished sub-agent's page offers Continue with its resume call | 158, 202 | ✅ `AgentWorkTest` |
 | A foreground agent can be sent to the background | 138, 202 | ✅ `AgentWorkTest` |
+| A turn that leaves a background sub-agent running frees the composer while the jobs pill shows it; its completion opens a turn that replies | 215 | ✅ `AgentWorkTest` |
 | Swarm mode on, a swarm shows its members and progress | 134–136, 140, 174, 202 | ✅ `AgentWorkTest` |
 | A swarm member can be stopped | 137 | ❌ `AgentWorkTest` (`@Ignore`): fails on 2.5.3, see gaps |
 
@@ -154,6 +156,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 | Approvals offer only Allow and Deny: no "allow for this session", no rejection feedback (web parity) | 221 |
 | The session list reads unread marks for the server it was opened with: after the server is changed in Settings, its unread dots stop showing until the list screen is recreated | 228 |
 | On a server with its default session index, a session created in a new workspace drops out of the list for up to a minute; the bench turns that index off (`[database] base = false`) | 224 |
+| The bench cannot show the chat staying at work between two chained turns: the server sends `turn.ended` (`continuation:"turn"`) and the next `turn.started` within a millisecond, and the app never renders the state between them, so `ChatTest`'s steered-turn scenario passes without that rule too. It guards the composer from the steer to the steered reply | 215 |
 | Fixed while covering: the paging scenario passed without paging, its check matching the session's title (named after the first prompt) and its three turns fitting the subscribe's page; it now titles the session and creates 12 turns, two more than that page holds | ticket 199 |
 | Fixed while covering: a prompt from another client blanked the row's title (the 2.5 `session.meta.updated` patch carries no title) | commit `532fe0b` |
 
@@ -162,7 +165,7 @@ Bugs and missing behaviour the suite surfaced, each with its ticket.
 The bench is pinned to server 2.8.1, the latest. The chat and the sub-agent
 pages speak its conversation protocol (tickets 198, 199 and 202) and the session
 list's socket its global events (ticket 208), and the grouped list reads the v1
-list (ticket 207); a few routes still speak 2.5.3. The suite passes 77 scenarios
-out of 80 (2 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
+list (ticket 207); a few routes still speak 2.5.3. The suite passes 79 scenarios
+out of 82 (2 fail, 1 is ignored). Each failing scenario is named in the acceptance criteria of the
 ticket in `todo/` that turns it green; the statuses above read ✅ again as those
 tickets land.

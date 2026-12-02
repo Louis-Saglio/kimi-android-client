@@ -20,7 +20,7 @@ data class Turn(
     val endReason: String? = null,
     val error: TurnError? = null,
     val retry: TurnRetry? = null,
-    /** `turn` when another turn starts right after this one ends. */
+    /** What follows the ended turn: `turn`, `background` or `none`; null when absent. */
     val continuation: String? = null,
     /** The file-history routes key on it. Null on a system turn. */
     val turnNumber: Int? = null,
@@ -33,7 +33,13 @@ data class Turn(
     /** Ended early: cancelled, or failed. */
     val stoppedEarly: Boolean
         get() = !running && (outcome == Outcome.Interrupted || outcome == Outcome.Failed)
+
+    /** Ended, and the agent opens the next turn at once: the work goes on. */
+    val continuesWithNextTurn: Boolean
+        get() = !running && continuation == CONTINUATION_TURN
 }
+
+private const val CONTINUATION_TURN = "turn"
 
 data class TurnStep(
     val index: Int,

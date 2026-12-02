@@ -4453,7 +4453,10 @@ running, and only `none` means the session is going idle. Live captures: a
 the next `turn.started` followed immediately); a turn that launched a
 background sub-agent ended `continuation:"background"` with the session frame
 at `activity:"background"`, `last_turn_outcome:"completed"`; the background
-completion then arrived as a new turn ending `continuation:"none"`.
+completion then arrived as a new turn ending `continuation:"none"`. The Android
+chat stays working (Stop, the activity line) while its last turn runs or ended
+`continuation:"turn"`; after `background` the composer goes idle and the jobs
+pill shows the detached work.
 
 ## Context inspection
 
@@ -6027,7 +6030,11 @@ A model-less session omits `model`/`thinking`. A session that has not run a
 prompt yet reports the server's default model and its thinking (on the bench:
 `"model":"testkit","thinking":"off"`); a model or effort the client picked
 shows here only once a prompt carried it. `compacting` is true for the
-whole of a context compaction, inside or outside a turn. **2.7.3:** a session
+whole of a context compaction, inside or outside a turn. `status` follows the
+agent's own turns, not the session's work: it reads `idle` between a turn that
+ended `continuation:"turn"` and the next `turn.started`, and while only a
+detached task or background sub-agent runs after a turn that ended
+`continuation:"background"` (2.8.1 bench, see the verification log). **2.7.3:** a session
 whose saved model alias is no longer configured in `config.toml` also omits
 `model`/`thinking` (it used to fail to open), and the subscribe-time
 `model.not_configured` warning notice below explains it; the next prompt
@@ -6427,6 +6434,17 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
   returned ordinals 0 and 1 with `has_more:false`; `agents/agent-nope/turns`
   answered HTTP 200 with `code:40401`, `msg:"agent not found: agent-nope"`.
 - 2026-12-02 probes on `2.8.1` through the end-to-end bench:
+  - **Chained turns.** A prompt posted during a held turn (`status:"queued"`)
+    and steered with `prompts:steer`: on release, `turn.ended`
+    (`outcome:"completed"`, `continuation:"turn"`), an `agent` frame
+    `status:"idle"`, the next `turn.started` and its `user_message` arrived
+    within the same millisecond, then `agent` `status:"running"`.
+  - **Background continuation.** A turn that started a background sub-agent
+    ended `continuation:"background"`, followed by `agent` `status:"idle"` and
+    `session` `activity:"background"`; the sub-agent's `task` stayed `running`.
+    When it finished, its `task` ended and a new turn opened with a
+    `notification` item (`agent` back to `running`), ending
+    `continuation:"none"`.
   - **Subscribe.** A `subscribe` answered `{"type":"response","request_id":…,
     "code":0}` (no `session_id`), then `task.list`, `agent`, `goal`, `todo` and
     the `turns` page; a fresh session's page is `"turns":[]`. An unknown session

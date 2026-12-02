@@ -1,7 +1,6 @@
 package fr.louissaglio.kimi.android.e2e
 
 import android.os.SystemClock
-import android.view.KeyEvent
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -11,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import fr.louissaglio.kimi.android.e2e.Model.hold
 import fr.louissaglio.kimi.android.e2e.Model.httpError
 import fr.louissaglio.kimi.android.e2e.Model.say
@@ -262,9 +260,5 @@ class ModelTest : E2eTest() {
     private fun openModelSheet() {
         waitForDescription("Model:", substring = true)
         compose.onAllNodes(hasContentDescription("Model:", substring = true)).onFirst().performClick()
-    }
-
-    private fun pressBack() {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
     }
 }

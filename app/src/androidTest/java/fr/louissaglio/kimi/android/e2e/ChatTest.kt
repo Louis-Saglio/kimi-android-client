@@ -131,6 +131,42 @@ class ChatTest : E2eTest() {
     }
 
     @Test
+    fun aSteeredTurnKeepsTheComposerWorkingUntilTheNextTurnReplies() {
+        val hold = "$marker-hold"
+        // The steered reply is held too: its turn still runs when its first words show.
+        val steered = "$marker-steered"
+        Bench.script(
+            marker,
+            hold(hold, after = 1, step = say("Working on it", " still working")),
+            hold(steered, after = 1, step = say("Steered as", " asked")),
+        )
+        openNewSession()
+        send("$marker start working")
+        Bench.awaitHold(hold)
+        waitForText("Working on it")
+
+        compose.onNodeWithContentDescription("Message input").performTextReplacement("$marker change course")
+        compose.onNodeWithText("Steer").performClick()
+        // Frame by frame: the steered turn's end and the next turn's start arrive
+        // within a millisecond, far less than a poll between two composed frames.
+        compose.mainClock.autoAdvance = false
+        try {
+            Bench.releaseHold(hold)
+            val deadline = System.currentTimeMillis() + TIMEOUT_MS
+            while (!isShown("Steered as")) {
+                assertFalse("the composer offered Send between the two turns", isDescriptionShown("Send"))
+                check(System.currentTimeMillis() < deadline) { "the steered reply never showed" }
+                compose.mainClock.advanceTimeByFrame()
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        Bench.releaseHold(steered)
+        waitForText("Steered as asked")
+        waitForDescription("Send")
+    }
+
+    @Test
     fun theActivityLineFollowsTheTurn() {
         val hold = "$marker-hold"
         Bench.script(marker, hold(hold, after = 1, step = say("Partial", " and done")))

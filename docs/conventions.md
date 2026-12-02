@@ -448,13 +448,17 @@
   subscribed (`task.list` lists running tasks only): the page reads "ended ·
   outcome unknown".
   The live activity status line is a computed property, `UiState.activityStatus`:
-  null unless `agentActiveSince` is set (the `agent` frame's `running`), then a
+  null unless the chat works (`isWorking`) or `agentActiveSince` is set (the
+  `agent` frame's `running`), then a
   pending approval → "Waiting for approval", a pending question → "Waiting for
   your answer", the running turn's `retry` → "Retrying…", its last running
   `tool_call` (`UiState.runningTool`, since its own `started_at`) → "Running
-  X…", a running turn → "Thinking…", else (busy with no turn — background work)
-  "Working in background…". The working state, the retry line and the running
-  tool are read from the conversation by `ChatViewModel.refreshTurnState`;
+  X…", a working chat → "Thinking…", else (a busy agent while the chat does not
+  work) "Working in background…". The working state, the retry line and the
+  running tool are read from the conversation by `ChatViewModel.refreshTurnState`:
+  the chat works while its last turn runs, while it ended with
+  `continuation:"turn"` (the next turn starts at once; the `agent` frame reads idle
+  in between), and while a sent prompt waits for its turn;
   `ActivityStatusLine`
   (ui/chat/components) renders it directly above the composer — spinner leading
   icon, elapsed `mm:ss` ticking from a 1 s ticker that lives only while a status

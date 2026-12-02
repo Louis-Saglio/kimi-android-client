@@ -223,11 +223,13 @@ class ChatViewModel @Inject constructor(
         val currentPermissionMode: PermissionMode?
             get() = PermissionMode.fromWire(sessionPermission)
 
-        /** Shown only while the agent is busy. A busy agent without a running turn is
+        /** Shown while the chat works or the agent is busy. The `agent` frame reads idle
+         * between two chained turns; a busy agent while the chat does not work is
          * background work. */
         val activityStatus: ActivityStatus?
             get() {
-                val since = agentActiveSince ?: return null
+                val since = agentActiveSince
+                if (since == null && !isWorking) return null
                 return when {
                     pendingApprovals.isNotEmpty() -> ActivityStatus("Waiting for approval")
                     pendingQuestions.isNotEmpty() -> ActivityStatus("Waiting for your answer")
@@ -538,7 +540,7 @@ class ChatViewModel @Inject constructor(
         conversation.value = update
         val last = update?.turns?.lastOrNull()
         // A prompt withdrawn elsewhere sends no frame: the queue says it is gone.
-        if (wasRunning && last != null && !last.running && last.continuation != "turn" && echoes.value.isNotEmpty()) {
+        if (wasRunning && last != null && !last.running && !last.continuesWithNextTurn && echoes.value.isNotEmpty()) {
             loadPromptQueue()
         }
         if (update != null && echoes.value.isNotEmpty()) {
@@ -568,20 +570,23 @@ class ChatViewModel @Inject constructor(
     }
 
     /** The working state, the retry line and the running tool, from the running turn
-     * and the prompts sent but not started yet. */
+     * and the prompts sent but not started yet. A turn that ended into the next one
+     * keeps the chat working until that one starts. */
     private fun refreshTurnState() {
-        val turn = conversation.value?.turns?.lastOrNull()?.takeIf { it.running }
+        val last = conversation.value?.turns?.lastOrNull()
+        val turn = last?.takeIf { it.running }
+        val chained = last?.takeIf { it.continuesWithNextTurn }
         val queued = queuedPromptIds.value
         val waiting = echoes.value.any { it.promptId !in queued }
         val tool = turn?.items?.lastOrNull { it is Item.ToolCall && it.running } as? Item.ToolCall
         uiState.update {
             it.copy(
-                isWorking = turn != null || waiting,
+                isWorking = turn != null || chained != null || waiting,
                 stepRetry = turn?.retry?.let { retry -> StepRetry(retry.nextAttempt, retry.maxAttempts, retry.errorMessage) },
                 runningTool = tool?.let { running ->
                     RunningTool(running.name, running.startedAt ?: turn.startedAt ?: Instant.now())
                 },
-                turnStartedAt = turn?.startedAt,
+                turnStartedAt = (turn ?: chained)?.startedAt,
             )
         }
     }

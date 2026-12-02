@@ -208,6 +208,37 @@ class AgentWorkTest : E2eTest() {
     }
 
     @Test
+    fun aTurnLeavingABackgroundSubAgentFreesTheComposerUntilItsCompletionTurn() {
+        val sub = "$marker-sub"
+        val hold = "$marker-hold"
+        Bench.script(
+            marker,
+            call("Agent", "description" to "Helper $marker", "prompt" to "$sub look around", "run_in_background" to true),
+            say("Started the helper"),
+            say("The helper reported back"), // the turn the agent's completion opens
+        )
+        Bench.script(sub, hold(hold, after = 1, step = say("Still ", "looking")))
+        openNewSession(permissionMode = NEVER_ASK)
+
+        send("$marker delegate in the background")
+        Bench.awaitHold(hold)
+        waitForText("Started the helper")
+        waitUntilNoDescription("Stop")
+        waitForDescription("Send")
+        waitForText("Jobs · 0/1") // finished of total
+        compose.onAllNodes(hasContentDescription("Jobs,", substring = true)).onFirst().performClick()
+        waitForText("Jobs · 1 running")
+        waitForText("Helper $marker")
+        pressBack()
+        waitUntilGone("Jobs · 1 running")
+        assertTrue("the composer went back to work while the agent ran", isDescriptionShown("Send"))
+
+        Bench.releaseHold(hold)
+        waitForText("The helper reported back")
+        waitForText("Jobs · 1/1")
+    }
+
+    @Test
     fun aSubAgentsApprovalNamesTheAskingSubAgent() {
         val sub = "$marker-sub"
         Bench.script(

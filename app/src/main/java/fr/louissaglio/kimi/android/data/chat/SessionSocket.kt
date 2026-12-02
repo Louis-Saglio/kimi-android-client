@@ -669,7 +669,7 @@ class SessionSocket @Inject constructor(
                 notice.removedModel?.let { prefs.clearModel(sessionId, it) }
                 session.notices.tryEmit(notice)
             }
-            // `status` stays `running` while background work keeps the agent busy.
+            // `status` reads `idle` between two chained turns and while only detached work runs.
             "agent" -> decodeFlat<AgentStateFrame>(frame.type, text)?.let { agent ->
                 session.updateAgent(agent.agentId) {
                     it.copy(

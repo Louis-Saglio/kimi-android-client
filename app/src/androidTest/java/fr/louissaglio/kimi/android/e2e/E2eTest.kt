@@ -2,6 +2,7 @@ package fr.louissaglio.kimi.android.e2e
 
 import android.content.Context
 import android.util.Log
+import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.printToLog
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import org.junit.Before
 import org.junit.Rule
@@ -161,6 +163,13 @@ abstract class E2eTest {
 
     protected fun isShown(text: String, exact: Boolean = false): Boolean =
         compose.onAllNodesWithText(text, substring = !exact).fetchSemanticsNodes().isNotEmpty()
+
+    protected fun isDescriptionShown(description: String): Boolean =
+        compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+
+    protected fun pressBack() {
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    }
 
     protected fun firstNodeWithText(text: String): SemanticsNodeInteraction =
         compose.onAllNodesWithText(text, substring = true).onFirst()
