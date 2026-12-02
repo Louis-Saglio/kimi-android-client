@@ -88,7 +88,7 @@ fun ChatScreen(
     onNavigateToEditDiff: (toolCallId: String, payload: ToolPayload.Edit) -> Unit = { _, _ -> },
     onNavigateToFileContent: (toolCallId: String, payload: ToolPayload, output: String) -> Unit = { _, _, _ -> },
     onNavigateToChat: (session: Session) -> Unit = {},
-    onNavigateToTurnChanges: (sessionId: String, turnId: Int) -> Unit = { _, _ -> },
+    onNavigateToTurnChanges: (sessionId: String, turnNumber: Int) -> Unit = { _, _ -> },
     onNavigateToSearch: (sessionId: String, sessionTitle: String?) -> Unit = { _, _ -> },
     onOpenCompactionSummary: (ChatItem.CompactionDivider) -> Unit = {},
     /** A sub-agent page's Continue, handed back as a nav result; consumed once. */
@@ -143,7 +143,7 @@ fun ChatScreen(
                     }
                 is ChatViewModel.Effect.SessionForked -> onNavigateToChat(effect.session)
                 is ChatViewModel.Effect.OpenTurnChanges ->
-                    onNavigateToTurnChanges(uiState.sessionId, effect.turnId)
+                    onNavigateToTurnChanges(uiState.sessionId, effect.turnNumber)
                 else -> snackbarHostState.showSnackbar(effect.message)
             }
         }

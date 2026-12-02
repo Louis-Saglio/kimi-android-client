@@ -85,13 +85,13 @@ data class FileContent(val toolCallId: String)
 @Serializable
 data class CompactionSummary(val dividerId: String)
 
-/** [turnId] is the main agent's 0-based turn index. */
+/** [turnNumber] is the turn's `turn_number`, not its `ordinal`. */
 @Serializable
-data class TurnChanges(val sessionId: String, val turnId: Int)
+data class TurnChanges(val sessionId: String, val turnNumber: Int)
 
 /** [path] is absolute on the server. */
 @Serializable
-data class TurnFileContent(val sessionId: String, val turnId: Int, val path: String)
+data class TurnFileContent(val sessionId: String, val turnNumber: Int, val path: String)
 
 /** `kimi-code://session/<id>` opens that session's chat with the list below it. */
 const val SESSIONS_LINK = "kimi-code://sessions"
@@ -225,8 +225,8 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                 onNavigateToChat = { session ->
                     navController.navigate(Chat(session.id, session.title, session.cwd))
                 },
-                onNavigateToTurnChanges = { sessionId, turnId ->
-                    navController.navigate(TurnChanges(sessionId, turnId)) {
+                onNavigateToTurnChanges = { sessionId, turnNumber ->
+                    navController.navigate(TurnChanges(sessionId, turnNumber)) {
                         launchSingleTop = true
                     }
                 },
@@ -311,7 +311,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
             TurnChangesRoute(
                 onNavigateBack = { navController.popBackStack() },
                 onOpenFile = { change ->
-                    navController.navigate(TurnFileContent(route.sessionId, route.turnId, change.path)) {
+                    navController.navigate(TurnFileContent(route.sessionId, route.turnNumber, change.path)) {
                         launchSingleTop = true
                     }
                 },

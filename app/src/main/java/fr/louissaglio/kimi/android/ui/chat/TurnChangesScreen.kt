@@ -64,7 +64,7 @@ internal fun TurnChangesScreen(
                     Column {
                         Text(text = "Files changed", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            text = "Turn ${uiState.turnId}",
+                            text = "Turn ${uiState.turnNumber}",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,

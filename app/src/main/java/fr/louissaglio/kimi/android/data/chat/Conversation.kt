@@ -22,6 +22,7 @@ data class Turn(
     val retry: TurnRetry? = null,
     /** `turn` when another turn starts right after this one ends. */
     val continuation: String? = null,
+    /** The file-history routes key on it. Null on a system turn. */
     val turnNumber: Int? = null,
     val startedAt: Instant? = null,
     val steps: List<TurnStep> = emptyList(),

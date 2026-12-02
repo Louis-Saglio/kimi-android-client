@@ -4728,8 +4728,15 @@ alias).
   exist at that phase (or was too large / its stored copy was cleaned up).
 
 Errors: `40001` missing/invalid `turn_number` (or a missing `path`), `40401`
-unknown session. The Android app's turn-changes screen still sends `turn_id`
-and therefore sees `40001` (ticket 203).
+unknown session. The app sends the `turn_number` of the newest main turn that
+has one ("Files changed" skips a trailing system turn).
+
+Verified on 2.8.1 through the end-to-end bench (2026-12-02): a turn, a manual
+compaction, then a turn that wrote a file gave the turns ordinal 0 /
+`turn_number` 0, ordinal 1 / system (no `turn_number`), ordinal 2 /
+`turn_number` 1; `changes?turn_number=1` listed the file (`recorded:true`) and
+`changes?turn_number=2` answered `{"changes":[],"recorded":false}`. A system
+turn does not advance the engine's turn number.
 
 Re-verified live on 2.6.3 with a turn that wrote a new file
 (`fs-probe-263.txt`): `changes?turn_number=18` answered

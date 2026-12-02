@@ -213,17 +213,17 @@ class ChatRepository @Inject constructor(
      * one's task watches. */
     fun observeSocketConnection(sessionId: String): Flow<Long?> = socket.observeConnection(sessionId)
 
-    suspend fun getFileChanges(settings: ServerSettings, sessionId: String, turnId: Int): Result<TurnFileChanges> =
-        fileHistory.getChanges(settings, sessionId, turnId)
+    suspend fun getFileChanges(settings: ServerSettings, sessionId: String, turnNumber: Int): Result<TurnFileChanges> =
+        fileHistory.getChanges(settings, sessionId, turnNumber)
 
     suspend fun getFileContent(
         settings: ServerSettings,
         sessionId: String,
-        turnId: Int,
+        turnNumber: Int,
         path: String,
         phase: FilePhase,
     ): Result<FileContent?> =
-        fileHistory.getContent(settings, sessionId, turnId, path, phase)
+        fileHistory.getContent(settings, sessionId, turnNumber, path, phase)
 
     /** Collecting it holds the session's connection, shared with every other
      * observer of the session; it closes a few seconds after the last one stops.

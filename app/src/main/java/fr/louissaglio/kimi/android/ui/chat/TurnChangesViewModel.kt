@@ -27,17 +27,17 @@ class TurnChangesViewModel @Inject constructor(
     private val routeArgs: TurnChanges = savedStateHandle.toRoute()
 
     private val sessionId: String = routeArgs.sessionId
-    val turnId: Int = routeArgs.turnId
+    val turnNumber: Int = routeArgs.turnNumber
 
     /** [changes] is null until a fetch succeeds. */
     data class UiState(
-        val turnId: Int,
+        val turnNumber: Int,
         val changes: List<FileChange>? = null,
         val error: String? = null,
     )
 
     val uiState: StateFlow<UiState>
-        field = MutableStateFlow(UiState(turnId))
+        field = MutableStateFlow(UiState(turnNumber))
 
     init {
         fetch()
@@ -45,7 +45,7 @@ class TurnChangesViewModel @Inject constructor(
 
     private fun fetch() {
         viewModelScope.launch {
-            chatRepository.getFileChanges(settingsRepository.current(), sessionId, turnId)
+            chatRepository.getFileChanges(settingsRepository.current(), sessionId, turnNumber)
                 .onSuccess { page -> uiState.update { it.copy(changes = page.changes, error = null) } }
                 .onFailure { error -> uiState.update { it.copy(error = error.toUserMessage()) } }
         }

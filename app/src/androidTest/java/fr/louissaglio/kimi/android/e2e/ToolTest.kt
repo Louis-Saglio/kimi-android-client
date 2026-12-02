@@ -161,6 +161,33 @@ class ToolTest : E2eTest() {
         waitUntilGone("new line $marker")
     }
 
+    @Test
+    fun aTurnAfterACompactionListsItsFileChanges() {
+        val file = "${Bench.info.workspace}/compacted-$marker.txt"
+        Bench.script(
+            marker,
+            say("History to compact"),
+            say("Summary of $marker"),
+            call("Write", "path" to file, "content" to "written after the compaction $marker\n"),
+            say("Written"),
+        )
+        val id = Bench.createSession(prompts = listOf("$marker build some history"), permissionMode = NEVER_ASK)
+        Bench.compact(id)
+        App.openSession(id)
+        waitForDescription("Open compaction summary")
+
+        send("$marker write a file")
+        waitForText("Written")
+        compose.onNodeWithContentDescription("Session options").performClick()
+        compose.onNodeWithText("Files changed").performClick()
+
+        // The compaction holds ordinal 1 without a turn number: this turn is ordinal 2, turn 1.
+        waitForText("Turn 1", substring = false)
+        waitForText("compacted-$marker.txt")
+        compose.onAllNodes(hasText("compacted-$marker.txt", substring = true)).onFirst().performClick()
+        waitForText("written after the compaction $marker")
+    }
+
     private companion object {
         const val NEVER_ASK = "auto"
     }

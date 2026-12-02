@@ -10,14 +10,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.Serializable
 
-/** docs/server-api.md → Turn file history. `turn_id` is the main agent's 0-based turn
- * index, the turn's `ordinal`. */
+/** docs/server-api.md → Turn file history. A turn is keyed by its [Turn.turnNumber],
+ * which differs from its `ordinal` once a system turn precedes it. */
 @Singleton
 class FileHistoryApi @Inject constructor(
     private val api: ApiClient,
 ) {
-    suspend fun getChanges(settings: ServerSettings, sessionId: String, turnId: Int): Result<TurnFileChanges> =
-        api.get(settings, "/api/v1/sessions/$sessionId/file-history/changes?turn_id=$turnId") { body ->
+    suspend fun getChanges(settings: ServerSettings, sessionId: String, turnNumber: Int): Result<TurnFileChanges> =
+        api.get(settings, "/api/v1/sessions/$sessionId/file-history/changes?turn_number=$turnNumber") { body ->
             api.json.decodeFromString<Envelope<FileChangesData>>(body).toResult().map { data ->
                 TurnFileChanges(
                     changes = data.changes.map(::toDomain),
@@ -30,14 +30,14 @@ class FileHistoryApi @Inject constructor(
     suspend fun getContent(
         settings: ServerSettings,
         sessionId: String,
-        turnId: Int,
+        turnNumber: Int,
         path: String,
         phase: FilePhase,
     ): Result<FileContent?> {
         val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8)
         return api.get(
             settings,
-            "/api/v1/sessions/$sessionId/file-history/content?turn_id=$turnId&path=$encoded&phase=${phase.wire}",
+            "/api/v1/sessions/$sessionId/file-history/content?turn_number=$turnNumber&path=$encoded&phase=${phase.wire}",
         ) { body ->
             api.json.decodeFromString<Envelope<FileContentData>>(body).toResult().map { data ->
                 data.content?.let { dto ->

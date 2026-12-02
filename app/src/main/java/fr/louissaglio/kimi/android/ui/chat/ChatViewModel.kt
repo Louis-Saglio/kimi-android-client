@@ -305,9 +305,9 @@ class ChatViewModel @Inject constructor(
             override val message: String get() = session.displayName
         }
 
-        data class OpenTurnChanges(val turnId: Int) : Effect {
+        data class OpenTurnChanges(val turnNumber: Int) : Effect {
             // Never shown: the collector navigates instead.
-            override val message: String get() = "Turn $turnId"
+            override val message: String get() = "Turn $turnNumber"
         }
 
         data class TurnChangesFailed(override val message: String) : Effect
@@ -733,13 +733,15 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * Opens the file-changes screen for the session's newest main turn. The turn's
-     * ordinal is the file-history `turn_id`. A session without turns snackbars instead.
+     * Opens the file-changes screen for the newest main turn that has a turn number:
+     * a system turn (a compaction) has none and changes no file.
      */
     fun onFilesChanged() {
-        val turn = conversation.value?.turns?.lastOrNull()
+        val turnNumber = conversation.value?.turns?.lastOrNull { it.turnNumber != null }?.turnNumber
         viewModelScope.launch {
-            _effects.send(if (turn == null) Effect.TurnChangesFailed("No turns yet") else Effect.OpenTurnChanges(turn.ordinal))
+            _effects.send(
+                if (turnNumber == null) Effect.TurnChangesFailed("No turns yet") else Effect.OpenTurnChanges(turnNumber),
+            )
         }
     }
 

@@ -101,6 +101,7 @@ Status: ✅ covered · ❌ written, fails (a bug, see gaps) · ⬜ to write · �
 | Glob and Grep show their results | 122, 123 | ✅ `ToolTest` |
 | Goal tools show lean rows | 124, 125 | ✅ `AgentWorkTest` |
 | A turn's file changes list, with before/after | 149, 150 | ✅ `ToolTest` |
+| A turn after a compaction lists its file changes (its `turn_number` differs from its `ordinal`) | 203 | ✅ `ToolTest` |
 
 ## Model, effort, context
 

@@ -30,7 +30,7 @@ class TurnFileContentViewModel @Inject constructor(
     private val routeArgs: TurnFileContent = savedStateHandle.toRoute()
 
     private val sessionId: String = routeArgs.sessionId
-    val turnId: Int = routeArgs.turnId
+    val turnNumber: Int = routeArgs.turnNumber
     val path: String = routeArgs.path
 
     enum class Tab(val label: String, val phase: FilePhase) {
@@ -71,9 +71,9 @@ class TurnFileContentViewModel @Inject constructor(
 
     private fun fetch(tab: Tab) {
         viewModelScope.launch {
-            chatRepository.getFileContent(settingsRepository.current(), sessionId, turnId, path, tab.phase)
+            chatRepository.getFileContent(settingsRepository.current(), sessionId, turnNumber, path, tab.phase)
                 .onSuccess { snapshot ->
-                    Log.d(TAG, "${tab.phase.wire} snapshot of $path at turn $turnId: version ${snapshot?.version}")
+                    Log.d(TAG, "${tab.phase.wire} snapshot of $path at turn $turnNumber: version ${snapshot?.version}")
                     updateSide(tab) { it.copy(resolved = true, snapshot = snapshot, error = null) }
                 }
                 .onFailure { error ->

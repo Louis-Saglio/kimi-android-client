@@ -12,11 +12,11 @@
   ordinary failure, so the reconnect loop treats a silently-stalled socket
   exactly like a dropped one.
 - `data/chat/` — `ChatRepository` is a thin facade over `ChatApi` (REST verbs),
-  `FileHistoryApi` (the turn file-history REST routes, ticket 149 —
-  `GET .../file-history/changes?turn_id=N` → domain `TurnFileChanges`/`FileChange`;
-  `turn_id` is the main agent's turn ordinal, and `binary`/`oversize` rows have no
-  comparable content; ticket 150 adds
-  `GET .../file-history/content?turn_id=N&path=<p>&phase=start|end` → domain
+  `FileHistoryApi` (the turn file-history REST routes —
+  `GET .../file-history/changes?turn_number=N` → domain `TurnFileChanges`/`FileChange`;
+  `turn_number` is the turn header's engine number (`Turn.turnNumber`), not its
+  `ordinal`, and `binary`/`oversize` rows have no comparable content;
+  `GET .../file-history/content?turn_number=N&path=<p>&phase=start|end` → domain
   `FileContent?` — null when the file did not exist at that phase, the path
   URL-encoded as the query param),
   `SessionSocket` (the session WebSocket and the state it keeps, modelled on the
