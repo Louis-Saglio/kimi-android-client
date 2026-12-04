@@ -76,6 +76,159 @@ job installed it and restarted the server at 19:23 UTC. This revision
 therefore reinstates the 2.6 conversation protocol, now verified against
 `2.6.3`.
 
+**Drift notes for 2.9.0 (not migrated yet; the rest of this document still
+describes 2.8.1).** The drift from 2.8.1 to 2.9.0 is **additive on the wire:
+one new item outcome the app cannot decode (a failed compaction), per-session
+git worktrees, two agent-frame fields, a UI-preferences store, and
+deprecations on the prompt body; no route, frame or field the app uses was
+removed or reshaped**. Reviewed through the GitHub API and a local diff of the
+two release tags (250 commits): `packages/kap-server/src`, its published
+contract (`packages/kap-server/schema/contract.txt`) and
+`apps/kimi-code/CHANGELOG.md`. The unchanged end-to-end suite passes against
+2.9.0 (2026-12-04: 112 scenarios, 0 failures). Live verification used the
+end-to-end bench on server `2.9.0` with the testkit fake model.
+
+- **A failed compaction is now a conversation item** (commit `e74f1428`;
+  verified live). When a compaction's model request fails, the server opens a
+  `system` turn holding one `system`/`compaction` item with
+  **`outcome:"failed"`** and an **`error`** object, ends the turn, then sends
+  the two notices it already sent on 2.8.1. The same item is in the turns page
+  afterwards, so it survives a reload. Verbatim (paths and ids trimmed), after
+  `POST …:compact {}` whose summary request answered HTTP 400:
+
+  ```json
+  {"type":"turn.started","turn":{"turn_id":"t_8f3002365b3c","ordinal":1,"kind":"system","status":"ended","started_at":"2026-12-04T04:38:14.336Z","steps":[],"outcome":"completed","ended_at":"2026-12-04T04:38:14.336Z","duration_ms":0},"session_id":"session_57ec…","agent_id":"main"}
+  {"type":"item.ended","turn_id":"t_8f3002365b3c","item":{"type":"system","kind":"compaction","item_id":"t_8f3002365b3c#0","status":"ended","outcome":"failed","created_at":"2026-12-04T04:38:14.336Z","trigger":"manual","error":{"code":"compaction.failed","message":"APIStatusError: testkit error 400","name":"Error2","status_code":400,"retryable":false}},"session_id":"session_57ec…","agent_id":"main"}
+  {"type":"turn.ended","turn":{"turn_id":"t_8f3002365b3c","ordinal":1,"kind":"system","status":"ended","outcome":"completed",…}}
+  {"type":"notice","level":"warning","title":"Context compaction did not finish","code":"compaction.cancelled",…}
+  {"type":"notice","level":"error","title":"APIStatusError: testkit error 400","code":"compaction.failed","detail":"{…}",…}
+  ```
+
+  The item's `error` has the turn-error shape (`code`, `message`, `name?`,
+  `status_code?`, `request_id?`, `retryable?`, `provider_error_code?`); the
+  item carries no counters and no `summary`. The turn itself reads
+  `outcome:"completed"`. The web client renders the item as "Context
+  compaction failed" ("Auto-compaction failed" for an automatic one) with the
+  error's details. **App impact:** the app decodes an item's `error` as a
+  string (a tool call's), so it drops this item with a logged
+  `JsonDecodingException` ("Dropping undecodable item", seen in the suite's
+  logcat). Nothing breaks on screen, and the notices still show; but the
+  failure is not kept in the conversation. Ticket 233.
+- **Per-session git worktrees** (commits `48de2e11`, `a9787719`, `9304e3b2`,
+  `afd95a25`; verified live). The session object gained an optional
+  **`worktree`** `{path?, branch?, base?:{ref, remote, commit?},
+  included_local_changes?, missing?, branch_missing?, setup:{status:
+  "running"|"ready"|"failed"|"stopped"|"local", purpose, request, steps[],
+  commands_ran, started_at, ended_at?, stopped_step?, failure?:{kind:
+  "fetch_failed"|"fetch_timeout"|"conflict"|"disk_full"|"create_failed",
+  remote_ref?, conflict_files?, timeout_seconds?}}, held_prompt?}`.
+  - `POST /api/v1/sessions` accepts **`worktree:{source_branch,
+    include_local_changes?, use_remote?}`** (not combined with
+    `environment_id`). It answers at once with `setup.status:"running"` and
+    `cwd` still the project root; each setup step then arrives as a session
+    `updated` frame, and once `ready` the session's `cwd` (and a new
+    `environment_cwd`) is the worktree, on a new branch `kimi/<MMDD>-<hex>`
+    under `~/.kimi-code/worktrees/<workspace_id>/`. An unknown branch answers
+    `40001` `"worktree.source_branch: branch nope does not exist"`. Verbatim
+    create answer:
+
+    ```json
+    {"code":0,"msg":"success","data":{"id":"session_4263…","workspace_id":"wd_repo1796359191527_13723c322334","workspace_root":"/path/to/repo","cwd":"/path/to/repo","environment_id":"local","title":"worktree probe","activity":"idle","pending_interaction":"none","archived":false,"worktree":{"setup":{"status":"running","purpose":"create","request":{"source_branch":"main"},"steps":[{"kind":"create","state":"pending","ref":"main","command":"git worktree add --no-track -b kimi/1204-138c ~/.kimi-code/worktrees/wd_repo1796359191527_13723c322334/1204-138c refs/heads/main"}],"commands_ran":0,"started_at":"2026-12-04T04:39:52.236Z"}}}}
+    ```
+  - A prompt sent while the setup runs is **held**: `POST …/prompts` answers
+    `status:"queued"`, the session's `worktree.held_prompt` shows
+    `{prompt_id, kind:"prompt", created_at, content}`, and the prompt starts
+    its turn once the setup is `ready` (the model received it, verified);
+    `held_prompt` then disappears. `:abort` on a held prompt withdraws it,
+    and `:fork` of a session whose setup runs answers **`40943`**
+    (both source-derived).
+  - New routes: `GET /api/v1/workspaces/{id}/git/branches` →
+    `{is_repo, head_branch?, dirty, remotes[], branches:[{name, committed_at,
+    remote_ref?, remote?, remote_source?}]}` (verified:
+    `{"is_repo":true,"head_branch":"main","dirty":false,"remotes":[],"branches":[{"name":"main","committed_at":"2026-12-04T04:39:51.000Z"}]}`);
+    `POST /api/v1/sessions/{id}/worktree:retry|cancel|use_local|recreate`
+    (each returns the updated session; source-derived); `GET
+    /api/v1/worktrees` (verified: one item `{path, name, repo_root,
+    workspace_id, workspace_name, branch, origin:"product", sessions:[{id,
+    title, archived, busy}]}`), `POST /api/v1/worktrees:inspect|remove|lookup`.
+  - `POST …:delete` takes an optional body `{remove_worktree?,
+    delete_branch?}`; with both true it answered
+    `{"deleted":true,"worktree":{"outcome":"removed","branch_deleted":true}}`,
+    and with `{}` the old `{"deleted":true}` (the worktree stays). Outcomes:
+    `removed`, `kept_in_use`, `missing`, `failed`.
+  - New error codes: `40422` (directory not found), `40423` (worktree not
+    found), `40937` (worktree remove failed, details `{reason:"in_use"|
+    "session_busy"|"unknown", output}`), `40938` (worktrees unsupported),
+    `40943` (worktree state invalid).
+  - **App impact:** none today. A worktree session made from the web client
+    lists and opens like any other; the app ignores `worktree`. Tickets 234
+    (start a session in a worktree), 235 (recover a failed setup) and 236
+    (delete a session with its worktree).
+- **Agent frame: `missing_model` and `profile_revision`** (commit `f89a339b`).
+  `profile_revision` (an integer that changes when the agent's model,
+  thinking or modes change) rides every `agent` frame (verified live:
+  `"profile_revision":1796359092817`). `missing_model` names the configured
+  alias the main agent's model points to when that alias no longer exists
+  (`model` then reads empty, as on 2.8.1; source-derived). The web client
+  reads neither. Agent frames are also re-sent when the `models` or
+  `providers` config sections change.
+- **Prompt body: per-prompt settings deprecated** (commit `f89a339b`). The
+  published schema marks `model`, `thinking`, `permission_mode`, `plan_mode`,
+  `swarm_mode`, `goal_objective` and `goal_control` of `POST …/prompts` and
+  `…/steer` as deprecated; they are still accepted and applied (the suite's
+  model, effort, permission and swarm scenarios pass). The web client's main
+  composer sends none of them (only `prompt_id`, `content`, `metadata`,
+  `skills`; its side chat still does) and writes picks through `POST
+  …/profile`. The app stamps them on every prompt: ticket 237.
+- **Errors carry `provider_error_code`** (source). The error object of turns,
+  turn pages and the failed-compaction item gained an optional
+  `provider_error_code` (the provider's own code).
+- **UI preferences** (commits `5eb183d9`, `cdff1c8b`). `GET|PATCH
+  /api/v1/ui-preferences` and `POST /api/v1/ui-preferences:import` keep the
+  web client's sidebar order, pins and onboarding state; every connection
+  receives a global **`ui_preferences`** frame `{type, revision, changed,
+  client_id?, event_created_at}` on change; error codes `40942` (type
+  mismatch) and `41306` (too large). Web layout state only; the app ignores
+  the frame (unknown types are ignored).
+- **Config: nested `experimental`, warnings** (commits `a731006e`,
+  `262d0ce4`). `experimental` in `GET|POST /api/v1/config` and in the global
+  `config` frame is now `{cli?:{<flag>:bool}, desktop?:{<flag>:bool}}`
+  instead of a flat map. Both gained `warnings:[{domain?, message}]` naming
+  invalid `config.toml` sections; a new connection receives one `config`
+  frame with them when the config has any. The app reads neither field; such
+  a frame makes the session list refetch the config once per connection.
+- **`/meta`** (commit `a731006e`; source-derived). Gained
+  `experimental_beta {profile, enabled, source, env, config_value?}` and
+  `experimental_features[] {id, title, description, stage:"experimental"|
+  "beta"|"ga", effect_timing, env, enabled, active, source, config_value?}`.
+  `wait_for` is no longer on by default. The app reads none of these.
+- **Projects follow git checkouts** (commit `e6b16c44` and the
+  workspace→project renames). Directories of one git repository, its
+  worktrees included, belong to one project. `POST /api/v1/sessions` now
+  accepts a `workspace_root` inside the workspace, or its counterpart in
+  another checkout of the same repository (2.8.1 required it to equal the
+  workspace root), and answers a validation error when that directory does
+  not exist. `POST /workspaces/{id}/primary` on an implicit workspace answers
+  `40941`.
+- **Smaller changes, no app impact:** the `:undo` refusal's data gained
+  snake-case `requested_count`/`undoable_count` (the camel-case keys stay,
+  deprecated); capability installs moved to `POST
+  /capabilities/{id}:install|:request-permissions`; `GET
+  /oauth/workspaces` and `POST /oauth/workspaces/switch` (business
+  workspaces); providers gained `display_name`; plugins gained `managed`;
+  session warnings may include `managed-policy-fallback`.
+- **Engine behaviour, wire-invisible:** MCP tools load on demand by default
+  (`357a3118`; the tools catalog's content may differ); a compaction sends the
+  whole history (`2def6b44`); turning swarm mode on no longer injects a
+  reminder into the conversation (`ccbe111d`); organization policy files
+  (`7e16ccdd`); deleted sessions stay out of refreshed lists (`fdd8d24`).
+  The web bundle moved from `dist-web/` to `web-dist/` in the npm package
+  (`6954ab68`).
+- **Session list index lag still there.** With the server's default index
+  (`[database] base = true`), a session created in a new folder was listed,
+  then gone 0.5 s later, in 2 runs of 3 (polled for 20 s): same behaviour as
+  2.8.1, which the app already handles.
+
 The drift from 2.8.0 to 2.8.1 is **none on the wire**: the patch release
 touches one provider client and one engine tool-lifecycle filter, and no
 frame, route, field or enum changed shape. The nightly job's
@@ -6468,6 +6621,24 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-04 on `2.9.0` (not the pinned version) through the end-to-end
+  bench, drift probes: the unchanged suite passed (112 scenarios).
+  `ModelTest#aCompactionThatFailsSaysSoAndAddsNoDivider` passed because the
+  app dropped the new failed-compaction item it could not decode (logcat:
+  `ConversationMapper: Dropping undecodable item … Expected JsonPrimitive, but
+  had JsonObject as the serialized body of string at path: $.error`). A
+  `:compact` whose summary request answered 400 produced a `system` turn with
+  one `compaction` item, `outcome:"failed"`, `error.code:"compaction.failed"`,
+  live and in the turns page. In a git repository created through the bench, a
+  session created with `worktree:{source_branch:"main"}` answered at once with
+  `setup.status:"running"`, reached `ready` 150 ms later with its `cwd` moved
+  to the worktree, and ran a prompt sent before that (answered
+  `status:"queued"`, shown as `worktree.held_prompt`) once ready. `:delete`
+  with `{remove_worktree:true, delete_branch:true}` answered
+  `worktree.outcome:"removed"`. Every `agent` frame carried
+  `profile_revision`. With `[database] base = true`, a session created in a
+  new folder dropped out of the list within 0.5 s in 2 runs of 3.
 
 - 2026-12-02 on `2.8.1` through the end-to-end bench
   (`AgentWorkTest#aSwarmShowsItsMembersAndTheirProgress`), a swarm member
