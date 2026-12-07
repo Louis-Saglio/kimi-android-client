@@ -1,12 +1,13 @@
 # Kimi Code server wire protocol (core loop)
 
 Wire protocol of the HTTP+WebSocket server embedded in the `kimi` binary, as used
-by Kimi Code Web. Documented and verified against the live server on 2026-11-26
-(server version `2.8.1`; since 2.6.0 the WebSocket has no handshake, since
-2.7.0 `/meta` publishes `kimi_agent_protocol_version` instead of `backend`, and
+by Kimi Code Web. Documented and verified against the live server on 2026-12-04
+(server version `2.9.0`; since 2.6.0 the WebSocket has no handshake, since
+2.7.0 `/meta` publishes `kimi_agent_protocol_version` instead of `backend`,
 since 2.8.0 sessions name their project root and environment, turn headers
 carry `continuation`, and the server exposes `:continue`, agent `:close` and
-the context-inspection routes).
+the context-inspection routes, and since 2.9.0 a session can run in its own
+git worktree and a failed compaction is a conversation item).
 
 Scope: core loop + user interaction: auth check, sessions, the conversation
 (turns and items), prompts,
@@ -25,7 +26,8 @@ Every core-loop endpoint below was executed against the live server unless
 its paragraph says **source-derived**. The exact commands are shown with each
 section. Secrets are redacted (`<token>`).
 
-**Protocol history:** this document previously described server `2.8.0`
+**Protocol history:** this document previously described server `2.8.1`
+(verified 2026-11-26; see git history), `2.8.0`
 (verified 2026-11-25; see git history), `2.7.3`
 (verified 2026-11-23; see git history), `2.7.2`
 (verified 2026-11-20; see git history), `2.7.0`
@@ -76,102 +78,52 @@ job installed it and restarted the server at 19:23 UTC. This revision
 therefore reinstates the 2.6 conversation protocol, now verified against
 `2.6.3`.
 
-**Drift notes for 2.9.0 (not migrated yet; the rest of this document still
-describes 2.8.1).** The drift from 2.8.1 to 2.9.0 is **additive on the wire:
-one new item outcome the app cannot decode (a failed compaction), per-session
-git worktrees, two agent-frame fields, a UI-preferences store, and
-deprecations on the prompt body; no route, frame or field the app uses was
-removed or reshaped**. Reviewed through the GitHub API and a local diff of the
-two release tags (250 commits): `packages/kap-server/src`, its published
-contract (`packages/kap-server/schema/contract.txt`) and
-`apps/kimi-code/CHANGELOG.md`. The unchanged end-to-end suite passes against
-2.9.0 (2026-12-04: 112 scenarios, 0 failures). Live verification used the
-end-to-end bench on server `2.9.0` with the testkit fake model.
+The drift from 2.8.1 to 2.9.0 is **additive on the wire: one new item
+outcome (a failed compaction), per-session git worktrees, two agent-frame
+fields, a UI-preferences store, and deprecations on the prompt body; no route,
+frame or field the app uses was removed or reshaped**. Reviewed through the
+GitHub API and a local diff of the two release tags (250 commits):
+`packages/kap-server/src`, its published contract
+(`packages/kap-server/schema/contract.txt`) and `apps/kimi-code/CHANGELOG.md`.
+The unchanged end-to-end suite passed against 2.9.0 (2026-12-04: 112
+scenarios, 0 failures). Live verification used the end-to-end bench on server
+`2.9.0` with the testkit fake model.
 
 - **A failed compaction is now a conversation item** (commit `e74f1428`;
   verified live). When a compaction's model request fails, the server opens a
   `system` turn holding one `system`/`compaction` item with
   **`outcome:"failed"`** and an **`error`** object, ends the turn, then sends
-  the two notices it already sent on 2.8.1. The same item is in the turns page
-  afterwards, so it survives a reload. Verbatim (paths and ids trimmed), after
-  `POST …:compact {}` whose summary request answered HTTP 400:
-
-  ```json
-  {"type":"turn.started","turn":{"turn_id":"t_8f3002365b3c","ordinal":1,"kind":"system","status":"ended","started_at":"2026-12-04T04:38:14.336Z","steps":[],"outcome":"completed","ended_at":"2026-12-04T04:38:14.336Z","duration_ms":0},"session_id":"session_57ec…","agent_id":"main"}
-  {"type":"item.ended","turn_id":"t_8f3002365b3c","item":{"type":"system","kind":"compaction","item_id":"t_8f3002365b3c#0","status":"ended","outcome":"failed","created_at":"2026-12-04T04:38:14.336Z","trigger":"manual","error":{"code":"compaction.failed","message":"APIStatusError: testkit error 400","name":"Error2","status_code":400,"retryable":false}},"session_id":"session_57ec…","agent_id":"main"}
-  {"type":"turn.ended","turn":{"turn_id":"t_8f3002365b3c","ordinal":1,"kind":"system","status":"ended","outcome":"completed",…}}
-  {"type":"notice","level":"warning","title":"Context compaction did not finish","code":"compaction.cancelled",…}
-  {"type":"notice","level":"error","title":"APIStatusError: testkit error 400","code":"compaction.failed","detail":"{…}",…}
-  ```
-
-  The item's `error` has the turn-error shape (`code`, `message`, `name?`,
-  `status_code?`, `request_id?`, `retryable?`, `provider_error_code?`); the
-  item carries no counters and no `summary`. The turn itself reads
-  `outcome:"completed"`. The web client renders the item as "Context
+  the two notices it already sent before. The same item is in the turns page
+  afterwards, so it survives a reload. Frames in Compact → WebSocket sequence;
+  item shape in Conversation → Items. The web client renders it as "Context
   compaction failed" ("Auto-compaction failed" for an automatic one) with the
   error's details. **App impact:** the app decodes an item's `error` as a
   string (a tool call's), so it drops this item with a logged
-  `JsonDecodingException` ("Dropping undecodable item", seen in the suite's
-  logcat). Nothing breaks on screen, and the notices still show; but the
-  failure is not kept in the conversation. Ticket 233.
+  `JsonDecodingException` ("Dropping undecodable item"). Nothing breaks on
+  screen, and the notices still show; but the failure is not kept in the
+  conversation. Ticket 233.
 - **Per-session git worktrees** (commits `48de2e11`, `a9787719`, `9304e3b2`,
   `afd95a25`; verified live). The session object gained an optional
-  **`worktree`** `{path?, branch?, base?:{ref, remote, commit?},
-  included_local_changes?, missing?, branch_missing?, setup:{status:
-  "running"|"ready"|"failed"|"stopped"|"local", purpose, request, steps[],
-  commands_ran, started_at, ended_at?, stopped_step?, failure?:{kind:
-  "fetch_failed"|"fetch_timeout"|"conflict"|"disk_full"|"create_failed",
-  remote_ref?, conflict_files?, timeout_seconds?}}, held_prompt?}`.
-  - `POST /api/v1/sessions` accepts **`worktree:{source_branch,
-    include_local_changes?, use_remote?}`** (not combined with
-    `environment_id`). It answers at once with `setup.status:"running"` and
-    `cwd` still the project root; each setup step then arrives as a session
-    `updated` frame, and once `ready` the session's `cwd` (and a new
-    `environment_cwd`) is the worktree, on a new branch `kimi/<MMDD>-<hex>`
-    under `~/.kimi-code/worktrees/<workspace_id>/`. An unknown branch answers
-    `40001` `"worktree.source_branch: branch nope does not exist"`. Verbatim
-    create answer:
-
-    ```json
-    {"code":0,"msg":"success","data":{"id":"session_4263…","workspace_id":"wd_repo1796359191527_13723c322334","workspace_root":"/path/to/repo","cwd":"/path/to/repo","environment_id":"local","title":"worktree probe","activity":"idle","pending_interaction":"none","archived":false,"worktree":{"setup":{"status":"running","purpose":"create","request":{"source_branch":"main"},"steps":[{"kind":"create","state":"pending","ref":"main","command":"git worktree add --no-track -b kimi/1204-138c ~/.kimi-code/worktrees/wd_repo1796359191527_13723c322334/1204-138c refs/heads/main"}],"commands_ran":0,"started_at":"2026-12-04T04:39:52.236Z"}}}}
-    ```
-  - A prompt sent while the setup runs is **held**: `POST …/prompts` answers
-    `status:"queued"`, the session's `worktree.held_prompt` shows
-    `{prompt_id, kind:"prompt", created_at, content}`, and the prompt starts
-    its turn once the setup is `ready` (the model received it, verified);
-    `held_prompt` then disappears. `:abort` on a held prompt withdraws it,
-    and `:fork` of a session whose setup runs answers **`40943`**
-    (both source-derived).
-  - New routes: `GET /api/v1/workspaces/{id}/git/branches` →
-    `{is_repo, head_branch?, dirty, remotes[], branches:[{name, committed_at,
-    remote_ref?, remote?, remote_source?}]}` (verified:
-    `{"is_repo":true,"head_branch":"main","dirty":false,"remotes":[],"branches":[{"name":"main","committed_at":"2026-12-04T04:39:51.000Z"}]}`);
-    `POST /api/v1/sessions/{id}/worktree:retry|cancel|use_local|recreate`
-    (each returns the updated session; source-derived); `GET
-    /api/v1/worktrees` (verified: one item `{path, name, repo_root,
-    workspace_id, workspace_name, branch, origin:"product", sessions:[{id,
-    title, archived, busy}]}`), `POST /api/v1/worktrees:inspect|remove|lookup`.
-  - `POST …:delete` takes an optional body `{remove_worktree?,
-    delete_branch?}`; with both true it answered
-    `{"deleted":true,"worktree":{"outcome":"removed","branch_deleted":true}}`,
-    and with `{}` the old `{"deleted":true}` (the worktree stays). Outcomes:
-    `removed`, `kept_in_use`, `missing`, `failed`.
-  - New error codes: `40422` (directory not found), `40423` (worktree not
-    found), `40937` (worktree remove failed, details `{reason:"in_use"|
-    "session_busy"|"unknown", output}`), `40938` (worktrees unsupported),
-    `40943` (worktree state invalid).
-  - **App impact:** none today. A worktree session made from the web client
-    lists and opens like any other; the app ignores `worktree`. Tickets 234
-    (start a session in a worktree), 235 (recover a failed setup) and 236
-    (delete a session with its worktree).
-- **Agent frame: `missing_model` and `profile_revision`** (commit `f89a339b`).
-  `profile_revision` (an integer that changes when the agent's model,
-  thinking or modes change) rides every `agent` frame (verified live:
-  `"profile_revision":1796359092817`). `missing_model` names the configured
-  alias the main agent's model points to when that alias no longer exists
-  (`model` then reads empty, as on 2.8.1; source-derived). The web client
-  reads neither. Agent frames are also re-sent when the `models` or
-  `providers` config sections change.
+  **`worktree`** (Sessions → List); `POST /api/v1/sessions` accepts
+  **`worktree:{source_branch, include_local_changes?, use_remote?}`** and
+  holds a prompt sent while the setup runs (Sessions → Create); `POST
+  …:delete` takes `{remove_worktree?, delete_branch?}` (Sessions → Delete).
+  New routes: `GET /api/v1/workspaces/{id}/git/branches` →
+  `{is_repo, head_branch?, dirty, remotes[], branches:[{name, committed_at,
+  remote_ref?, remote?, remote_source?}]}` (verified:
+  `{"is_repo":true,"head_branch":"main","dirty":false,"remotes":[],"branches":[{"name":"main","committed_at":"2026-12-04T04:39:51.000Z"}]}`);
+  `POST /api/v1/sessions/{id}/worktree:retry|cancel|use_local|recreate`
+  (each returns the updated session; source-derived); `GET
+  /api/v1/worktrees` (verified: one item `{path, name, repo_root,
+  workspace_id, workspace_name, branch, origin:"product", sessions:[{id,
+  title, archived, busy}]}`), `POST /api/v1/worktrees:inspect|remove|lookup`.
+  New error codes in Response envelope. **App impact:** none today. A
+  worktree session made from the web client lists and opens like any other;
+  the app ignores `worktree`. Tickets 234 (start a session in a worktree),
+  235 (recover a failed setup) and 236 (delete a session with its worktree).
+- **Agent frame: `missing_model` and `profile_revision`** (commit `f89a339b`;
+  WebSocket → Session frames). The web client reads neither, nor does the
+  app.
 - **Prompt body: per-prompt settings deprecated** (commit `f89a339b`). The
   published schema marks `model`, `thinking`, `permission_mode`, `plan_mode`,
   `swarm_mode`, `goal_objective` and `goal_control` of `POST …/prompts` and
@@ -186,30 +138,25 @@ end-to-end bench on server `2.9.0` with the testkit fake model.
 - **UI preferences** (commits `5eb183d9`, `cdff1c8b`). `GET|PATCH
   /api/v1/ui-preferences` and `POST /api/v1/ui-preferences:import` keep the
   web client's sidebar order, pins and onboarding state; every connection
-  receives a global **`ui_preferences`** frame `{type, revision, changed,
-  client_id?, event_created_at}` on change; error codes `40942` (type
-  mismatch) and `41306` (too large). Web layout state only; the app ignores
-  the frame (unknown types are ignored).
+  receives a global **`ui_preferences`** frame on change (WebSocket → Global
+  events); error codes `40942` (type mismatch) and `41306` (too large). Web
+  layout state only; the app ignores the frame.
 - **Config: nested `experimental`, warnings** (commits `a731006e`,
   `262d0ce4`). `experimental` in `GET|POST /api/v1/config` and in the global
   `config` frame is now `{cli?:{<flag>:bool}, desktop?:{<flag>:bool}}`
   instead of a flat map. Both gained `warnings:[{domain?, message}]` naming
   invalid `config.toml` sections; a new connection receives one `config`
-  frame with them when the config has any. The app reads neither field; such
-  a frame makes the session list refetch the config once per connection.
-- **`/meta`** (commit `a731006e`; source-derived). Gained
-  `experimental_beta {profile, enabled, source, env, config_value?}` and
-  `experimental_features[] {id, title, description, stage:"experimental"|
-  "beta"|"ga", effect_timing, env, enabled, active, source, config_value?}`.
-  `wait_for` is no longer on by default. The app reads none of these.
+  frame with them when the config has any (WebSocket → Global events).
+- **`/meta`** (commit `a731006e`; verified live). Gained
+  `experimental_beta`, `experimental_features[]` and three experimental
+  flags; `wait_for` is no longer on by default (Meta). The app reads none of
+  these.
 - **Projects follow git checkouts** (commit `e6b16c44` and the
   workspace→project renames). Directories of one git repository, its
-  worktrees included, belong to one project. `POST /api/v1/sessions` now
-  accepts a `workspace_root` inside the workspace, or its counterpart in
-  another checkout of the same repository (2.8.1 required it to equal the
-  workspace root), and answers a validation error when that directory does
-  not exist. `POST /workspaces/{id}/primary` on an implicit workspace answers
-  `40941`.
+  worktrees included, belong to one project. `POST /api/v1/sessions` accepts
+  a `workspace_root` inside the workspace or in another checkout of the same
+  repository (Sessions → Create). `POST /workspaces/{id}/primary` on an
+  implicit workspace answers `40941`.
 - **Smaller changes, no app impact:** the `:undo` refusal's data gained
   snake-case `requested_count`/`undoable_count` (the camel-case keys stay,
   deprecated); capability installs moved to `POST
@@ -227,7 +174,7 @@ end-to-end bench on server `2.9.0` with the testkit fake model.
 - **Session list index lag still there.** With the server's default index
   (`[database] base = true`), a session created in a new folder was listed,
   then gone 0.5 s later, in 2 runs of 3 (polled for 20 s): same behaviour as
-  2.8.1, which the app already handles.
+  2.8.1, which the app already handles (Sessions → List).
 
 The drift from 2.8.0 to 2.8.1 is **none on the wire**: the patch release
 touches one provider client and one engine tool-lifecycle filter, and no
@@ -3458,6 +3405,12 @@ Every REST response is JSON wrapped in an envelope:
   live):** the envelopes probed in this run — `40401`, `40001` (including
   the `{tail}` "unsupported action"), `40910`, `40902` and the file `40407` —
   carried no `stack`. Do not rely on it either way.
+- **2.9.0 codes** (none reaches the app today): `40422` directory not found,
+  `40423` worktree not found, `40937` worktree remove failed (details
+  `{reason:"in_use"|"session_busy"|"unknown", output}`), `40938` worktrees
+  unsupported, `40941` primary directory of an implicit workspace, `40942`
+  UI-preferences type mismatch, `40943` worktree state invalid (e.g. `:fork`
+  while a worktree setup runs), `41306` UI preferences too large.
 
 ## Meta
 
@@ -3518,6 +3471,16 @@ shown as a placeholder):
   capability: clients must not assume it exists on older builds.
 - **2.8.1:** `/meta` is byte-identical apart from `server_version`,
   `server_id` and `started_at` (re-verified live 2026-11-26).
+- **2.9.0** (commit `a731006e`; verified on the bench, 2026-12-07): gained
+  `experimental_beta {profile, enabled, source, env, config_value?}`
+  (`{"profile":"cli","enabled":false,"source":"default","env":"KIMI_CODE_EXPERIMENTAL_FLAG"}`)
+  and `experimental_features[] {id, title, description,
+  stage:"experimental"|"beta"|"ga", effect_timing, env, enabled, active,
+  source, config_value?}` (7 entries, one per experimental flag).
+  `experimental_flags` reads seven flags, all `false`: `notify_user`,
+  `session_mentions`, `sidebar_multi_tab`, `wait_for` (no longer on by
+  default), `prompt_prediction`, `tower`, `context_inspector`. The
+  capabilities and the 18 features are unchanged.
 - `experimental_flags` gained `prompt_prediction` on 2.7.3 (`false`
   here — the experimental next-prompt suggestion unit). Treat every flag and
   feature as optional; the app only checks the envelope.
@@ -3834,6 +3797,16 @@ Session object, verified live on 2.8.1 (create/list/get share it):
   for) and `environment_id` (`"local"` on this server; remote environments
   use their own id) are new. `cwd` is still present but deprecated in the wire
   schema — prefer `workspace_root`.
+- **2.9.0:** a session created in a git worktree (Create below) carries
+  **`worktree`** `{path?, branch?, base?:{ref, remote, commit?},
+  included_local_changes?, missing?, branch_missing?, setup:{status:
+  "running"|"ready"|"failed"|"stopped"|"local", purpose, request, steps[],
+  commands_ran, started_at, ended_at?, stopped_step?, failure?:{kind:
+  "fetch_failed"|"fetch_timeout"|"conflict"|"disk_full"|"create_failed",
+  remote_ref?, conflict_files?, timeout_seconds?}}, held_prompt?}`; other
+  sessions omit it. Once the setup is `ready`, `cwd` and `environment_cwd`
+  name the worktree while `workspace_root` stays the project root. The app
+  ignores `worktree`.
 - `cwd` is top-level since 2.7.0; `metadata` carries only custom keys (the
   reserved `goal` key is dropped). `activity` is `idle` / `turn` (a
   main-agent turn runs) / `background` (no main turn, but detached tasks or
@@ -3959,6 +3932,34 @@ frame (or the profile route). `agent_config.tower_mode:true` is refused with
 `DELETE /api/v1/sessions/{id}` HTTP method still answers plain HTTP 404 —
 deletion is the `:delete` action.
 
+**2.9.0:** `workspace_root` may be any directory inside the workspace, or its
+counterpart in another checkout (a worktree) of the same git repository: the
+directories of one repository belong to one project. A directory that does
+not exist answers a validation error.
+
+**Worktree sessions (2.9.0;** commits `48de2e11`, `a9787719`, `9304e3b2`,
+`afd95a25`; verified live on the 2.9.0 bench, 2026-12-04**).** The body may
+carry **`worktree:{source_branch, include_local_changes?, use_remote?}`** (not
+combined with `environment_id`). The server answers at once with
+`worktree.setup.status:"running"` and `cwd` still the project root; each
+setup step then arrives as a session `updated` frame, and once `ready` the
+session's `cwd` (and `environment_cwd`) is the worktree, on a new branch
+`kimi/<MMDD>-<hex>` under `~/.kimi-code/worktrees/<workspace_id>/` (150 ms on
+the bench). An unknown branch answers `40001`
+`"worktree.source_branch: branch nope does not exist"`. Verbatim:
+
+```json
+{"code":0,"msg":"success","data":{"id":"session_4263…","workspace_id":"wd_repo1796359191527_13723c322334","workspace_root":"/path/to/repo","cwd":"/path/to/repo","environment_id":"local","title":"worktree probe","activity":"idle","pending_interaction":"none","archived":false,"worktree":{"setup":{"status":"running","purpose":"create","request":{"source_branch":"main"},"steps":[{"kind":"create","state":"pending","ref":"main","command":"git worktree add --no-track -b kimi/1204-138c ~/.kimi-code/worktrees/wd_repo1796359191527_13723c322334/1204-138c refs/heads/main"}],"commands_ran":0,"started_at":"2026-12-04T04:39:52.236Z"}}}}
+```
+
+A prompt sent while the setup runs is **held**: `POST …/prompts` answers
+`status:"queued"`, the session's `worktree.held_prompt` shows `{prompt_id,
+kind:"prompt", created_at, content}`, and the prompt starts its turn once the
+setup is `ready` (verified: the model received it); `held_prompt` then
+disappears. `:abort` on a held prompt withdraws it, and `:fork` of a session
+whose setup runs answers **`40943`** (both source-derived). The app does not
+create worktree sessions.
+
 ### Get one — `GET /api/v1/sessions/{id}`
 
 Returns the same session object as the list. Query `hosts=include` also
@@ -4045,6 +4046,13 @@ session drops off the list, and — like archiving — a **global
 connection (see WebSocket → Global events). Unknown id → `40401` "session … does not exist". The
 cleanup is serialized server-side (the session's background work is
 drained first). The app's session list removes the row on that frame.
+
+**2.9.0:** the body may carry `{remove_worktree?, delete_branch?}` for a
+worktree session. With both true it answered
+`{"deleted":true,"worktree":{"outcome":"removed","branch_deleted":true}}`
+(verified live); with `{}` the plain `{"deleted":true}`, and the worktree
+stays on disk. `worktree.outcome` is `removed`, `kept_in_use`, `missing` or
+`failed`; a removal that fails answers `40937`. The app posts `{}`.
 
 ### Fork — `POST /api/v1/sessions/{id}:fork`
 
@@ -4478,11 +4486,11 @@ This replaced the transcript protocol in 2.6.0. There is no op stream, no
 | --- | --- |
 | `turn_id` | Unique within the session and never reused (`t_…`). A turn opened after an undo gets a new id even when it reuses the `ordinal` |
 | `ordinal` | Position in the agent's current history; determines order. Pass it as `before_ordinal` to read older turns |
-| `kind` | `agent`: an ordinary turn. `system`: a turn between turns holding one `system` item (a completed compaction or a fork boundary) |
+| `kind` | `agent`: an ordinary turn. `system`: a turn between turns holding one `system` item (a compaction, completed or failed, or a fork boundary) |
 | `status` | `running` / `ended` |
 | `outcome` | Ended turns only: `completed` / `interrupted` / `failed` |
 | `end_reason` | For `interrupted`: `user_cancelled` / `aborted`. For `failed`: `error` / `max_steps` / `filtered` / `blocked` |
-| `error` | Failed turns only: `{code, message, name?, status_code?, request_id?, retryable?}` |
+| `error` | Failed turns only: `{code, message, name?, status_code?, request_id?, retryable?, provider_error_code?}`; `provider_error_code` (2.9.0) is the provider's own code |
 | `retry` | Verified live on 2.8.1 through the e2e bench (2026-12-01, see the verification log). Running turns only, while a failed model request waits to retry: `{attempt, next_attempt, max_attempts, delay_ms, error:{name,message,status_code?}}`. Cleared when the next step starts, a step ends, or the turn ends |
 | `continuation` | 2.8.0: `turn` (the loop opens another turn immediately, e.g. a steered prompt), `background` (a detached task/sub-agent still runs after this turn), `none` (the session goes idle). Optional on `turn.started`; set by `turn.ended` and stored on the ended turn. See the 2.8.0 drift block |
 | `turn_number` | The engine's turn number; the file-history routes key on it. The first turn is `0` (verified live: 0, 1, 2…). Absent on `system` turns since 2.7.2 (it was `null` on 2.6.3) |
@@ -4506,7 +4514,16 @@ call id.
 | `reasoning` | `text`, `started_at`, `duration_ms?` (only after it ends). Hidden reasoning is never sent |
 | `tool_call` | `name`, `stage` (`input` / `awaiting_approval` / `executing`), `input`, `input_text` (while `stage:"input"`), `output` (live while running; the result text after), `fields` (handler field snapshot), `media[]` (`{kind, file_id?, url?, media_type?}`), `error` (failed/interrupted result text; no `output` then), `note` (model-facing extra text), `task_id?`, `interaction_id?`, `agent_refs[]` (`{agent_id, role:"child"|"member", swarm_index?, task_id?}`), `display?` (`ExitPlanMode` plan review), `started_at`, `ended_at?` |
 | `notification` | `notification_id`, `title`, `body`, `severity`, `notification_type`, `source`, `task_id`, `agent_id`, `output`, `answer?` |
-| `system` | `kind:"compaction"` with `trigger` (`manual`/`auto`), `instruction?`, `tokens_before?`, `tokens_after?`, `compacted_count?`, `summary?`; or `kind:"fork_boundary"` with `source` and `forked_from` |
+| `system` | `kind:"compaction"` with `trigger` (`manual`/`auto`), `instruction?`, `tokens_before?`, `tokens_after?`, `compacted_count?`, `summary?`, and `error?` on a failed one; or `kind:"fork_boundary"` with `source` and `forked_from` |
+
+A **failed compaction** (2.9.0, commit `e74f1428`; verified live) is a
+`compaction` item with `outcome:"failed"` and an `error` object of the
+turn-error shape (`code:"compaction.failed"`, `message`, `name?`,
+`status_code?`, `request_id?`, `retryable?`, `provider_error_code?`); it
+carries no counters and no `summary`, and its turn still reads
+`outcome:"completed"`. A tool call's `error` is a string, a compaction's an
+object. Frames in Compact → WebSocket sequence. The app cannot decode the
+object yet and drops the item (ticket 233).
 
 `user_message.origin` is `{kind:"user"}`, `{kind:"skill",…}`,
 `{kind:"plugin_command",…}`, `{kind:"cron",…}`, `{kind:"hook",…}`,
@@ -5324,12 +5341,25 @@ trimmed):
   `outcome:"completed"` already set. **2.7.2:** both compactions of the run
   carried all three counters (`22395`/`23134`/`10` and `23282`/`23293`/`4`),
   and the header omitted `turn_number`.
-- A cancelled or failed compaction leaves nothing in the conversation and
-  pushes a `notice` frame with `code:"compaction.cancelled"`, then, when it
-  failed, an error notice with `code:"compaction.failed"` (examples in
-  WebSocket → Session frames; 2.8.1 bench, 2026-12-02: the model request
-  failed with HTTP 400, not retried). No `compaction.started`/`.completed`/
-  `.failed` events exist.
+- A cancelled compaction leaves nothing in the conversation and pushes a
+  `notice` frame with `code:"compaction.cancelled"`. **A failed one (2.9.0,
+  commit `e74f1428`) is kept as a system turn** whose `compaction` item reads
+  `outcome:"failed"` with an `error` object; the server ends that turn, then
+  sends the same `compaction.cancelled` warning and an error notice with
+  `code:"compaction.failed"` (notice examples in WebSocket → Session frames).
+  The item is in the turns page afterwards too. Verbatim from the 2.9.0 bench
+  (2026-12-04), after `:compact {}` whose summary request answered HTTP 400
+  (not retried):
+
+  ```json
+  {"type":"turn.started","turn":{"turn_id":"t_8f3002365b3c","ordinal":1,"kind":"system","status":"ended","started_at":"2026-12-04T04:38:14.336Z","steps":[],"outcome":"completed","ended_at":"2026-12-04T04:38:14.336Z","duration_ms":0},"session_id":"session_57ec…","agent_id":"main"}
+  {"type":"item.ended","turn_id":"t_8f3002365b3c","item":{"type":"system","kind":"compaction","item_id":"t_8f3002365b3c#0","status":"ended","outcome":"failed","created_at":"2026-12-04T04:38:14.336Z","trigger":"manual","error":{"code":"compaction.failed","message":"APIStatusError: testkit error 400","name":"Error2","status_code":400,"retryable":false}},"session_id":"session_57ec…","agent_id":"main"}
+  {"type":"turn.ended","turn":{"turn_id":"t_8f3002365b3c","ordinal":1,"kind":"system","status":"ended","outcome":"completed",…}}
+  {"type":"notice","level":"warning","title":"Context compaction did not finish","code":"compaction.cancelled",…}
+  {"type":"notice","level":"error","title":"APIStatusError: testkit error 400","code":"compaction.failed","detail":"{…}",…}
+  ```
+
+  No `compaction.started`/`.completed`/`.failed` events exist.
 - **No HTTP route cancels a compaction.** `POST :cancel` during a compaction
   (its model request held, 2.8.1 bench, 2026-12-02) answered
   `{"cancelled":false}` and the compaction completed once the request was let
@@ -6272,8 +6302,10 @@ event_created_at, …}`. The frames delivered to a subscriber are:
 | `task.output` | connections watching the task | output chunks |
 
 **`agent`** — `status` (`idle`/`running`/`ended`), `compacting` (bool), optional
-`model`/`thinking`, `permission_mode` (`manual`/`yolo`/`auto`), and the
-booleans `plan_mode`/`swarm_mode`/`tower_mode`. Verbatim:
+`model`/`thinking`, `permission_mode` (`manual`/`yolo`/`auto`), the
+booleans `plan_mode`/`swarm_mode`/`tower_mode`, and (2.9.0, commit
+`f89a339b`) `profile_revision` and `missing_model?`. Verbatim (2.6.0, before
+`profile_revision`):
 
 ```json
 {"type":"agent","session_id":"session_…","agent_id":"main",
@@ -6296,7 +6328,14 @@ whose saved model alias is no longer configured in `config.toml` also omits
 `model.not_configured` warning notice below explains it; the next prompt
 runs on the default model. The running turn and
 the retry state come with the conversation frames, not here. `agent` is sent
-when a connection starts receiving an agent and on every change.
+when a connection starts receiving an agent and on every change, and again
+when the `models` or `providers` config sections change (2.9.0).
+`profile_revision` is an integer that changes when the agent's model,
+thinking or modes change; every frame carries it (verified on the 2.9.0
+bench: `"profile_revision":1796683745221` on a fresh session's first frame). `missing_model` names the
+configured alias the main agent's model points to when that alias no longer
+exists, `model` then being omitted (source-derived). The app reads neither;
+the web client neither.
 
 **`context`** — the context fill (`context_tokens` required,
 `max_context_tokens` optional), coalesced over 250 ms (only the latest value
@@ -6463,6 +6502,7 @@ one `session` frame with a `change` discriminator:
 | `session` | `{type:"session", change:"created"|"updated"|"archived"|"restored"|"deleted", session:<session object>, event_created_at}` |
 | `workspace` | `{type:"workspace", change:"created"|"updated"|"deleted", workspace:<workspace object>, event_created_at}` |
 | `config` | `{type:"config", config:<config projection>, warnings?:[{domain?,message}], event_created_at}` |
+| `ui_preferences` | `{type:"ui_preferences", revision, changed, client_id?, event_created_at}` (2.9.0; the web client's layout state) |
 | `invalidated` | `{type:"invalidated", kind:"models"|"plugins", event_created_at}` |
 | `event.capability.changed` | `{type, capability_id, install, event_created_at}` (unchanged) |
 | `event.host.changed` | `{type, hosts:[…], event_created_at}` (SSH hosts, new in 2.7.0) |
@@ -6511,7 +6551,15 @@ restore:
 - `session`/`deleted` replaces the old deletion event; the session object is
   the last snapshot.
 - `config` replaces `event.config.changed` and `event.config.warning` (a
-  warning-only push has `warnings` and the current config). `invalidated`
+  warning-only push has `warnings` and the current config). **2.9.0**
+  (commits `a731006e`, `262d0ce4`): the projection's `experimental` is
+  `{cli?:{<flag>:bool}, desktop?:{<flag>:bool}}` instead of a flat map, as in
+  `GET|POST /api/v1/config`; `warnings` names invalid `config.toml` sections,
+  and a new connection receives one `config` frame with them when the config
+  has any.
+- `ui_preferences` (2.9.0, commits `5eb183d9`, `cdff1c8b`) follows `GET|PATCH
+  /api/v1/ui-preferences` and `POST /api/v1/ui-preferences:import`, the web
+  client's sidebar order, pins and onboarding state. `invalidated`
   replaces `event.model_catalog.changed` (the rich `changed`/`unchanged`/
   `failed` body is gone — just refetch) and `event.plugin.changed`.
 - No global event carries `seq`, `epoch` or `volatile`; missed global events
@@ -6521,7 +6569,9 @@ restore:
 answers every `ping` with `{"type":"pong"}` and reads `session` (all five
 changes), `config` (the frame alone: it drops the models/config caches, the
 payload is not applied) and `invalidated` kind `models` (the same
-invalidation). An `updated` frame replaces a loaded row whole; the unread dot
+invalidation; a server whose config has warnings sends one such frame on
+each new connection, so the caches are dropped once per connection). An
+`updated` frame replaces a loaded row whole; the unread dot
 lights when a session the open socket (or a load while it was open) saw running
 (`activity` `turn` or `background`) turns `idle` with
 `last_turn_outcome:"completed"`. `last_turn_outcome` stays on the session
@@ -6530,7 +6580,8 @@ repeats it: it does not mark the end of a turn by itself. A `created` or
 `restored` session older than every loaded row is not appended while older
 pages remain: `updated_at` survives archive and restore, and a fork inherits
 its source's. `workspace`, `invalidated` kind `plugins`,
-`event.capability.changed` and `event.host.changed` are ignored.
+`ui_preferences`, `event.capability.changed` and `event.host.changed` are
+ignored.
 
 
 ### Captured round-trips (2.7.2)
@@ -6622,7 +6673,13 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
 
-- 2026-12-04 on `2.9.0` (not the pinned version) through the end-to-end
+- 2026-12-07 on `2.9.0` through the end-to-end bench started by hand: `GET
+  /api/v1/meta` (seven experimental flags, `experimental_beta`, seven
+  `experimental_features`, same 10 capabilities and 18 features) and a
+  fresh session's subscribe (`agent` frame with `profile_revision`, no
+  `missing_model`, no `config` frame on connect with a warning-free config).
+
+- 2026-12-04 on `2.9.0` (not yet the pinned version) through the end-to-end
   bench, drift probes: the unchanged suite passed (112 scenarios).
   `ModelTest#aCompactionThatFailsSaysSoAndAddsNoDivider` passed because the
   app dropped the new failed-compaction item it could not decode (logcat:

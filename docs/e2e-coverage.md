@@ -4,7 +4,7 @@ What the end-to-end suite (`app/src/androidTest/.../e2e`, see
 [conventions](conventions.md#tests)) proves the app does against a real Kimi Code
 server, feature by feature: one row per scenario, with the class that holds it.
 Every scenario runs against the server version pinned in `e2e/versions.env`
-(Kimi Code 2.8.1); a feature is covered when its scenarios pass there. Ticket
+(Kimi Code 2.9.0); a feature is covered when its scenarios pass there. Ticket
 numbers point to `done/`.
 
 Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to write. Scenarios not written yet are under Deferred, with the reason.
@@ -179,4 +179,4 @@ Behaviour the suite cannot show yet, each with its ticket.
 | Gap | Ticket |
 |---|---|
 | The bench cannot show the chat staying at work between two chained turns: the server sends `turn.ended` (`continuation:"turn"`) and the next `turn.started` within a millisecond, and the app never renders the state between them, so `ChatTest`'s steered-turn scenario passes without that rule too. It guards the composer from the steer to the steered reply | 215 |
-| Against server 2.9.0, `ModelTest#aCompactionThatFailsSaysSoAndAddsNoDivider` passes only because the app drops the failed compaction item it cannot decode (2.9.0 sends one; 2.8.1 sent none), so the conversation keeps no trace of the failure | 233 |
+| `ModelTest#aCompactionThatFailsSaysSoAndAddsNoDivider` passes only because the app drops the failed compaction item the server sends and the app cannot decode, so the conversation keeps no trace of the failure | 233 |
