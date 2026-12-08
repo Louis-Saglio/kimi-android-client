@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import fr.louissaglio.kimi.android.data.DataError
 import fr.louissaglio.kimi.android.data.chat.ModelsRepository
+import fr.louissaglio.kimi.android.data.sessions.GitBranches
 import fr.louissaglio.kimi.android.data.toUserMessage
 import fr.louissaglio.kimi.android.data.sessions.Session
 import fr.louissaglio.kimi.android.data.sessions.SessionActivityStore
@@ -73,6 +74,11 @@ class SessionListViewModel @Inject constructor(
         val isCreating: Boolean = false,
         /** Null while unknown, failed or empty: the dialog then shows a plain text field. */
         val workspaces: List<Workspace>? = null,
+        /** The branches of the known workspace [newSessionCwd] names; null while unread,
+         * when the read failed and when the directory is no known workspace. */
+        val newSessionBranches: GitBranches? = null,
+        val newSessionInWorktree: Boolean = false,
+        val newSessionSourceBranch: String? = null,
         val unreadIds: Set<String> = emptySet(),
     ) {
         /** On the state, not on [Session]: a label depends on the other rows' cwds. */
@@ -86,6 +92,9 @@ class SessionListViewModel @Inject constructor(
 
         val hasContent: Boolean
             get() = if (groupedView) groups != null else sessions != null
+
+        val offersWorktree: Boolean
+            get() = newSessionBranches?.isRepository == true && newSessionBranches.branches.isNotEmpty()
     }
 
     data class GroupExpansion(
@@ -149,6 +158,11 @@ class SessionListViewModel @Inject constructor(
     private val seenRunning = mutableSetOf<String>()
 
     private val recentlyAdded = RecentlyAddedSessions()
+
+    private var branchesJob: Job? = null
+
+    /** The workspace whose branches [UiState.newSessionBranches] holds or is reading. */
+    private var branchesWorkspaceId: String? = null
 
     init {
         viewModelScope.launch {
@@ -559,6 +573,7 @@ class SessionListViewModel @Inject constructor(
                 workspaces = null,
             )
         }
+        forgetBranches()
         viewModelScope.launch {
             sessionsRepository.listWorkspaces(settingsRepository.current())
                 .onSuccess { workspaces ->
@@ -575,14 +590,53 @@ class SessionListViewModel @Inject constructor(
                                 },
                         )
                     }
+                    lookUpBranches()
                 }
         }
     }
 
-    fun onCreateDialogDismiss() = uiState.update { it.copy(showCreateDialog = false) }
+    fun onCreateDialogDismiss() {
+        forgetBranches()
+        uiState.update { it.copy(showCreateDialog = false) }
+    }
 
-    fun onNewSessionCwdChange(value: String) =
+    fun onNewSessionCwdChange(value: String) {
         uiState.update { it.copy(newSessionCwd = value, newSessionCwdError = null) }
+        lookUpBranches()
+    }
+
+    fun onNewSessionEnvironmentChange(inWorktree: Boolean) =
+        uiState.update { it.copy(newSessionInWorktree = inWorktree) }
+
+    fun onNewSessionSourceBranchChange(branch: String) =
+        uiState.update { it.copy(newSessionSourceBranch = branch) }
+
+    /** The branches route takes a workspace id: a directory the server knows no
+     * workspace for offers no worktree. */
+    private fun lookUpBranches() {
+        val state = uiState.value
+        val root = state.newSessionCwd.trim().trimEnd('/')
+        val workspaceId = state.workspaces?.firstOrNull { it.root.trimEnd('/') == root }?.id
+        if (workspaceId == branchesWorkspaceId) return
+        forgetBranches()
+        branchesWorkspaceId = workspaceId ?: return
+        branchesJob = viewModelScope.launch {
+            sessionsRepository.listGitBranches(settingsRepository.current(), workspaceId)
+                .onSuccess { branches ->
+                    uiState.update {
+                        it.copy(newSessionBranches = branches, newSessionSourceBranch = branches.headBranch ?: branches.branches.firstOrNull())
+                    }
+                }
+                // The next edit naming this workspace reads again.
+                .onFailure { if (branchesWorkspaceId == workspaceId) branchesWorkspaceId = null }
+        }
+    }
+
+    private fun forgetBranches() {
+        branchesJob?.cancel()
+        branchesWorkspaceId = null
+        uiState.update { it.copy(newSessionBranches = null, newSessionInWorktree = false, newSessionSourceBranch = null) }
+    }
 
     fun onNewSessionTitleChange(value: String) =
         uiState.update { it.copy(newSessionTitle = value) }
@@ -598,12 +652,15 @@ class SessionListViewModel @Inject constructor(
             uiState.update { it.copy(newSessionCwdError = validationError) }
             return
         }
+        val state = uiState.value
+        val sourceBranch = state.newSessionSourceBranch.takeIf { state.offersWorktree && state.newSessionInWorktree }
         viewModelScope.launch {
             uiState.update { it.copy(isCreating = true) }
             sessionsRepository.createSession(
                 settings = settingsRepository.current(),
                 workspaceRoot = cwd,
-                title = uiState.value.newSessionTitle.trim().ifBlank { null },
+                title = state.newSessionTitle.trim().ifBlank { null },
+                worktreeSourceBranch = sourceBranch,
             ).onSuccess { session ->
                 // Cancel in-flight loads first so a stale page landing after the
                 // insert cannot drop the new row.

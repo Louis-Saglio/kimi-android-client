@@ -1,5 +1,6 @@
 package fr.louissaglio.kimi.android.data.chat
 
+import fr.louissaglio.kimi.android.data.sessions.SessionDto
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -116,6 +117,12 @@ data class WsFrame(
     // Null on `ping`, `response` and the global events.
     @SerialName("session_id") val sessionId: String? = null,
     @SerialName("agent_id") val agentId: String? = null,
+)
+
+/** The global `session` event, which every connection receives for every session. */
+@Serializable
+data class SessionFrame(
+    val session: SessionDto? = null,
 )
 
 /** Sent when a connection starts receiving the agent and on every change; it replaces

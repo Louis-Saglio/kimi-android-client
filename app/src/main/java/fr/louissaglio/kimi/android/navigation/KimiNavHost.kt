@@ -14,6 +14,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
+import fr.louissaglio.kimi.android.data.sessions.Session
+import fr.louissaglio.kimi.android.data.sessions.SessionWorktree
 import fr.louissaglio.kimi.android.ui.chat.ChatItem
 import fr.louissaglio.kimi.android.ui.chat.ChatScreen
 import fr.louissaglio.kimi.android.ui.chat.CompactionSummaryScreen
@@ -45,9 +47,19 @@ object Archived
 @Serializable
 data class Search(val sessionId: String? = null, val sessionTitle: String? = null)
 
-/** [title] and [cwd] label the top bar before the session fetch lands. */
+/** [title] and [cwd] label the top bar before the session fetch lands;
+ * [preparingWorktree] says the worktree setup runs, so a prompt sent before that fetch
+ * is known to be held. */
 @Serializable
-data class Chat(val sessionId: String, val title: String? = null, val cwd: String? = null)
+data class Chat(
+    val sessionId: String,
+    val title: String? = null,
+    val cwd: String? = null,
+    val preparingWorktree: Boolean = false,
+)
+
+private fun Session.toChat(): Chat =
+    Chat(id, title, cwd, preparingWorktree = worktree?.setup == SessionWorktree.Setup.Running)
 
 @Serializable
 data class Subagent(val sessionId: String, val subagentId: String)
@@ -147,7 +159,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                 },
                 // launchSingleTop: a fast double-tap must not stack the destination.
                 onNavigateToChat = { session ->
-                    navController.navigate(Chat(session.id, session.title, session.cwd)) {
+                    navController.navigate(session.toChat()) {
                         launchSingleTop = true
                     }
                 },
@@ -223,7 +235,7 @@ fun KimiNavHost(toolContentStore: ToolContentStore, compactionSummaryStore: Comp
                 // No launchSingleTop: on Chat→Chat it would keep the top entry and its
                 // ChatViewModel, which would go on showing the source session.
                 onNavigateToChat = { session ->
-                    navController.navigate(Chat(session.id, session.title, session.cwd))
+                    navController.navigate(session.toChat())
                 },
                 onNavigateToTurnChanges = { sessionId, turnNumber ->
                     navController.navigate(TurnChanges(sessionId, turnNumber)) {

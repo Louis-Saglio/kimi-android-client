@@ -10,6 +10,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** Every call fails with a [Result.failure] of [fr.louissaglio.kimi.android.data.DataError]
  * and never throws. Settings are passed per call so edits apply at once. */
@@ -89,11 +90,21 @@ class SessionsRepository @Inject constructor(
         }
 
     /** Fails (40409) when [workspaceRoot] does not exist on the server. A null [title] gets
-     * the server's default. */
-    suspend fun createSession(settings: ServerSettings, workspaceRoot: String, title: String?): Result<Session> {
+     * the server's default. A [worktreeSourceBranch] gives the session a worktree made
+     * from that branch: the server answers at once, with the setup running and the
+     * project root as the session's directory, and refuses an unknown branch (40001). */
+    suspend fun createSession(
+        settings: ServerSettings,
+        workspaceRoot: String,
+        title: String?,
+        worktreeSourceBranch: String? = null,
+    ): Result<Session> {
         val body = api.jsonBody {
             put("workspace_root", workspaceRoot)
             if (title != null) put("title", title)
+            if (worktreeSourceBranch != null) {
+                putJsonObject("worktree") { put("source_branch", worktreeSourceBranch) }
+            }
         }
         return api.post(settings, "/api/v1/sessions", body) { responseBody ->
             json.decodeFromString<Envelope<SessionDto>>(responseBody).toResult().map { it.toDomain() }
@@ -145,6 +156,17 @@ class SessionsRepository @Inject constructor(
         api.get(settings, "/api/v1/workspaces") { body ->
             json.decodeFromString<Envelope<WorkspaceListData>>(body).toResult().map { data ->
                 data.items.map { it.toDomain() }.sortedByDescending(Workspace::lastOpenedAt)
+            }
+        }
+
+    suspend fun listGitBranches(settings: ServerSettings, workspaceId: String): Result<GitBranches> =
+        api.get(settings, "/api/v1/workspaces/$workspaceId/git/branches") { body ->
+            json.decodeFromString<Envelope<GitBranchesDto>>(body).toResult().map { dto ->
+                GitBranches(
+                    isRepository = dto.isRepo,
+                    headBranch = dto.headBranch,
+                    branches = dto.branches.map(GitBranchDto::name),
+                )
             }
         }
 

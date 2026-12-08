@@ -18,6 +18,59 @@ data class Session(
     /** The last turn ended interrupted (stopped, or cut by a crash or a server restart);
      * a later completed turn clears it. */
     val isLastTurnInterrupted: Boolean = false,
+    /** Null for a session working in the project directory itself. */
+    val worktree: SessionWorktree? = null,
+)
+
+/** The session's own git checkout, on a branch of its own, made by the server. */
+data class SessionWorktree(
+    val branch: String?,
+    val setup: Setup,
+    /** The prompt the server holds until the setup is ready: no prompt queue lists it. */
+    val heldPrompt: HeldPrompt?,
+) {
+    /** Until the setup is ready or given up, the server holds the next prompt, refuses
+     * another one (40943), and a steer would start a turn at once in the project
+     * directory. */
+    val setupHolds: Boolean
+        get() = setup != Setup.Ready && setup != Setup.Local
+
+    /** A held prompt with a failure is no longer held: it will not run. */
+    val waitingPrompt: HeldPrompt?
+        get() = heldPrompt?.takeIf { it.failure == null }
+
+    val holdsPrompts: Boolean
+        get() = setupHolds || waitingPrompt != null
+
+    /** Only the text parts of the prompt. */
+    data class HeldPrompt(val promptId: String, val text: String, val failure: String?)
+
+    enum class Setup {
+        Running, Ready, Failed, Stopped,
+
+        /** The session gave up its worktree and works in the project directory. */
+        Local,
+
+        Unknown;
+
+        companion object {
+            fun fromWire(status: String): Setup = when (status) {
+                "running" -> Running
+                "ready" -> Ready
+                "failed" -> Failed
+                "stopped" -> Stopped
+                "local" -> Local
+                else -> Unknown
+            }
+        }
+    }
+}
+
+/** [branches] is empty when [isRepository] is false. */
+data class GitBranches(
+    val isRepository: Boolean,
+    val headBranch: String?,
+    val branches: List<String>,
 )
 
 /** The REST mapping and the WebSocket patch must agree on this rule: questions count as

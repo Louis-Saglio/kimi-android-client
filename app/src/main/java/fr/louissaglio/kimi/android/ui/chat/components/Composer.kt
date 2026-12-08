@@ -62,6 +62,8 @@ internal fun ChatInputBar(
     text: String,
     isSending: Boolean,
     isWorking: Boolean,
+    /** A send steers the running turn; false sends a prompt even while working. */
+    steers: Boolean,
     attachments: List<PendingAttachment>,
     modelLabel: String?,
     /** Null on effort-less models. */
@@ -110,7 +112,7 @@ internal fun ChatInputBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .semantics { contentDescription = "Message input" },
-                        placeholder = { Text(if (isWorking) "Steer the running turn…" else "Message Kimi…") },
+                        placeholder = { Text(if (steers) "Steer the running turn…" else "Message Kimi…") },
                         maxLines = 5,
                         // No ImeAction.Send: it would replace the return key and block
                         // multi-line prompts.
@@ -161,6 +163,15 @@ internal fun ChatInputBar(
                             permissionMode?.let { PermissionModeChip(mode = it, onClick = onPermissionClick) }
                             SwarmModeChip(selected = swarmMode, onToggle = onSwarmModeToggle)
                         }
+                        val sendButton = @Composable {
+                            FilledIconButton(
+                                onClick = onSend,
+                                enabled = canSend,
+                                modifier = Modifier.semantics { contentDescription = "Send" },
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
+                            }
+                        }
                         if (isWorking) {
                             // error/onError, not errorContainer/error, which inverts in dark
                             // theme. material-icons-core has no stop glyph.
@@ -179,24 +190,22 @@ internal fun ChatInputBar(
                                         .background(MaterialTheme.colorScheme.onError),
                                 )
                             }
-                            Button(
-                                onClick = onSend,
-                                enabled = canSend,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                // M3's 24dp sides leave the middle zone too narrow on a
-                                // 360dp phone.
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            ) {
-                                Text("Steer")
+                            if (steers) {
+                                Button(
+                                    onClick = onSend,
+                                    enabled = canSend,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    // M3's 24dp sides leave the middle zone too narrow on a
+                                    // 360dp phone.
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                ) {
+                                    Text("Steer")
+                                }
+                            } else {
+                                sendButton()
                             }
                         } else {
-                            FilledIconButton(
-                                onClick = onSend,
-                                enabled = canSend,
-                                modifier = Modifier.semantics { contentDescription = "Send" },
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
-                            }
+                            sendButton()
                         }
                     }
                 }

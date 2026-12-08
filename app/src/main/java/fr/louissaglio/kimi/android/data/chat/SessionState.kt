@@ -1,6 +1,7 @@
 package fr.louissaglio.kimi.android.data.chat
 
 import fr.louissaglio.kimi.android.data.DataError
+import fr.louissaglio.kimi.android.data.sessions.Session
 
 /** What the server keeps for one session, as the session's connection last saw it.
  * It outlives the connection: a screen opened again shows it until the next
@@ -14,6 +15,9 @@ data class SessionState(
      * subscribe after which the server does not send it again. */
     val approvals: List<PendingApprovalRequest> = emptyList(),
     val questions: List<PendingQuestion> = emptyList(),
+    /** The session object of the last `session` frame about this session; null until
+     * one arrives. Frames come only on changes, so it can lag a REST read. */
+    val session: Session? = null,
 ) {
     /** [Reconnecting] covers the time between a dropped connection and the next
      * accepted subscribe. */

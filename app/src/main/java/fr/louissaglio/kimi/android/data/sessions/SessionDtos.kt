@@ -30,9 +30,57 @@ data class SessionDto(
     val archived: Boolean = false,
     /** Null on sessions that are not archived. */
     @SerialName("archived_at") val archivedAt: String? = null,
+    /** Null on a session that never had a worktree. */
+    val worktree: WorktreeDto? = null,
 ) {
     val root: String? get() = workspaceRoot ?: cwd
 }
+
+@Serializable
+data class WorktreeDto(
+    /** Null until the setup's create step made the branch. */
+    val branch: String? = null,
+    val setup: WorktreeSetupDto = WorktreeSetupDto(),
+    /** The prompt sent while the setup runs; the server starts it once the setup is ready. */
+    @SerialName("held_prompt") val heldPrompt: HeldPromptDto? = null,
+)
+
+@Serializable
+data class WorktreeSetupDto(
+    val status: String = "",
+)
+
+@Serializable
+data class HeldPromptDto(
+    @SerialName("prompt_id") val promptId: String,
+    val content: List<HeldPromptPartDto> = emptyList(),
+    /** Set when the server could not start the prompt once released; it stays until the
+     * next prompt. */
+    val failure: HeldPromptFailureDto? = null,
+)
+
+@Serializable
+data class HeldPromptPartDto(
+    val type: String = "",
+    val text: String? = null,
+)
+
+@Serializable
+data class HeldPromptFailureDto(
+    val msg: String? = null,
+)
+
+@Serializable
+data class GitBranchesDto(
+    @SerialName("is_repo") val isRepo: Boolean = false,
+    @SerialName("head_branch") val headBranch: String? = null,
+    val branches: List<GitBranchDto> = emptyList(),
+)
+
+@Serializable
+data class GitBranchDto(
+    val name: String,
+)
 
 @Serializable
 data class SessionArchiveData(
@@ -59,6 +107,19 @@ internal fun SessionDto.toDomain(): Session = Session(
     isRunning = activity != "idle",
     isAwaitingInteraction = isAwaitingInteraction(pendingInteraction),
     isLastTurnInterrupted = lastTurnOutcome == "interrupted",
+    worktree = worktree?.toDomain(),
+)
+
+private fun WorktreeDto.toDomain(): SessionWorktree = SessionWorktree(
+    branch = branch?.takeIf { it.isNotBlank() },
+    setup = SessionWorktree.Setup.fromWire(setup.status),
+    heldPrompt = heldPrompt?.let { held ->
+        SessionWorktree.HeldPrompt(
+            promptId = held.promptId,
+            text = held.content.filter { it.type == "text" }.mapNotNull(HeldPromptPartDto::text).joinToString("\n"),
+            failure = held.failure?.let { it.msg?.takeIf(String::isNotBlank) ?: "The prompt could not be sent" },
+        )
+    },
 )
 
 internal fun SessionDto.toArchivedDomain(): ArchivedSession = ArchivedSession(

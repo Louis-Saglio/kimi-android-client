@@ -51,7 +51,16 @@
 //   POST /session/<id>/approval {decision?: "approved" | "rejected"} answers the
 //                               session's pending approval (waiting for one), as
 //                               another client would -> {interactionId}
-//   POST /dir                   {name} -> {path} creates a directory (a workspace)
+//   POST /dir                   {name, git?, holdCheckout?} -> {path} creates a directory
+//                               (a workspace); with git: true, a git repository on
+//                               branch main holding one commit. With holdCheckout: true,
+//                               every checkout in it (the server's `git worktree add`)
+//                               waits until the directory <path>-go exists: POST /dir
+//                               {name: "<name>-go"} releases it (it gives up after 120 s
+//                               or once <path> is gone)
+//   GET  /answered?since=<n>    -> {answered: ["METHOD /path", ...], total} the requests
+//                               the forwarding port answered, in the order their answers
+//                               ended, from the n-th on
 //   POST /workspaces            {count} -> {} makes sure the server holds that many filler
 //                               workspaces, one session each; the ones a previous call
 //                               made are kept, not made again
@@ -85,13 +94,14 @@
 //   {"hold": "name", "after": n, "step": Step} stop the reply after n units
 //   {"httpError": 503}
 //   {"usage": {input, output, cacheRead?}, "step": Step} reports that token usage
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 
 const testkitDir = need('KIMI_E2E_TESTKIT');
 const kimiBin = need('KIMI_E2E_KIMI');
@@ -272,6 +282,33 @@ await writeConfig([], false);
 
 let serverLog = '';
 
+// Git runs with the server's HOME, so the machine's own git config (signing, hooks) stays out.
+async function initRepository(path: string, holdCheckout: boolean): Promise<void> {
+  const git = (...args: string[]) =>
+    promisify(execFile)('git', ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', ...args], {
+      cwd: path,
+      env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' },
+    });
+  await git('init', '--initial-branch=main');
+  await writeFile(join(path, 'README.md'), 'bench repository\n');
+  await git('add', 'README.md');
+  await git('commit', '-m', 'initial commit');
+  if (holdCheckout) {
+    const hook = join(path, '.git', 'hooks', 'post-checkout');
+    // Bounded, so a scenario that fails before releasing it leaves no loop behind.
+    await writeFile(
+      hook,
+      [
+        '#!/bin/sh',
+        'end=$(($(date +%s) + 120))',
+        `while [ ! -d '${path}-go' ] && [ -d '${path}' ] && [ "$(date +%s)" -lt "$end" ]; do sleep 0.1; done`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+  }
+}
+
 function startServer(): ChildProcess {
   const child = spawn(
     kimiBin,
@@ -301,6 +338,9 @@ function startServer(): ChildProcess {
 }
 
 
+/** "METHOD /path" of every request the forwarding port answered, in answer order. */
+const answered: string[] = [];
+
 /** The requests whose answer the forwarding port drops, or that it refuses, while armed. */
 let dropRule: { method: string; path: string; refuse: boolean; dropped: number } | undefined;
 
@@ -327,6 +367,7 @@ const proxy = createServer((req, res) => {
         return;
       }
       res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
+      res.on('finish', () => answered.push(`${req.method} ${path}`));
       answer.pipe(res);
     },
   );
@@ -499,6 +540,8 @@ const control = createServer(async (req, res) => {
       const { method, path, refuse } = await bodyOf(req);
       dropRule = { method: String(method), path: String(path), refuse: refuse === true, dropped: 0 };
       send(res, 200, {});
+    } else if (req.method === 'GET' && url.pathname === '/answered') {
+      send(res, 200, { answered: answered.slice(Number(url.searchParams.get('since') ?? '0')), total: answered.length });
     } else if (req.method === 'GET' && url.pathname === '/drop') {
       send(res, 200, { dropped: dropRule?.dropped ?? 0 });
     } else if (req.method === 'POST' && url.pathname === '/drop/stop') {
@@ -556,9 +599,10 @@ const control = createServer(async (req, res) => {
       await restartServer(((removeModels ?? []) as unknown[]).map(String), sessionIndex === true);
       send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/dir') {
-      const { name } = await bodyOf(req);
+      const { name, git, holdCheckout } = await bodyOf(req);
       const path = join(home, String(name).replace(/[^A-Za-z0-9._-]/g, '_'));
       await mkdir(path, { recursive: true });
+      if (git === true) await initRepository(path, holdCheckout === true);
       send(res, 200, { path });
     } else if (req.method === 'POST' && url.pathname === '/workspaces') {
       const { count } = await bodyOf(req);

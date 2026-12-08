@@ -45,6 +45,9 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -73,6 +76,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.louissaglio.kimi.android.data.sessions.GitBranches
 import fr.louissaglio.kimi.android.data.sessions.Session
 import fr.louissaglio.kimi.android.data.sessions.Workspace
 import fr.louissaglio.kimi.android.data.sessions.displayName
@@ -159,6 +163,8 @@ fun SessionsScreen(
         onNewSessionClick = viewModel::onNewSessionClick,
         onNewSessionCwdChange = viewModel::onNewSessionCwdChange,
         onNewSessionTitleChange = viewModel::onNewSessionTitleChange,
+        onNewSessionEnvironmentChange = viewModel::onNewSessionEnvironmentChange,
+        onNewSessionSourceBranchChange = viewModel::onNewSessionSourceBranchChange,
         onCreateDialogDismiss = viewModel::onCreateDialogDismiss,
         onCreateSessionConfirm = viewModel::onCreateSessionConfirm,
         onForkSession = viewModel::onForkSession,
@@ -186,6 +192,8 @@ private fun SessionsContent(
     onNewSessionClick: (String?) -> Unit,
     onNewSessionCwdChange: (String) -> Unit,
     onNewSessionTitleChange: (String) -> Unit,
+    onNewSessionEnvironmentChange: (Boolean) -> Unit,
+    onNewSessionSourceBranchChange: (String) -> Unit,
     onCreateDialogDismiss: () -> Unit,
     onCreateSessionConfirm: () -> Unit,
     onForkSession: (Session) -> Unit,
@@ -280,6 +288,8 @@ private fun SessionsContent(
                 uiState = uiState,
                 onCwdChange = onNewSessionCwdChange,
                 onTitleChange = onNewSessionTitleChange,
+                onEnvironmentChange = onNewSessionEnvironmentChange,
+                onSourceBranchChange = onNewSessionSourceBranchChange,
                 onDismiss = onCreateDialogDismiss,
                 onConfirm = onCreateSessionConfirm,
             )
@@ -293,6 +303,8 @@ private fun CreateSessionDialog(
     uiState: SessionListViewModel.UiState,
     onCwdChange: (String) -> Unit,
     onTitleChange: (String) -> Unit,
+    onEnvironmentChange: (Boolean) -> Unit,
+    onSourceBranchChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -300,7 +312,10 @@ private fun CreateSessionDialog(
         onDismissRequest = onDismiss,
         title = { Text("New session") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 val workspaces = uiState.workspaces
                 if (workspaces == null) {
                     OutlinedTextField(
@@ -343,6 +358,22 @@ private fun CreateSessionDialog(
                     label = { Text("Title (optional)") },
                     singleLine = true,
                 )
+                val branches = uiState.newSessionBranches
+                if (uiState.offersWorktree && branches != null) {
+                    EnvironmentChoice(
+                        inWorktree = uiState.newSessionInWorktree,
+                        branches = branches.branches,
+                        sourceBranch = uiState.newSessionSourceBranch,
+                        onEnvironmentChange = onEnvironmentChange,
+                        onSourceBranchChange = onSourceBranchChange,
+                    )
+                } else if (branches?.isRepository == false) {
+                    Text(
+                        text = "The current project is not a Git repository.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -360,6 +391,66 @@ private fun CreateSessionDialog(
             }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EnvironmentChoice(
+    inWorktree: Boolean,
+    branches: List<String>,
+    sourceBranch: String?,
+    onEnvironmentChange: (Boolean) -> Unit,
+    onSourceBranchChange: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Environment", style = MaterialTheme.typography.labelLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = !inWorktree,
+                onClick = { onEnvironmentChange(false) },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            ) { Text("Local") }
+            SegmentedButton(
+                selected = inWorktree,
+                onClick = { onEnvironmentChange(true) },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            ) { Text("Worktree") }
+        }
+        Text(
+            text = if (inWorktree) {
+                "A separate checkout of the project on a new branch, for this session alone"
+            } else {
+                "Work directly in the project directory"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (inWorktree) {
+            var expanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                OutlinedTextField(
+                    value = sourceBranch.orEmpty(),
+                    onValueChange = {},
+                    readOnly = true,
+                    modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true),
+                    label = { Text("Source branch") },
+                    singleLine = true,
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                )
+                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    branches.forEach { branch ->
+                        DropdownMenuItem(
+                            text = { Text(branch, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            onClick = {
+                                onSourceBranchChange(branch)
+                                expanded = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -805,6 +896,8 @@ private fun SessionsContentPreview() {
             onNewSessionClick = {},
             onNewSessionCwdChange = {},
             onNewSessionTitleChange = {},
+            onNewSessionEnvironmentChange = {},
+            onNewSessionSourceBranchChange = {},
             onCreateDialogDismiss = {},
             onCreateSessionConfirm = {},
             onForkSession = {},
@@ -823,9 +916,14 @@ private fun CreateSessionDialogPreview() {
                 showCreateDialog = true,
                 newSessionCwd = "/home/user",
                 newSessionCwdError = "Path must be absolute",
+                newSessionBranches = GitBranches(isRepository = true, headBranch = "main", branches = listOf("main")),
+                newSessionInWorktree = true,
+                newSessionSourceBranch = "main",
             ),
             onCwdChange = {},
             onTitleChange = {},
+            onEnvironmentChange = {},
+            onSourceBranchChange = {},
             onDismiss = {},
             onConfirm = {},
         )

@@ -91,7 +91,8 @@ keep, modelled on the server's web client.
 ### Session state
 
 `SessionState` (`data/chat/SessionState.kt`) holds the connection status, the
-failure, the pending approvals and questions, and one `AgentState` per agent.
+failure, the pending approvals and questions, the session object of the last
+global `session` frame about this session, and one `AgentState` per agent.
 
 - **Interactions.** An `interaction` frame `pending` upserts its card in place
   (a re-sent request neither doubles nor moves), `ended` removes it
@@ -194,6 +195,28 @@ ids. The sub-agent and swarm pages throttle the same way.
 - **Skills.** A `user_message` that activated skills shows them as
   `/skill:<name>` ahead of its text, as the web client does: the server strips
   the skill's instructions from the text.
+- **Session object and worktree.** The top bar's title and root come from
+  `GET /api/v1/sessions/{id}` at each start and after a reconnect, one read at
+  a time (a newer one cancels the older). The worktree comes from that read and
+  from the session socket's `session` frames: a frame that arrives while the
+  read is out wins over its answer, and a frame retained from before a restart
+  is not shown. A chat opened from a Worktree create starts with the setup
+  running (`Chat.preparingWorktree`), so a send before the first read is known
+  to be held.
+- **Worktree setup.** While it runs, the top bar says "Preparing the
+  worktree…" and the activity line "Waiting for the worktree…" until a turn
+  starts; once ready, the top bar shows "Worktree · <branch>"; a failed or
+  stopped setup says so there, and its held prompt no longer counts as
+  waiting. The server holds a prompt sent meanwhile on the session, not in its
+  queue: `held_prompt` gives it its bubble (keyed by prompt id, so a chat
+  opened after the send shows it once); the queue read keeps that echo while
+  the setup holds prompts or `held_prompt` names it, and runs again when the
+  held prompt goes or the setup stops running. While the worktree holds
+  prompts, a send never steers (a steer would skip the hold and run in the
+  project directory): it goes to the prompt route, the composer offers Send,
+  not Steer, and the server's `40943` refusal shows with the draft kept. A
+  held prompt with a `failure` is reported once and its text returns to an
+  empty composer.
 - **Older turns.** When the list nears its top, `ChatRepository.loadOlderTurns`
   has `SessionSocket.loadOlder` read the 20 turns before the first held one
   (`GET .../agents/{agent_id}/turns?before_ordinal=`), one read at a time, and
@@ -391,8 +414,9 @@ sub-agent by its task's description (`UiState.subagentNames`).
 - **Repository.** `SessionsRepository` is the REST facade: the v1 list
   (`before_id` cursor), the archived list, the grouped list
   (`view=by_workspace&group_page_size=5`, one unpaged request), a group's next
-  page (`workspace_id` + `before_id`), and create, fork, archive, restore,
-  delete, reload and takeover.
+  page (`workspace_id` + `before_id`), create (in the project directory or in
+  a new worktree), fork, archive, restore, delete, reload and takeover, and the
+  workspaces with their git branches.
 - **Socket.** `SessionListSocket` is open while the list is visible and
   subscribes to nothing: it turns the global `session`, `config` and
   `invalidated` (kind `models`) frames into `SessionListEvent`s. The ViewModel
@@ -434,6 +458,15 @@ sub-agent by its task's description (`UiState.subagentNames`).
   shows, it also offers show less. Folding is in memory only
   (`UiState.foldedGroupIds`). `workspaceLabelsFor` turns cwds into labels,
   prepending parent segments while two cwds would read the same.
+- **New session.** The dialog's directory field offers the server's workspaces.
+  When the field names a known workspace's root, `SessionListViewModel` reads
+  its branches (`SessionsRepository.listGitBranches`); for a git repository the
+  dialog offers Environment Local (the default) or Worktree, and for Worktree a
+  source branch (default the repository's current branch); for a directory
+  that is not one it says "The current project is not a Git repository." A
+  directory the server has no workspace for offers nothing, and a failed read
+  is tried again at the next edit naming that workspace. Create opens the chat
+  at once in every case.
 - A fork inherits its source's `updated_at`, so it lands next to its source; a
   created session lands at the top. A delete is final, and a 40401 answer drops
   the row like a success.

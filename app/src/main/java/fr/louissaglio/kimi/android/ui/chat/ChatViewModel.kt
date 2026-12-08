@@ -29,6 +29,7 @@ import fr.louissaglio.kimi.android.data.chat.SessionState
 import fr.louissaglio.kimi.android.data.chat.TaskState
 import fr.louissaglio.kimi.android.data.chat.Todo
 import fr.louissaglio.kimi.android.data.sessions.Session
+import fr.louissaglio.kimi.android.data.sessions.SessionWorktree
 import fr.louissaglio.kimi.android.data.sessions.SessionsRepository
 import fr.louissaglio.kimi.android.data.sessions.UnreadSessionsStore
 import fr.louissaglio.kimi.android.data.sessions.displayName
@@ -125,6 +126,8 @@ class ChatViewModel @Inject constructor(
         val sessionTitle: String? = null,
         /** Null when the server sent no cwd. */
         val sessionCwd: String? = null,
+        /** Null for a session working in the project directory. */
+        val worktree: SessionWorktree? = null,
         /** A turn runs, or a sent prompt or a continue waits for its turn to start. */
         val isWorking: Boolean = false,
         /** A continue was posted and its turn has not started yet: the footer's Continue
@@ -197,6 +200,27 @@ class ChatViewModel @Inject constructor(
         val sessionLabel: String
             get() = sessionTitle ?: sessionId
 
+        val isPreparingWorktree: Boolean
+            get() = worktree?.setup == SessionWorktree.Setup.Running
+
+        /** A steer skips the worktree's hold and would run in the project directory, so
+         * a send while the worktree holds prompts goes to the prompt route. */
+        val sendSteers: Boolean
+            get() = isWorking && worktree?.holdsPrompts != true
+
+        /** The worktree's state for a session that has one, else the project directory. */
+        val topBarSubtitle: String?
+            get() {
+                val branch = worktree?.branch
+                return when (worktree?.setup) {
+                    SessionWorktree.Setup.Running -> "Preparing the worktree…"
+                    SessionWorktree.Setup.Failed -> "The worktree could not be prepared"
+                    SessionWorktree.Setup.Stopped -> "The worktree setup stopped"
+                    SessionWorktree.Setup.Ready if branch != null -> "Worktree · $branch"
+                    else -> sessionCwd
+                }
+            }
+
         /** Null hides the chip. */
         val currentModelLabel: String?
             get() {
@@ -244,6 +268,7 @@ class ChatViewModel @Inject constructor(
                     pendingApprovals.isNotEmpty() -> ActivityStatus("Waiting for approval")
                     pendingQuestions.isNotEmpty() -> ActivityStatus("Waiting for your answer")
                     stepRetry != null -> ActivityStatus("Retrying…")
+                    isPreparingWorktree && turnStartedAt == null -> ActivityStatus("Waiting for the worktree…")
                     runningTool != null -> ActivityStatus("Running ${runningTool.name}…", runningTool.since)
                     isWorking -> ActivityStatus("Thinking…", turnStartedAt ?: since)
                     else -> ActivityStatus("Working in background…", since)
@@ -276,6 +301,10 @@ class ChatViewModel @Inject constructor(
 
         /** A 40932 send failure recovered by a reload; the draft is intact. */
         data class SessionReloaded(override val message: String) : Effect
+
+        /** The prompt the worktree held could not start; its text is back in the composer
+         * unless the user was typing another one. */
+        data class HeldPromptFailed(override val message: String) : Effect
 
         /** A recovery step failed; the draft is intact and nothing was resubmitted. */
         data class SessionRecoveryFailed(override val message: String) : Effect
@@ -355,6 +384,8 @@ class ChatViewModel @Inject constructor(
                     null
                 },
                 sessionCwd = seedCwd,
+                worktree = SessionWorktree(branch = null, setup = SessionWorktree.Setup.Running, heldPrompt = null)
+                    .takeIf { routeArgs.preparingWorktree },
             ),
         )
 
@@ -552,8 +583,17 @@ class ChatViewModel @Inject constructor(
         if (main.tasks != previousMain?.tasks) onTasks(main)
         if (state.approvals != previous?.approvals) approvals.onPending(state.approvals)
         if (state.questions != previous?.questions) questions.onPending(state.questions)
+        // After a restart the retained frame can be stale: the read at start replaces it.
+        if (previous != null && state.session != null && state.session !== previous.session) {
+            sessionFrames++
+            showWorktree(state.session.worktree)
+        }
         val reconnecting = state.connection == SessionState.Connection.Reconnecting
-        if (reconnecting != uiState.value.isReconnecting) uiState.update { it.copy(isReconnecting = reconnecting) }
+        if (reconnecting != uiState.value.isReconnecting) {
+            uiState.update { it.copy(isReconnecting = reconnecting) }
+            // The frames sent during the gap are lost.
+            if (!reconnecting && state.connection == SessionState.Connection.Open) refreshSessionInfo()
+        }
     }
 
     private fun onTasks(main: AgentState) {
@@ -630,7 +670,9 @@ class ChatViewModel @Inject constructor(
         val turn = last?.takeIf { it.running }
         val chained = last?.takeIf { it.continuesWithNextTurn }
         val queued = queuedPromptIds.value
-        val waiting = echoes.value.any { it.promptId !in queued }
+        // A failed or stopped setup keeps its prompt until the user acts on the worktree.
+        val stalled = uiState.value.worktree?.setup.let { it == SessionWorktree.Setup.Failed || it == SessionWorktree.Setup.Stopped }
+        val waiting = !stalled && echoes.value.any { it.promptId !in queued }
         val tool = turn?.items?.lastOrNull { it is Item.ToolCall && it.running } as? Item.ToolCall
         uiState.update {
             it.copy(
@@ -659,9 +701,17 @@ class ChatViewModel @Inject constructor(
             chatRepository.getPromptQueue(settingsRepository.current(), sessionId).onSuccess { queue ->
                 val carried = conversation.value?.promptIds().orEmpty()
                 val held = queue.queued.mapTo(HashSet()) { it.promptId } + listOfNotNull(queue.active?.promptId)
+                // The queue never lists the prompt the server holds for the worktree, and the
+                // session object that names it can come after this read.
+                val worktree = uiState.value.worktree
+                val holding = worktree?.setupHolds == true
+                val heldForWorktree = worktree?.waitingPrompt?.promptId
                 echoes.update { current ->
                     val shown = current.mapTo(HashSet()) { it.promptId }
-                    current.filterNot { it.promptId in known && it.promptId !in held && it.promptId !in carried } +
+                    current.filterNot {
+                        it.promptId in known && it.promptId !in held && it.promptId !in carried &&
+                            !holding && it.promptId != heldForWorktree
+                    } +
                         queue.queued
                             .filter { it.promptId !in shown && it.promptId !in carried }
                             .map { it.toEcho() }
@@ -776,7 +826,7 @@ class ChatViewModel @Inject constructor(
             val prompt = unsent?.takeIf { it.text == text && it.attachmentIds == attachmentIds } ?: run {
                 val uploaded = attachments.uploadAll(settings, state.attachments) ?: return@launch
                 val request = chatRepository.newPrompt(text, uploaded)
-                UnsentPrompt(text, attachmentIds, steer = state.isWorking, request)
+                UnsentPrompt(text, attachmentIds, steer = state.sendSteers, request)
             }
             unsent = prompt
             if (prompt.steer) steer(settings, prompt) else send(settings, prompt)
@@ -1013,15 +1063,55 @@ class ChatViewModel @Inject constructor(
 
     fun onSwarmModeToggled() = picks.onSwarmModeToggled()
 
-    /** A failure leaves the fields as they are: the top bar falls back to the id. */
+    /** The `session` frames applied since the screen was created. */
+    private var sessionFrames = 0
+
+    private var sessionInfoJob: CoroutineJob? = null
+
+    /** A failure leaves the fields as they are: the top bar falls back to the id. A newer
+     * read replaces an older one, and the worktree of a frame that arrives while the read
+     * is out wins over its answer's. */
     private fun refreshSessionInfo() {
-        viewModelScope.launch {
+        sessionInfoJob?.cancel()
+        val framesBefore = sessionFrames
+        sessionInfoJob = viewModelScope.launch {
             sessionsRepository.getSession(settingsRepository.current(), sessionId)
                 .onSuccess { session ->
                     uiState.update { it.copy(sessionTitle = session.displayName, sessionCwd = session.cwd) }
+                    if (sessionFrames == framesBefore) showWorktree(session.worktree)
                 }
         }
     }
+
+    private val reportedHeldFailures = mutableSetOf<String>()
+
+    /** The held prompt shows from the session object, so a chat opened after the send
+     * shows it too. A held prompt that will not run is reported once, its text put back. */
+    private fun showWorktree(worktree: SessionWorktree?) {
+        val before = uiState.value.worktree
+        uiState.update { it.copy(worktree = worktree) }
+        val carried = conversation.value?.promptIds().orEmpty()
+        val waiting = worktree?.waitingPrompt
+        if (waiting != null && waiting.promptId !in carried) {
+            echoes.update { current -> if (current.any { it.promptId == waiting.promptId }) current else current + waiting.toEcho() }
+        }
+        val failed = worktree?.heldPrompt?.takeIf { it.failure != null && it.promptId !in carried }
+        if (failed != null && reportedHeldFailures.add(failed.promptId)) {
+            echoes.update { current -> current.filterNot { it.promptId == failed.promptId } }
+            uiState.update {
+                if (it.inputText.isBlank() && it.attachments.isEmpty()) it.copy(inputText = failed.text) else it
+            }
+            viewModelScope.launch { _effects.send(Effect.HeldPromptFailed("Your message did not run: ${failed.failure}")) }
+        }
+        // No queue change follows a held prompt withdrawn elsewhere or a setup that ended.
+        val previousWaiting = before?.waitingPrompt?.promptId
+        val released = previousWaiting != null && previousWaiting != waiting?.promptId
+        val setupEnded = before?.setup == SessionWorktree.Setup.Running && worktree?.setup != SessionWorktree.Setup.Running
+        if ((released || setupEnded) && echoes.value.isNotEmpty()) loadPromptQueue()
+        refreshTurnState()
+    }
+
+    private fun SessionWorktree.HeldPrompt.toEcho(): PromptEcho = PromptEcho(promptId, ChatItem.UserMessage(id = promptId, text = text))
 }
 
 /** The notice of a compaction that did not finish: cancelled, or failed (an error notice

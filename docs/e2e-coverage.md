@@ -25,6 +25,8 @@ Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to wri
 | Scenario | Tickets | Status |
 |---|---|---|
 | A session created from the list opens its chat | 008, 028 | ✅ `SessionsTest` |
+| A session started in a new worktree of a git repository says the worktree is being prepared; the prompt sent meanwhile stays shown after the queue read, a second prompt is refused with its text kept (never steered into the project folder), the held prompt still shows when the chat is opened again; once ready it runs once and the branch shows | 234 | ✅ `SessionsTest` |
+| A folder that is not a git repository says so and offers no worktree, and its session is created as before | 234 | ✅ `SessionsTest` |
 | An existing session opens with its history | 004, 005 | ✅ `SessionsTest` |
 | Rows show title, workspace and relative date | 004, 113, 114 | ✅ `SessionListTest` |
 | An untitled session is named after its workspace folder, in its row and in the chat's top bar | 206 | ✅ `SessionListTest` |
@@ -174,6 +176,7 @@ Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to wri
 | "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
 | A refused Continue (`40940`, `40901`) shows the server's message | 214 | The session must turn busy or non-continuable while the footer still offers Continue; a prompt from another client opens a turn, which removes the footer first. |
 | An automatic compaction that fails reads "Auto-compaction failed" | 233 | The bench cannot make the server compact on its own; the label follows the item's `trigger` (anything but `manual`). |
+| A held prompt whose release fails is reported, and its text comes back to the composer | 234 | The bench cannot make a release fail: a server restart during the setup leaves it `stopped` with the prompt still held, not failed. |
 
 ## Gaps found while covering
 

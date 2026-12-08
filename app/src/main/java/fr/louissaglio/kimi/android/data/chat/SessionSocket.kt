@@ -4,6 +4,7 @@ import android.util.Log
 import fr.louissaglio.kimi.android.data.DataError
 import fr.louissaglio.kimi.android.data.network.SocketStallWatchdog
 import fr.louissaglio.kimi.android.data.parseOrNull
+import fr.louissaglio.kimi.android.data.sessions.toDomain
 import fr.louissaglio.kimi.android.data.settings.ServerSettings
 import fr.louissaglio.kimi.android.di.ApplicationScope
 import java.io.IOException
@@ -710,6 +711,9 @@ class SessionSocket @Inject constructor(
                 connection.unconfirmedInteractions?.remove(interaction.interactionId)
                 mapper.toInteraction(interaction)?.let { session.applyInteraction(it) }
             }
+            "session" -> decodeFlat<SessionFrame>(frame.type, text)?.session
+                ?.takeIf { it.id == sessionId }
+                ?.let { dto -> session.state.update { it.copy(session = dto.toDomain()) } }
             "task.output" -> decodeFlat<TaskOutputFrame>(frame.type, text)
                 ?.let { session.taskOutputs.emit(TaskOutputChunk(it.agentId, it.taskId, it.offset, it.text)) }
             else -> Log.d(TAG, "Ignoring '${frame.type}' frame")

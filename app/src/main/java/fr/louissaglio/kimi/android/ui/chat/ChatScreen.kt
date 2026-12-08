@@ -450,9 +450,9 @@ private fun ChatContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        uiState.sessionCwd?.let { cwd ->
+                        uiState.topBarSubtitle?.let {
                             Text(
-                                text = cwd,
+                                text = it,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall,
@@ -589,6 +589,7 @@ private fun ChatContent(
                     text = uiState.inputText,
                     isSending = uiState.isSending,
                     isWorking = uiState.isWorking,
+                    steers = uiState.sendSteers,
                     attachments = uiState.attachments,
                     modelLabel = uiState.currentModelLabel,
                     modelEffort = uiState.effectiveEffort,

@@ -125,9 +125,24 @@ object Bench {
         call("POST", "/workspaces", JSONObject().put("count", count))
     }
 
-    /** Creates a directory on the server host (a new workspace) and returns its path. */
-    fun createDirectory(name: String): String =
-        JSONObject(call("POST", "/dir", JSONObject().put("name", name))).getString("path")
+    /** Creates a directory on the server host (a new workspace) and returns its path. With
+     * [git], a git repository on branch `main` holding one commit. With [holdCheckout] too,
+     * every checkout in it, the server's worktree setup included, waits until
+     * `createDirectory("<name>-go")`, for 120 s at most. */
+    fun createDirectory(name: String, git: Boolean = false, holdCheckout: Boolean = false): String =
+        JSONObject(
+            call("POST", "/dir", JSONObject().put("name", name).put("git", git).put("holdCheckout", holdCheckout)),
+        ).getString("path")
+
+    /** How many requests of the app the bench has answered so far. */
+    fun answeredCount(): Int = JSONObject(call("GET", "/answered?since=0")).getInt("total")
+
+    /** The app's requests answered since the [since]-th, as "METHOD /path", in the order
+     * their answers ended. */
+    fun answeredSince(since: Int): List<String> {
+        val array = JSONObject(call("GET", "/answered?since=$since")).getJSONArray("answered")
+        return List(array.length()) { array.getString(it) }
+    }
 
     /** From now on the app gets no answer to a [method] request whose path ends with
      * [path]: the server handles it, then the connection is cut. */

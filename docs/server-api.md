@@ -116,10 +116,11 @@ scenarios, 0 failures). Live verification used the end-to-end bench on server
   /api/v1/worktrees` (verified: one item `{path, name, repo_root,
   workspace_id, workspace_name, branch, origin:"product", sessions:[{id,
   title, archived, busy}]}`), `POST /api/v1/worktrees:inspect|remove|lookup`.
-  New error codes in Response envelope. **App impact:** none today. A
-  worktree session made from the web client lists and opens like any other;
-  the app ignores `worktree`. Tickets 234 (start a session in a worktree),
-  235 (recover a failed setup) and 236 (delete a session with its worktree).
+  New error codes in Response envelope. **App impact:** the new-session
+  dialog offers a worktree for a git repository and the chat follows the
+  setup (Sessions → Create, Workspaces → Git branches; ticket 234).
+  Recovering a failed setup and deleting a session with its worktree are
+  tickets 235 and 236.
 - **Agent frame: `missing_model` and `profile_revision`** (commit `f89a339b`;
   WebSocket → Session frames). The app reads `missing_model` (a send on such
   a session first writes the default model); neither client reads
@@ -3807,8 +3808,10 @@ Session object, verified live on 2.8.1 (create/list/get share it):
   "fetch_failed"|"fetch_timeout"|"conflict"|"disk_full"|"create_failed",
   remote_ref?, conflict_files?, timeout_seconds?}}, held_prompt?}`; other
   sessions omit it. Once the setup is `ready`, `cwd` and `environment_cwd`
-  name the worktree while `workspace_root` stays the project root. The app
-  ignores `worktree`.
+  name the worktree while `workspace_root` stays the project root. `branch`
+  and `path` are set as soon as the create step ran, while the setup still
+  reads `running`. The chat reads `branch`, `setup.status` and
+  `held_prompt.prompt_id`.
 - `cwd` is top-level since 2.7.0; `metadata` carries only custom keys (the
   reserved `goal` key is dropped). `activity` is `idle` / `turn` (a
   main-agent turn runs) / `background` (no main turn, but detached tasks or
@@ -3900,7 +3903,8 @@ Session object, verified live on 2.8.1 (create/list/get share it):
 ### Create — `POST /api/v1/sessions`
 
 Body: `{"workspace_root": "<project root>"}`, optional top-level `"title"`
-(what the app sends).
+and, for a session in its own worktree, `"worktree":{"source_branch"}` (what
+the app sends).
 The 2.8.0 field is `workspace_root`; the legacy `{"metadata":{"cwd":…}}` and
 top-level `cwd` spellings are still accepted and derive the same workspace
 (when several are sent they must agree — a mismatch answers `40001`). A
@@ -3957,7 +3961,10 @@ setup step then arrives as a session `updated` frame, and once `ready` the
 session's `cwd` (and `environment_cwd`) is the worktree, on a new branch
 `kimi/<MMDD>-<hex>` under `~/.kimi-code/worktrees/<workspace_id>/` (150 ms on
 the bench). An unknown branch answers `40001`
-`"worktree.source_branch: branch nope does not exist"`. Verbatim:
+`"worktree.source_branch: branch nope does not exist"` (verified again on the
+2.9.0 bench, 2026-12-08). The setup runs `git worktree add`, so a repository's
+`post-checkout` hook runs inside it and the setup waits for the hook (the
+bench holds a setup that way). Verbatim:
 
 ```json
 {"code":0,"msg":"success","data":{"id":"session_4263…","workspace_id":"wd_repo1796359191527_13723c322334","workspace_root":"/path/to/repo","cwd":"/path/to/repo","environment_id":"local","title":"worktree probe","activity":"idle","pending_interaction":"none","archived":false,"worktree":{"setup":{"status":"running","purpose":"create","request":{"source_branch":"main"},"steps":[{"kind":"create","state":"pending","ref":"main","command":"git worktree add --no-track -b kimi/1204-138c ~/.kimi-code/worktrees/wd_repo1796359191527_13723c322334/1204-138c refs/heads/main"}],"commands_ran":0,"started_at":"2026-12-04T04:39:52.236Z"}}}}
@@ -3965,11 +3972,68 @@ the bench). An unknown branch answers `40001`
 
 A prompt sent while the setup runs is **held**: `POST …/prompts` answers
 `status:"queued"`, the session's `worktree.held_prompt` shows `{prompt_id,
-kind:"prompt", created_at, content}`, and the prompt starts its turn once the
-setup is `ready` (verified: the model received it); `held_prompt` then
-disappears. `:abort` on a held prompt withdraws it, and `:fork` of a session
-whose setup runs answers **`40943`** (both source-derived). The app does not
-create worktree sessions.
+kind:"prompt", created_at, content, failure?}`, and the prompt starts its turn
+once the setup is `ready` (verified: the model received it once). Verified on
+the 2.9.0 bench, 2026-12-08:
+
+- **`GET …/prompts` never lists the held prompt** (`{"active":null,"queued":[]}`
+  right after the `queued` answer), and the `session` frame naming it can
+  arrive just before or just after that answer.
+- At release, `held_prompt` stays on the session (the `ready` frames still
+  carry it) until the prompt's turn has started; by then `GET …/prompts`
+  lists it as `active`. The next `session` frame drops `held_prompt`.
+- A **second `POST …/prompts`** while one is held answers **`40943`**
+  `"another prompt is already waiting for this session's worktree setup"`.
+- **`POST …/steer` skips the hold**: with no turn running it answers
+  `status:"running"` and starts a turn at once, in the project root, before
+  the held prompt.
+- `prompts/{id}:abort` on the held prompt answers `{"aborted":true}`; the next
+  `session` frame has no `held_prompt` while the setup goes on.
+- A server restart during the setup leaves it `stopped`
+  (`stopped_step:"create"`) with the prompt still held and no `failure`: a
+  `stopped` setup holds prompts.
+
+Source-derived (`services/worktrees/`):
+
+- `failed` and `stopped` setups hold prompts like a running one; only `ready`
+  and `local` release them.
+- `held_prompt.failure` (`{code, msg}`) is set when the released prompt could
+  not be sent (its dispatch failed, or the server stopped before sending it:
+  "the server stopped before this prompt could be sent; send it again"); the
+  prompt will not run, and `held_prompt` stays until the next prompt.
+- `:fork` of a session whose setup runs answers `40943`.
+
+Frames a connection subscribed to the session receives (verified on the 2.9.0
+bench, 2026-12-08): one `session`/`updated` per setup step change (the step
+`running`, then `done`, then the object with `path` and `branch`), then, at
+`ready`, the server **sends the whole subscription bootstrap again** without a
+new `subscribe` (`task.list`, `agent`, `context`, `goal`, `todo`, an empty
+`turns` page), then the `session`/`updated` frame with `setup.status:"ready"`,
+then the held prompt's turn.
+
+**What the app does.** The new-session dialog reads the branches of the
+workspace whose root the directory field names (Workspaces → Git branches)
+and, for a repository, offers Local or Worktree with the source branch
+(default `head_branch`); it then sends `worktree:{source_branch}` alone; for a
+directory that is not a repository it says so. The chat opened from that
+create knows the setup runs before any read. It takes the session's
+`worktree` from `GET /api/v1/sessions/{id}` at start and after a reconnect
+(one read at a time, a newer one cancelling the older), and from the `session`
+frames about its own session; a frame that arrives while the read is out wins
+over its answer. It reads `branch`, `setup.status`, and `held_prompt`'s
+`prompt_id`, text parts and `failure`.
+
+- While the setup runs, the top bar says "Preparing the worktree…"; a failed
+  or stopped setup says so there instead, and its held prompt no longer shows
+  as waiting. Once `ready`, the top bar shows the branch.
+- The held prompt shows as a bubble from `held_prompt` (a chat opened after
+  the send shows it too), keyed by its prompt id; the queue read keeps it
+  while the setup holds prompts or while `held_prompt` names it, and is read
+  again when `held_prompt` changes away from it or the setup stops running.
+- While the worktree holds prompts, a send goes to `…/prompts`, never to
+  `…/steer`: the server refuses it with `40943`, shown with the draft kept.
+- A `held_prompt` with a `failure` is reported once ("Your message did not
+  run: …"), its bubble goes and its text returns to an empty composer.
 
 ### Get one — `GET /api/v1/sessions/{id}`
 
@@ -4454,6 +4518,29 @@ curl -s -H "Authorization: Bearer <token>" http://127.0.0.1:58627/api/v1/workspa
   (`"implicit"` here — a workspace derived from a cwd), `additional_dirs[]`
   and `created_at`; `session_count` is unchanged. `POST /api/v1/workspaces`
   and `PATCH .../{id}` exist in the same release (out of scope here).
+
+### Git branches — `GET /api/v1/workspaces/{id}/git/branches`
+
+**2.9.0** (verified on the bench, 2026-12-08). Says whether the workspace's
+root is a git repository and lists its local branches. A repository:
+
+```json
+{"code":0,"msg":"success","data":{"is_repo":true,"head_branch":"main","dirty":false,"remotes":[],"branches":[{"name":"kimi/1208-c556","committed_at":"2026-12-08T00:42:47.000Z"},{"name":"main","committed_at":"2026-12-08T00:42:47.000Z"}]}}
+```
+
+A plain directory:
+
+```json
+{"code":0,"msg":"success","data":{"is_repo":false,"dirty":false,"remotes":[],"branches":[]}}
+```
+
+- A worktree session's branch (`kimi/<MMDD>-<hex>`) is listed like any other.
+- Branches with a remote carry `remote_ref`, `remote` and `remote_source`
+  (source-derived; the bench repository has no remote).
+- The route takes a workspace id: a directory the server has no workspace
+  for (no session was ever made there) cannot be asked. `GET
+  /api/v1/workspaces` gives the ids.
+- The app reads `is_repo`, `head_branch` and each branch's `name`.
 
 ### Trust — `GET|POST /api/v1/workspaces/{id}/trust`, `POST .../untrust`
 
@@ -6625,7 +6712,9 @@ repeats it: it does not mark the end of a turn by itself. A `created` or
 pages remain: `updated_at` survives archive and restore, and a fork inherits
 its source's. `workspace`, `invalidated` kind `plugins`,
 `ui_preferences`, `event.capability.changed` and `event.host.changed` are
-ignored.
+ignored. The chat's socket reads the `worktree` of the `session` frames whose
+`session.id` is its own session (Sessions → Create) and ignores the other
+global events.
 
 
 ### Captured round-trips (2.7.2)
@@ -6717,6 +6806,21 @@ protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
 
+- 2026-12-08 on `2.9.0` through the end-to-end bench started by hand, then
+  `SessionsTest`: a worktree session on a repository with one commit,
+  subscribed at once, with a prompt sent at once. The prompt answered
+  `status:"queued"`, `GET …/prompts` answered `{"active":null,"queued":[]}`,
+  and the session's `held_prompt` named it; `session`/`updated` frames
+  followed each setup step, the server re-sent the subscription bootstrap at
+  `ready` (an empty `turns` page included), then ran the prompt, which the
+  model received once. A `post-checkout` hook that waits held the setup at
+  `running` until it returned. `GET …/git/branches` answered for a
+  repository and a plain directory (Workspaces → Git branches); an unknown
+  source branch answered `40001`. Later the same day: a second prompt during the hold
+  answered `40943`, a steer during the hold ran at once in the project root,
+  `held_prompt` stayed on the `ready` frames until the turn started, an
+  abort cleared it, and a server restart left the setup `stopped` with the
+  prompt still held.
 - 2026-12-08 on `2.9.0` through the end-to-end bench started by hand, then
   `ModelTest`: `POST …/profile {"agent_config":{…}}` with `model`,
   `thinking`, `swarm_mode`, `permission_mode` one at a time (answers and
