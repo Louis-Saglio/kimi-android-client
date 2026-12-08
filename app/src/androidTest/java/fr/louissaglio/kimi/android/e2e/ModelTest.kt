@@ -132,6 +132,51 @@ class ModelTest : E2eTest() {
         waitForDescription("Model: Testkit Thinking", substring = true)
     }
 
+    @Test
+    fun aPickReachesTheSessionBeforeAnyMessage() {
+        val id = openNewSession()
+
+        openModelSheet()
+        compose.onAllNodes(hasText("Testkit Thinking") and hasClickAction()).onFirst().performClick()
+        waitForDescription("Model: Testkit Thinking", substring = true)
+        openModelSheet()
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasText("high") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasText("high") and hasClickAction()).onFirst().performClick()
+        compose.waitForIdle()
+        pressBack()
+        waitForDescription("effort high", substring = true)
+        App.openSessionList()
+
+        // Read as another client opening the session would, while no prompt was sent.
+        val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
+        var settings = Bench.agentSettings(id)
+        while ((settings.model != "testkit-think" || settings.thinking != "high") && SystemClock.elapsedRealtime() < deadline) {
+            Thread.sleep(200)
+            settings = Bench.agentSettings(id)
+        }
+        assertEquals("testkit-think", settings.model)
+        assertEquals("high", settings.thinking)
+    }
+
+    @Test
+    fun aPickTheServerNeverGetsGoesBackToTheSessionsModel() {
+        val id = openNewSession()
+
+        openModelSheet()
+        Bench.refuseRequests("POST", "/sessions/$id/profile")
+        try {
+            compose.onAllNodes(hasText("Testkit Thinking") and hasClickAction()).onFirst().performClick()
+            waitForText("Could not change the model")
+        } finally {
+            Bench.passAnswers()
+        }
+
+        waitForDescription("Model: testkit-model", substring = true)
+        assertEquals("testkit", Bench.agentSettings(id).model)
+    }
+
     /** The server keeps the session's alias after it left the config and warns on every
      * subscribe; a prompt naming the alias would be refused. */
     @Test

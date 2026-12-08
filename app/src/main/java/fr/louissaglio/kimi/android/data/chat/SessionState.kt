@@ -38,8 +38,10 @@ data class AgentState(
     val tasks: Map<String, TaskState> = emptyMap(),
 )
 
-/** The `agent` frame. [model] and [thinking] are null when the frame names none (a
- * model-less session). */
+/** The `agent` frame. [model] and [thinking] are null when the frame names none: a
+ * model-less session, or one whose model alias left the server's config, which
+ * [missingModel] then names. A prompt on such a session fails until a model is
+ * written. */
 data class AgentStatus(
     val running: Boolean,
     val compacting: Boolean,
@@ -47,6 +49,7 @@ data class AgentStatus(
     val thinking: String?,
     val permissionMode: String?,
     val swarmMode: Boolean?,
+    val missingModel: String?,
 )
 
 /** Context window fill of a session: used tokens out of the model's maximum. */
@@ -68,10 +71,4 @@ data class SessionNotice(
     val code: String? = null,
 ) {
     enum class Level { Info, Warning, Error }
-
-    /** The session's model alias the server's config no longer has, named by the main
-     * agent's subscribe-time warning. A prompt naming it is refused; one naming no
-     * model runs on the default. */
-    val removedModel: String?
-        get() = title.takeIf { agentId == MAIN_AGENT_ID && code == "model.not_configured" }
 }

@@ -15,7 +15,7 @@ class ChatRepository @Inject constructor(
     private val fileHistory: FileHistoryApi,
     private val promptQueue: PromptQueueApi,
     private val models: ModelsRepository,
-    private val prefs: SessionPrefsStore,
+    private val profile: SessionProfileWriter,
     private val socket: SessionSocket,
     private val activity: SessionActivityStore,
 ) {
@@ -33,82 +33,28 @@ class ChatRepository @Inject constructor(
         bytes: ByteArray,
     ): Result<FileMeta> = chatApi.uploadFile(settings, name, mediaType, bytes)
 
-    /** Reads the session's picks now: every send of the returned request carries them. */
-    suspend fun newPrompt(
-        settings: ServerSettings,
-        sessionId: String,
-        text: String,
-        attachments: List<FileMeta>,
-        swarmMode: Boolean,
-    ): PromptRequest {
-        val model = promptModel(settings, sessionId)
-        return PromptRequest(
-            promptId = PromptRequest.newPromptId(),
-            text = text,
-            attachments = attachments,
-            model = model,
-            thinking = promptThinking(settings, sessionId, model),
-            permissionMode = promptPermissionMode(sessionId),
-            swarmMode = swarmMode,
-        )
-    }
+    fun newPrompt(text: String, attachments: List<FileMeta>): PromptRequest =
+        PromptRequest(promptId = PromptRequest.newPromptId(), text = text, attachments = attachments)
 
     /** The response only acknowledges the prompt; the message and the reply arrive over
-     * the WebSocket. */
-    suspend fun sendPrompt(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> =
-        chatApi.postPrompt(settings, sessionId, request)
-            .onSuccess { onSent(sessionId, it) }
-
-    suspend fun steer(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> =
-        chatApi.postDirectSteer(settings, sessionId, request)
-            .onSuccess { onSent(sessionId, it) }
-
-    /** A queued prompt still carries the picks it was posted with when it starts. */
-    private fun onSent(sessionId: String, sent: SentPrompt) {
-        activity.record(sessionId)
-        if (sent.status != SentPrompt.Status.Refused) prefs.markPicksSent(sessionId)
+     * the WebSocket. Posted once the picks made before it are applied. */
+    suspend fun sendPrompt(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> {
+        profile.awaitWrites(sessionId)
+        return chatApi.postPrompt(settings, sessionId, request)
+            .onSuccess { activity.record(sessionId) }
     }
 
-    private suspend fun promptModel(settings: ServerSettings, sessionId: String): String? =
-        prefs.model(sessionId) ?: models.defaultModel(settings)
-
-    /** Drops a stored effort the effective [model] does not support (e.g. after a model
-     * switch); null sends no `thinking` field and the server default applies. */
-    private suspend fun promptThinking(settings: ServerSettings, sessionId: String, model: String?): String? {
-        val effort = prefs.effort(sessionId) ?: return null
-        val supportEfforts = models.cachedSupportEfforts(settings, model) ?: return null
-        return effort.takeIf { it in supportEfforts }
+    /** Posted once the picks made before it are applied. */
+    suspend fun steer(settings: ServerSettings, sessionId: String, request: PromptRequest): Result<SentPrompt> {
+        profile.awaitWrites(sessionId)
+        return chatApi.postDirectSteer(settings, sessionId, request)
+            .onSuccess { activity.record(sessionId) }
     }
 
-    /** The per-prompt stamp binds the session for its remaining turns, so a stored pick
-     * self-heals on every send. Null follows the server. */
-    private suspend fun promptPermissionMode(sessionId: String): String? =
-        prefs.permission(sessionId)
-
-    /** Null when the session follows the server default. */
-    suspend fun getSessionModel(sessionId: String): String? = prefs.model(sessionId)
-
-    /** The value the server reports for the session. */
-    fun setSessionModel(sessionId: String, model: String) = prefs.setModel(sessionId, model)
-
-    /** The server's reports do not replace a pick until an accepted prompt carries it. */
-    fun pickSessionModel(sessionId: String, model: String) = prefs.pickModel(sessionId, model)
-
-    /** Null when the session follows the server default. */
-    suspend fun getSessionEffort(sessionId: String): String? = prefs.effort(sessionId)
-
-    /** The value the server reports for the session. */
-    fun setSessionEffort(sessionId: String, effort: String) = prefs.setEffort(sessionId, effort)
-
-    /** The server's reports do not replace a pick until an accepted prompt carries it. */
-    fun pickSessionEffort(sessionId: String, effort: String) = prefs.pickEffort(sessionId, effort)
-
-    suspend fun getUnsentPicks(sessionId: String): UnsentPicks = prefs.unsentPicks(sessionId)
-
-    /** Null when the session follows the server. */
-    suspend fun getSessionPermission(sessionId: String): String? = prefs.permission(sessionId)
-
-    fun setSessionPermission(sessionId: String, permission: String) = prefs.setPermission(sessionId, permission)
+    /** Applies [pick] to the session at once; [settings] is read when the write goes
+     * out. See [SessionProfileWriter.write]. */
+    suspend fun writePick(sessionId: String, pick: ProfilePick, settings: suspend () -> ServerSettings): Result<Unit> =
+        profile.write(sessionId, pick, settings)
 
     suspend fun getModels(settings: ServerSettings): Result<List<ServerModel>> = models.models(settings)
 

@@ -4,7 +4,6 @@ import fr.louissaglio.kimi.android.data.DataError
 import fr.louissaglio.kimi.android.data.network.ApiClient
 import fr.louissaglio.kimi.android.data.network.Envelope
 import fr.louissaglio.kimi.android.data.network.toAckResult
-import fr.louissaglio.kimi.android.data.network.toNullableResult
 import fr.louissaglio.kimi.android.data.network.toResult
 import fr.louissaglio.kimi.android.data.settings.ServerSettings
 import javax.inject.Inject
@@ -137,10 +136,6 @@ class ChatApi @Inject constructor(
                     }
                 }
             }
-            if (request.model != null) put("model", request.model)
-            if (request.thinking != null) put("thinking", request.thinking)
-            if (request.permissionMode != null) put("permission_mode", request.permissionMode)
-            put("swarm_mode", request.swarmMode)
         }
         return api.post(settings, path, body, readTimeout) { responseBody ->
             api.json.decodeFromString<Envelope<PromptData>>(responseBody).toResult().map { data ->

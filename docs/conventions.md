@@ -47,16 +47,16 @@ Everything is in `app/src/main/java/fr/louissaglio/kimi/android/`:
 - **Dispatchers.** A ViewModel or chat collaborator that moves CPU work off the
   main thread takes the injected `@DefaultDispatcher`; blocking I/O runs on
   `Dispatchers.IO`. Work
-  that must outlive a screen (socket connections, preference writes) runs on
-  `@ApplicationScope`.
+  that must outlive a screen (socket connections, preference writes, the
+  composer's picks) runs on `@ApplicationScope`.
 - **Platform files.** `AttachmentStore` owns content-resolver reads (capped at
   `MAX_PICK_BYTES`, 256 MiB), cache writes and FileProvider URIs. Composables
   never touch `ContentResolver` or `File`.
 
 `ChatRepository` is the chat's facade and error boundary. It delegates to
 `ChatApi` (prompts, turn control, interactions, compaction, files),
-`FileHistoryApi`, `PromptQueueApi`, `ModelsRepository`, `SessionPrefsStore` and
-`SessionSocket`, and records successful sends in `SessionActivityStore`. New chat
+`FileHistoryApi`, `PromptQueueApi`, `ModelsRepository`, `SessionProfileWriter`
+(the composer's picks) and `SessionSocket`, and records successful sends in `SessionActivityStore`. New chat
 routes go into one of those collaborators, not into the facade.
 
 ## The session socket
@@ -119,9 +119,7 @@ failure, the pending approvals and questions, and one `AgentState` per agent.
 - **Events.** `notice` frames and the completed compaction item an
   `item.ended` frame brings are replay-less flows (`observeNotices`,
   `observeCompactions`): a page never emits a compaction event, and a failed
-  compaction emits none. A main-agent `model.not_configured` notice
-  makes the socket clear the session's stored model when it is the alias the
-  notice names (`SessionPrefsStore.clearModel`), since nothing may be observing.
+  compaction emits none.
 
 ### Tasks over the socket
 
@@ -217,23 +215,35 @@ ids. The sub-agent and swarm pages throttle the same way.
   `details.holder.clientDisplayName` (else the server message) and offers the
   takeover (`sessions/{id}:takeover`) only on a second consecutive 40931. 40932
   `SESSION_STALE` posts `:reload` and asks the user to retry.
-- Every prompt and steer carries `swarm_mode`, `true` or `false`: an omitted
-  field leaves the server's mode unchanged.
+- A prompt or steer carries its id and content only. It is posted once the
+  picks made before it are applied (`SessionProfileWriter.awaitWrites`), so it
+  runs with them.
 
 ### Model, effort, permission mode and swarm mode
 
-`SessionPicks` owns the composer's selectors. A pick reaches the server only with
-the next prompt; until that send succeeds, the `agent` frame still describes the
-previous prompt and must not overwrite the pick.
+`SessionPicks` owns the composer's selectors. A pick is written to the session's
+main agent when it is made (`POST …/profile {"agent_config":{…}}`, one field per
+write), as the web client does, and every client sees it at once; the prompt body
+carries none of them. The `agent` frame is the source of truth for all four
+settings; nothing is stored on the device.
 
-- **Model and effort** live in `SessionPrefsStore`. The `agent` frame's model and
-  thinking are written through to it, so the chip and the send path follow
-  bindings made from any client. A local pick is stored with an "unsent" mark
-  (`pickModel`/`pickEffort`) that the repository clears once a prompt carrying
-  it is accepted, so the pick wins over server reports across visits of the
-  chat. The store's writes run on the application scope, so a pick made just
-  before leaving the chat lands, and reads and writes take one fair mutex, so a
-  read sees every write made before it.
+- **Writes.** `SessionProfileWriter` runs each write on the application scope, so
+  a pick made just before leaving the chat lands. A session's writes go out one
+  at a time in the order they were made (one fair mutex per session), and a send
+  waits for the writes made before it. `SessionPicks.write` launches undispatched,
+  so the write is queued before the pick returns.
+- **Shown value.** A pick shows at once. While writes of a setting are
+  unanswered, the `agent` frame's value for that setting is not shown, since it
+  can predate the write; the other settings still follow the frame. A success
+  keeps the pick shown (its frame can come before or after the answer). A failure
+  shows "Could not change the …" (`Effect.PickFailed`) and, once no other write
+  of that setting is out, returns the selector to the frame's last value. A pick
+  made while a turn runs does not change that turn's model: it applies from the
+  next turn.
+- **Missing model.** A frame without `model` shows the server's default model on
+  the chip. When `missing_model` names the alias (it left the server's config),
+  the server refuses prompts until a model is written: the next send first writes
+  the default model (`bindDefaultIfModelMissing`), and the send waits for it.
 - **Switch gates.** `onModelPicked`/`onEffortPicked` consult the two cloud
   client configs fetched with the model data (`model_switch_confirm`,
   `effort_switch_confirm`; `SwitchConfirm.firstMatch` over `SessionAge`). A
@@ -241,12 +251,6 @@ previous prompt and must not overwrite the pick.
   `pendingEffortSwitch`); only Continue commits. No config, an unknown alias, a
   working chat or the same value commits at once. The effort sheet shows the
   effort's description for the managed Kimi provider's models only.
-- **Permission mode** is a stored pick, never written through: the server always
-  reports a mode and a stored mode is stamped on every prompt
-  (`permission_mode`), so writing reports through would pin the first value
-  seen. The chip shows the stored pick, else the `agent` frame's mode.
-- **Swarm mode** is not stored at all: `UiState.swarmMode` follows the `agent`
-  frame unless a toggle not yet sent is in force.
 
 ### Feature collaborators
 

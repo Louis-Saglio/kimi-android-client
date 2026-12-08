@@ -172,12 +172,11 @@ class ChatViewModel @Inject constructor(
         val modelAliases: Map<String, String> = emptyMap(),
         /** Thinking effort → its English description; empty when unknown. */
         val effortDescriptions: Map<String, String> = emptyMap(),
-        /** Nothing is persisted until Continue. */
+        /** Nothing is written until Continue. */
         val pendingModelSwitch: PendingSwitch? = null,
         val pendingEffortSwitch: PendingSwitch? = null,
-        /** The local pick, else the server's report; null hides the permission chip. */
+        /** Null hides the permission chip. */
         val sessionPermission: String? = null,
-        /** Every prompt carries it as `swarm_mode`. */
         val swarmMode: Boolean = false,
         /** Null until the server reports a fill with a known limit. */
         val contextUsage: ContextUsage? = null,
@@ -289,6 +288,9 @@ class ChatViewModel @Inject constructor(
         /** The server's message (40940 nothing to continue, 40901 busy); the footer
          * still offers Continue. */
         data class ContinueFailed(override val message: String) : Effect
+
+        /** A pick's write failed; the selector is back on the server's value. */
+        data class PickFailed(override val message: String) : Effect
 
         /** The queued bubble stays. */
         data class CancelQueuedFailed(override val message: String) : Effect
@@ -407,6 +409,7 @@ class ChatViewModel @Inject constructor(
         sessionId = sessionId,
         state = { uiState.value },
         updateState = { transform -> uiState.update(transform) },
+        sendEffect = { effect -> _effects.send(effect) },
     )
 
     private val sendRecovery = SendFailureRecovery(
@@ -491,7 +494,6 @@ class ChatViewModel @Inject constructor(
         }
         // Also covers a process-death restore, which lands here without a list tap.
         viewModelScope.launch { unreadStore.clear(settingsRepository.current().serverUrl, sessionId) }
-        picks.seedStoredPermission()
         refreshSessionInfo()
         picks.loadModels()
     }
@@ -518,10 +520,7 @@ class ChatViewModel @Inject constructor(
                 when {
                     notice.agentId != MAIN_AGENT_ID -> Unit
                     notice.code == COMPACTION_CANCELLED_NOTICE -> _effects.send(Effect.CompactionFailed(notice.title))
-                    else -> {
-                        notice.removedModel?.let(picks::onModelRemoved)
-                        uiState.update { it.copy(notice = notice) }
-                    }
+                    else -> uiState.update { it.copy(notice = notice) }
                 }
             }
         }
@@ -593,7 +592,6 @@ class ChatViewModel @Inject constructor(
         if (waiting != null && waiting.prompt.request.promptId in carried) {
             pendingSteer = null
             unsent = null
-            picks.onPromptSent(waiting.prompt.request.swarmMode)
             sendRecovery.onSendSucceeded()
             uiState.update { it.copy(isSending = false) }
             return
@@ -609,7 +607,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private suspend fun onAgentStatus(status: AgentStatus?) {
+    private fun onAgentStatus(status: AgentStatus?) {
         if (status == null) return
         compacting.value = status.compacting
         uiState.update {
@@ -618,9 +616,7 @@ class ChatViewModel @Inject constructor(
                 isCompacting = status.compacting,
             )
         }
-        if (status.model != null || status.thinking != null) picks.onServerModel(status.model, status.thinking)
-        status.permissionMode?.let { picks.onServerPermission(it) }
-        status.swarmMode?.let(picks::onServerSwarmMode)
+        picks.onServerStatus(status)
     }
 
     /** The working state, the retry line and the running tool, from the running turn
@@ -773,12 +769,13 @@ class ChatViewModel @Inject constructor(
         val text = state.inputText.trim()
         if ((text.isEmpty() && state.attachments.isEmpty()) || state.isSending) return
         uiState.update { it.copy(isSending = true) }
+        picks.bindDefaultIfModelMissing()
         viewModelScope.launch {
             val settings = settingsRepository.current()
             val attachmentIds = state.attachments.map { it.localId }
             val prompt = unsent?.takeIf { it.text == text && it.attachmentIds == attachmentIds } ?: run {
                 val uploaded = attachments.uploadAll(settings, state.attachments) ?: return@launch
-                val request = chatRepository.newPrompt(settings, sessionId, text, uploaded, uiState.value.swarmMode)
+                val request = chatRepository.newPrompt(text, uploaded)
                 UnsentPrompt(text, attachmentIds, steer = state.isWorking, request)
             }
             unsent = prompt
@@ -796,7 +793,6 @@ class ChatViewModel @Inject constructor(
                     _effects.send(Effect.SendFailed(PROMPT_REFUSED_MESSAGE))
                     return@onSuccess
                 }
-                picks.onPromptSent(request.swarmMode)
                 sendRecovery.onSendSucceeded()
                 // The turn and its user message can arrive before this answer, and a
                 // queue read can have listed the prompt before a repeat's answer.
@@ -839,7 +835,6 @@ class ChatViewModel @Inject constructor(
                     return@onSuccess
                 }
                 unsent = null
-                picks.onPromptSent(request.swarmMode)
                 sendRecovery.onSendSucceeded()
                 echoes.update { current ->
                     current.map { if (it.promptId == request.promptId) it.copy(row = it.row.copy(steerWaiting = false)) else it }

@@ -75,12 +75,6 @@ class ModelsRepository @Inject constructor(
         return result
     }
 
-    /** Reads the cache only: the send path must not block on a models fetch. */
-    fun cachedSupportEfforts(settings: ServerSettings, model: String?): List<String>? {
-        val models = cachedModels?.takeIf { it.first == api.baseUrl(settings) }?.second ?: return null
-        return models.firstOrNull { it.model == model }?.supportEfforts
-    }
-
     /** Not cached: the server re-reads the cloud value per request. Null means no
      * confirmation gate. */
     suspend fun modelSwitchConfirm(settings: ServerSettings): Result<SwitchConfirm?> =

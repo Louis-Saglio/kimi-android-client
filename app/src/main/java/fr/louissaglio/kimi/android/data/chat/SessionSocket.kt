@@ -69,7 +69,6 @@ class SessionSocket @Inject constructor(
     private val json: Json,
     private val mapper: ChatMessageMapper,
     private val conversations: ConversationMapper,
-    private val prefs: SessionPrefsStore,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
     // The read timeout stays disabled so an idle stream is not cut (the shared client
@@ -665,9 +664,6 @@ class SessionSocket @Inject constructor(
             }
             "notice" -> decodeFlat<NoticeFrame>(frame.type, text)?.let { dto ->
                 val notice = conversations.toDomain(dto)
-                // Cleared here, not by a screen: the notice is not sent again while the
-                // connection lasts, and nothing may be observing it.
-                notice.removedModel?.let { prefs.clearModel(sessionId, it) }
                 session.notices.tryEmit(notice)
             }
             // `status` reads `idle` between two chained turns and while only detached work runs.
@@ -681,6 +677,7 @@ class SessionSocket @Inject constructor(
                             thinking = agent.thinking?.takeIf { thinking -> thinking.isNotBlank() },
                             permissionMode = agent.permissionMode?.takeIf { mode -> mode.isNotBlank() },
                             swarmMode = agent.swarmMode,
+                            missingModel = agent.missingModel?.takeIf { model -> model.isNotBlank() },
                         ),
                     )
                 }

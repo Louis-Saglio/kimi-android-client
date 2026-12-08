@@ -129,6 +129,7 @@ data class AgentStateFrame(
     val thinking: String? = null,
     @SerialName("permission_mode") val permissionMode: String? = null,
     @SerialName("swarm_mode") val swarmMode: Boolean? = null,
+    @SerialName("missing_model") val missingModel: String? = null,
 )
 
 /** A null or `0` [maxContextTokens] means an unknown limit. */

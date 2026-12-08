@@ -74,6 +74,19 @@ object Bench {
         call("POST", "/session/$sessionId/compact", JSONObject())
     }
 
+    /** The main agent's settings as another client opening [sessionId] reads them. */
+    data class AgentSettings(val model: String?, val thinking: String?, val permissionMode: String?, val swarmMode: Boolean?)
+
+    fun agentSettings(sessionId: String): AgentSettings {
+        val o = JSONObject(call("GET", "/session/$sessionId/agent"))
+        return AgentSettings(
+            model = o.optString("model").takeIf { !o.isNull("model") },
+            thinking = o.optString("thinking").takeIf { !o.isNull("thinking") },
+            permissionMode = o.optString("permissionMode").takeIf { !o.isNull("permissionMode") },
+            swarmMode = if (o.isNull("swarmMode")) null else o.getBoolean("swarmMode"),
+        )
+    }
+
     /** Blocks until [sessionId] waits for an approval; returns its interaction id. */
     fun awaitApproval(sessionId: String): String =
         JSONObject(call("GET", "/session/$sessionId/approval")).getString("interactionId")

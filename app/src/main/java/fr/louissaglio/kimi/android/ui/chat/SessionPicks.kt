@@ -1,15 +1,21 @@
 package fr.louissaglio.kimi.android.ui.chat
 
+import fr.louissaglio.kimi.android.data.chat.AgentStatus
 import fr.louissaglio.kimi.android.data.chat.ChatRepository
 import fr.louissaglio.kimi.android.data.chat.EffortSwitchConfig
+import fr.louissaglio.kimi.android.data.chat.ProfilePick
 import fr.louissaglio.kimi.android.data.chat.SessionAge
 import fr.louissaglio.kimi.android.data.chat.SwitchConfirm
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
+import fr.louissaglio.kimi.android.data.toUserMessage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
-/** A pick reaches the server only with the next prompt; until that send succeeds, the
- * `agent` frame still describes the previous prompt and must not overwrite the pick. */
+/** A pick is written to the session when it is made; the `agent` frame is the source of
+ * truth. While a pick's write is out, the frame's value for that setting is not shown
+ * (it can predate the write); a failed write shows the error, and the selector returns
+ * to the value the server reported last. */
 internal class SessionPicks(
     private val scope: () -> CoroutineScope,
     private val chatRepository: ChatRepository,
@@ -17,19 +23,20 @@ internal class SessionPicks(
     private val sessionId: String,
     private val state: () -> ChatViewModel.UiState,
     private val updateState: ((ChatViewModel.UiState) -> ChatViewModel.UiState) -> Unit,
+    private val sendEffect: suspend (ChatViewModel.Effect) -> Unit,
 ) {
 
-    private var pendingModelPick = false
-    private var pendingEffortPick = false
+    private enum class Setting(val label: String) {
+        Model("model"),
+        Effort("thinking effort"),
+        Permission("permission mode"),
+        Swarm("swarm mode"),
+    }
 
-    private var pendingPermissionPick = false
+    /** Writes not answered yet, by setting. */
+    private val writesOut = IntArray(Setting.entries.size)
 
-    /** Not persisted: after a recreation the `agent` frame mirrors the server. */
-    private var pendingSwarmPick = false
-
-    /** A store read that started before the data layer cleared this alias may still
-     * return it. */
-    private var removedModel: String? = null
+    private var reported: AgentStatus? = null
 
     /** Null means no gate, including after a fetch failure. */
     private var modelSwitchConfirm: SwitchConfirm? = null
@@ -50,30 +57,17 @@ internal class SessionPicks(
             chatRepository.getModels(settings)
                 .onSuccess { models ->
                     val serverDefaultModel = chatRepository.getDefaultModel(settings)
-                    val storedModel = chatRepository.getSessionModel(sessionId)
-                    val storedEffort = chatRepository.getSessionEffort(sessionId)
                     updateState {
                         it.copy(
                             availableModels = models,
                             modelsAvailable = true,
                             serverDefaultModel = serverDefaultModel,
-                            // A server sync may have landed while the models fetch was
-                            // in flight; its value is newer than this store read.
-                            sessionModel = it.sessionModel ?: storedModel?.takeIf { stored -> stored != removedModel },
-                            sessionEffort = it.sessionEffort ?: storedEffort,
                         )
                     }
                 }
                 .onFailure {
                     updateState { it.copy(modelsAvailable = false) }
                 }
-        }
-    }
-
-    fun seedStoredPermission() {
-        scope().launch {
-            val stored = chatRepository.getSessionPermission(sessionId)
-            if (stored != null) updateState { it.copy(sessionPermission = stored) }
         }
     }
 
@@ -153,76 +147,65 @@ internal class SessionPicks(
     }
 
     fun onPermissionModeSelected(mode: PermissionMode) {
-        pendingPermissionPick = true
-        updateState { it.copy(sessionPermission = mode.wire) }
-        chatRepository.setSessionPermission(sessionId, mode.wire)
+        write(Setting.Permission, ProfilePick.Permission(mode.wire)) { it.copy(sessionPermission = mode.wire) }
     }
 
-    /** Nothing is persisted: the next prompt carries the value as `swarm_mode`. */
     fun onSwarmModeToggled() {
-        pendingSwarmPick = true
-        updateState { it.copy(swarmMode = !it.swarmMode) }
+        val on = !state().swarmMode
+        write(Setting.Swarm, ProfilePick.Swarm(on)) { it.copy(swarmMode = on) }
     }
 
-    /** A swarm toggle made while the prompt POST was in flight is still unsent. */
-    fun onPromptSent(sentSwarmMode: Boolean) {
-        pendingModelPick = false
-        pendingEffortPick = false
-        pendingPermissionPick = false
-        if (state().swarmMode == sentSwarmMode) pendingSwarmPick = false
+    /** A null model or thinking shows the server default on the chip. */
+    fun onServerStatus(status: AgentStatus) {
+        reported = status
+        showReported()
     }
 
-    /** Written through to the store so bindings made from any client reach the send
-     * path. Null means the server said nothing (fresh session). The stored marks keep a
-     * pick made in an earlier visit of the chat; the in-memory flags one made while the
-     * marks were read. */
-    suspend fun onServerModel(model: String?, effort: String?) {
-        val unsent = chatRepository.getUnsentPicks(sessionId)
-        if (model != null && !pendingModelPick && !unsent.model) {
-            updateState { it.copy(sessionModel = model) }
-            chatRepository.setSessionModel(sessionId, model)
+    /** A session whose model left the server's config shows the default model, and
+     * runs on it from the next send: the server refuses a prompt until a model is
+     * written. Call it before the send, which waits for the write. */
+    fun bindDefaultIfModelMissing() {
+        val default = state().serverDefaultModel ?: return
+        if (reported?.missingModel != null && !isOut(Setting.Model)) selectModel(default)
+    }
+
+    private fun showReported() {
+        val status = reported ?: return
+        updateState {
+            it.copy(
+                sessionModel = if (isOut(Setting.Model)) it.sessionModel else status.model,
+                sessionEffort = if (isOut(Setting.Effort)) it.sessionEffort else status.thinking,
+                sessionPermission = status.permissionMode
+                    ?.takeUnless { isOut(Setting.Permission) } ?: it.sessionPermission,
+                swarmMode = status.swarmMode?.takeUnless { isOut(Setting.Swarm) } ?: it.swarmMode,
+            )
         }
-        if (effort != null && !pendingEffortPick && !unsent.effort) {
-            updateState { it.copy(sessionEffort = effort) }
-            chatRepository.setSessionEffort(sessionId, effort)
-        }
-    }
-
-    /** The data layer has already dropped the stored [model]; the chip falls back to
-     * the server default. */
-    fun onModelRemoved(model: String) {
-        removedModel = model
-        if (state().sessionModel != model) return
-        pendingModelPick = false
-        updateState { it.copy(sessionModel = null) }
-    }
-
-    /** Never written through: the server always reports a mode, and a stored mode is
-     * stamped on every prompt, so it would pin the first value seen. The store read
-     * keeps a pick made before a recreation. */
-    suspend fun onServerPermission(permission: String?) {
-        val storedPick = chatRepository.getSessionPermission(sessionId)
-        if (permission != null && !pendingPermissionPick && storedPick == null) {
-            updateState { it.copy(sessionPermission = permission) }
-        }
-    }
-
-    fun onServerSwarmMode(swarmMode: Boolean) {
-        if (!pendingSwarmPick) updateState { it.copy(swarmMode = swarmMode) }
     }
 
     private fun selectModel(model: String) {
-        pendingModelPick = true
-        removedModel = null
-        updateState { it.copy(sessionModel = model) }
-        chatRepository.pickSessionModel(sessionId, model)
+        write(Setting.Model, ProfilePick.Model(model)) { it.copy(sessionModel = model) }
     }
 
     private fun selectEffort(effort: String) {
-        pendingEffortPick = true
-        updateState { it.copy(sessionEffort = effort) }
-        chatRepository.pickSessionEffort(sessionId, effort)
+        write(Setting.Effort, ProfilePick.Effort(effort)) { it.copy(sessionEffort = effort) }
     }
+
+    /** Undispatched, the write is queued before this returns, ahead of any later send. */
+    private fun write(setting: Setting, pick: ProfilePick, show: (ChatViewModel.UiState) -> ChatViewModel.UiState) {
+        writesOut[setting.ordinal]++
+        updateState(show)
+        scope().launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = chatRepository.writePick(sessionId, pick, settingsRepository::current)
+            writesOut[setting.ordinal]--
+            result.onFailure { error ->
+                sendEffect(ChatViewModel.Effect.PickFailed("Could not change the ${setting.label}: ${error.toUserMessage()}"))
+            }
+            // A success keeps the pick shown: its frame may still be on its way.
+            if (result.isFailure && !isOut(setting)) showReported()
+        }
+    }
+
+    private fun isOut(setting: Setting): Boolean = writesOut[setting.ordinal] > 0
 
     /** The gate only runs while idle, so no optimistic echo is pending here. */
     private fun sessionAge(): SessionAge =

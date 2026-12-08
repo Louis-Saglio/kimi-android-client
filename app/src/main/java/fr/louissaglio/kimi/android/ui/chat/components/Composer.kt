@@ -66,7 +66,7 @@ internal fun ChatInputBar(
     modelLabel: String?,
     /** Null on effort-less models. */
     modelEffort: String?,
-    /** Null until the `agent` frame or a stored pick lands. */
+    /** Null until the `agent` frame lands. */
     permissionMode: PermissionMode?,
     swarmMode: Boolean,
     contextUsage: ContextUsage?,

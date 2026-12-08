@@ -121,8 +121,9 @@ scenarios, 0 failures). Live verification used the end-to-end bench on server
   the app ignores `worktree`. Tickets 234 (start a session in a worktree),
   235 (recover a failed setup) and 236 (delete a session with its worktree).
 - **Agent frame: `missing_model` and `profile_revision`** (commit `f89a339b`;
-  WebSocket → Session frames). The web client reads neither, nor does the
-  app.
+  WebSocket → Session frames). The app reads `missing_model` (a send on such
+  a session first writes the default model); neither client reads
+  `profile_revision`.
 - **Prompt body: per-prompt settings deprecated** (commit `f89a339b`). The
   published schema marks `model`, `thinking`, `permission_mode`, `plan_mode`,
   `swarm_mode`, `goal_objective` and `goal_control` of `POST …/prompts` and
@@ -130,7 +131,8 @@ scenarios, 0 failures). Live verification used the end-to-end bench on server
   model, effort, permission and swarm scenarios pass). The web client's main
   composer sends none of them (only `prompt_id`, `content`, `metadata`,
   `skills`; its side chat still does) and writes picks through `POST
-  …/profile`. The app stamps them on every prompt: ticket 237.
+  …/profile`. **App impact:** the app sends none of them either and writes
+  each pick through `POST …/profile` when it is made (ticket 237).
 - **Errors carry `provider_error_code`** (source). The error object of turns,
   turn pages and the failed-compaction item gained an optional
   `provider_error_code` (the provider's own code).
@@ -3530,8 +3532,9 @@ unchanged from 0.29.2):
 }
 ```
 
-- `model` is the id to send as the per-prompt `"model"` field
-  (`POST /api/v1/sessions/{id}/prompts`).
+- `model` is the id to write as `agent_config.model` (`POST
+  /api/v1/sessions/{id}/profile`; the deprecated per-prompt `"model"` field
+  takes it too).
 - `support_efforts` / `default_effort` are present only on models with
   thinking-effort levels (K3 on 0.29.0); absent elsewhere. The values are the
   accepted per-prompt `"thinking"` strings (plus `"off"` — see
@@ -4285,9 +4288,28 @@ idle).
 
 ### Session profile — `POST /api/v1/sessions/{id}/profile`
 
-Writes session-level agent config — the per-session permission-mode override
-the chat permission-mode picker writes through as
-`agent_config.permission_mode`. Verified live on 2.7.2 (2026-11-20).
+Writes session-level agent config: `title`, `metadata`, and `agent_config`
+with any of `model`, `thinking`, `permission_mode`, `plan_mode`,
+`swarm_mode`, `tower_mode` (+ `tower_base`), `goal_objective`,
+`goal_control`. The settings apply to the main agent at once and persist.
+Verified live on 2.7.2 (2026-11-20) and on 2.9.0 (2026-12-08).
+
+- **Who uses it.** The web client's composer writes each pick here when it is
+  made (`{model, thinking?}`, `{permission_mode}`, `{swarm_mode, tower_mode?}`,
+  `{plan_mode}`), one write at a time per session, and waits for them before a
+  send. The app does the same for the model, the effort, the permission mode
+  and swarm mode (one field per write); `title` writes are the bench's.
+- **2.9.0 bench (2026-12-08):** each write answered `code:0` with `agent`
+  carrying the new value and a higher `profile_revision`, and the `agent`
+  frame with the same values reached a subscriber before the HTTP answer. A
+  model with no efforts reset `thinking` to `"off"`; picking the thinking
+  model kept `"off"`. An unknown model answers `40001` `Model "nope" is not
+  configured in config.toml.`; an unsupported effort `40001` `Thinking effort
+  "bogus" is not supported by model "testkit-think". Supported efforts: off,
+  low, high.` (no frame for either). A model write while a turn runs answers
+  at once (`status:"running"`) and leaves that turn on its model: its next
+  model request still used the old one. `{}` changes nothing and answers the
+  current `{session, agent}`.
 
 ```bash
 curl -s -X POST 'http://127.0.0.1:58627/api/v1/sessions/session_ff2d15fc-.../profile' \
@@ -5057,8 +5079,7 @@ curl -s -X POST http://127.0.0.1:58627/api/v1/sessions/<session>/prompts \
   An empty `prompt_id` answers `40001`. (2.8.1 source, `beginPromptAttempt`.)
 - **The app sends a `prompt_id` with every prompt** (`msg_` + 32 hex digits, the
   shape the web client generates) and builds each send once
-  (`PromptRequest`: text, attachments, model, thinking, permission mode, swarm
-  mode, route): the composer's Retry posts it unchanged, so a send whose answer
+  (`PromptRequest`: text, attachments, route): the composer's Retry posts it unchanged, so a send whose answer
   was lost is not run twice. OkHttp itself re-sends a POST whose connection
   was cut after the request went out (seen on the bench: four re-sends for one
   tap); the id makes those safe too. `40927` is shown without a Retry and the
@@ -5081,8 +5102,12 @@ curl -s -X POST http://127.0.0.1:58627/api/v1/sessions/<session>/prompts \
   with `GET /api/v1/sessions/{id}/media/{file_id}`. Large images are
   compressed and gain a `<system>Image compressed…</system>` text part.
 - Optional body fields: `agent_id`, `prompt_id`, `model`, `thinking`,
-  `permission_mode`, `swarm_mode` (**applied since 2.4.0**), `metadata`,
-  `disabled_tools`, `skills` (bundled skill activations; out of scope here).
+  `permission_mode`, `swarm_mode`, `metadata`, `disabled_tools`, `skills`
+  (bundled skill activations; out of scope here). **2.9.0's schema marks
+  `model`, `thinking`, `permission_mode`, `swarm_mode` (and `plan_mode`, goal
+  fields) deprecated**: they still apply, but the settings belong to `POST
+  …/profile`. The web client's composer and the app send only `prompt_id` and
+  `content` (the web client adds `metadata`, `skills`).
   `thinking` is a plain effort string (`"low"`/`"high"`/`"max"`, plus `off`).
   An unknown effort answers `50001` with the supported list; an object shape
   answers `40001`; a model without `support_efforts` accepts an effort and
@@ -5168,6 +5193,8 @@ curl -s -X POST http://127.0.0.1:58627/api/v1/sessions/<session>/steer \
  "request_id":"01M78KVEJFZ3SZ9SNYKY7NXRK5"}
 ```
 
+- The setting fields are deprecated as on `POST …/prompts`; the app sends
+  only `prompt_id` and `content`.
 - On an **idle** session the call starts a normal turn, exactly like
   `POST .../prompts`.
 - On a **busy** session the server answers only once the steer lands
@@ -6327,7 +6354,7 @@ booleans `plan_mode`/`swarm_mode`/`tower_mode`, and (2.9.0, commit
 A model-less session omits `model`/`thinking`. A session that has not run a
 prompt yet reports the server's default model and its thinking (on the bench:
 `"model":"testkit","thinking":"off"`); a model or effort the client picked
-shows here only once a prompt carried it. `compacting` is true for the
+shows here as soon as its profile write is applied. `compacting` is true for the
 whole of a context compaction, inside or outside a turn. `status` follows the
 agent's own turns, not the session's work: it reads `idle` between a turn that
 ended `continuation:"turn"` and the next `turn.started`, and while only a
@@ -6335,8 +6362,10 @@ detached task or background sub-agent runs after a turn that ended
 `continuation:"background"` (2.8.1 bench, see the verification log). **2.7.3:** a session
 whose saved model alias is no longer configured in `config.toml` also omits
 `model`/`thinking` (it used to fail to open), and the subscribe-time
-`model.not_configured` warning notice below explains it; the next prompt
-runs on the default model. The running turn and
+`model.not_configured` warning notice below explains it. On 2.9.0 a prompt
+that names no model then starts a turn that fails at once with `Model
+"<alias>" is not configured in config.toml.` (bench, 2026-12-08): a model must
+be written first. The running turn and
 the retry state come with the conversation frames, not here. `agent` is sent
 when a connection starts receiving an agent and on every change, and again
 when the `models` or `providers` config sections change (2.9.0).
@@ -6344,8 +6373,14 @@ when the `models` or `providers` config sections change (2.9.0).
 thinking or modes change; every frame carries it (verified on the 2.9.0
 bench: `"profile_revision":1796683745221` on a fresh session's first frame). `missing_model` names the
 configured alias the main agent's model points to when that alias no longer
-exists, `model` then being omitted (source-derived). The app reads neither;
-the web client neither.
+exists, `model` then being omitted (verified through the bench's
+`ModelTest#aSessionWhoseModelWasRemovedFallsBackToTheDefault` on 2.9.0). The
+web client reads neither (it keys "model unavailable" on the notice and has
+the user pick a model). The app reads `missing_model`: its chip shows the
+server's default model, and the next send first writes that model through
+`POST …/profile`. `profile_revision` orders the settings of the frames and of
+the profile route's `agent` answer, which can arrive in either order; the app
+does not use it.
 
 **`context`** — the context fill (`context_tokens` required,
 `max_context_tokens` optional), coalesced over 250 ms (only the latest value
@@ -6420,9 +6455,8 @@ verification log):
 ```
 
 `title` is the removed model alias. The frame carries no `detail`. The app
-deletes the session's stored model when it equals `title`, so the next prompt
-names the default model instead of the removed alias, which the prompt route
-refuses with `40001`.
+shows it as the notice banner; the `agent` frame's `missing_model` drives the
+model it binds (see `agent` above).
 
 **`turns` / `turns.removed` / `turns.failed`** — the conversation page and its
 removals. Verbatim `turns.removed` after an undo:
@@ -6682,6 +6716,19 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-08 on `2.9.0` through the end-to-end bench started by hand, then
+  `ModelTest`: `POST …/profile {"agent_config":{…}}` with `model`,
+  `thinking`, `swarm_mode`, `permission_mode` one at a time (answers and
+  pushed frames in Sessions → Session profile; the frame came before the
+  answer each time); a model write 0.8 s into a running `sleep 2` tool call
+  left the turn's second model request on `testkit-model`; a session whose
+  model alias was removed from the config sent `agent` frames without `model`
+  and with `missing_model`, and a prompt naming no model failed its turn with
+  `Model "testkit-think" is not configured in config.toml.` until the app
+  wrote the default model. A new connection's subscribe answers `response`,
+  `task.list`, then the `agent` frame (Node's built-in `WebSocket` with an
+  `authorization` header, used by the bench's `GET /session/<id>/agent`).
 
 - 2026-12-08 on `2.9.0` through the end-to-end bench (`ModelTest`): the
   failed compaction item (`outcome:"failed"`, `error` object with `message`

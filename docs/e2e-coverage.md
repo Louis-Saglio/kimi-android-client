@@ -93,7 +93,7 @@ Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to wri
 | A command allowed for the session runs again, in a later turn, without a card | 221 | ✅ `ApprovalTest` |
 | Parallel tool calls ask one after the other | 007, 171 | ✅ `ApprovalTest` |
 | "Never Ask" runs commands without asking | 141 | ✅ `ApprovalTest` |
-| The permission mode stays with the session | 141, 165, 227 | ✅ `ApprovalTest` |
+| The permission mode stays with the session | 141, 165, 227, 237 | ✅ `ApprovalTest` |
 | A plan review card shows the plan; approving it ends planning | 173 | ✅ `ApprovalTest` |
 | Stop while an approval card is up closes the card; the command does not run | 209 | ✅ `ApprovalTest` |
 | A sub-agent's approval names the asking sub-agent | 139, 156, 202 | ✅ `AgentWorkTest` |
@@ -131,8 +131,10 @@ Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to wri
 | Scenario | Tickets | Status |
 |---|---|---|
 | The chosen model and effort reach the model request | 017, 031, 032, 038, 107, 108 | ✅ `ModelTest` |
-| A model picked just before leaving the chat stays with the session | 227 | ✅ `ModelTest` |
-| A session whose model the server's config dropped shows the notice and the default model on its chip; the next prompt reaches the default model | 198, 213 | ✅ `ModelTest` |
+| A model picked just before leaving the chat stays with the session | 227, 237 | ✅ `ModelTest` |
+| A model and effort picked without sending anything are the session's already: another client opening it reads them | 237 | ✅ `ModelTest` |
+| A pick whose write never reaches the server shows "Could not change the model" and the chip returns to the session's model | 237 | ✅ `ModelTest` |
+| A session whose model the server's config dropped shows the notice and the default model on its chip; the next prompt reaches the default model | 198, 213, 237 | ✅ `ModelTest` |
 | A model switch the cloud policy names shows its hint and warning and waits for Continue; the next prompt reaches the new model | 167, 212 | ✅ `ModelTest` |
 | An effort change in a session with a message shows the effort policy's hint before it applies | 170, 212 | ✅ `ModelTest` |
 | The context ring shows the turn's usage | 041, 053, 161 | ✅ `ModelTest` |

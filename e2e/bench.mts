@@ -42,6 +42,10 @@
 //   POST /session/<id>/title    {title} -> {} renames the session, as another client would
 //   POST /session/<id>/compact  compacts the session's context and waits until the
 //                               compaction's system turn is in its conversation
+//   GET  /session/<id>/agent    -> {model, thinking, permissionMode, swarmMode} the main
+//                               agent's settings, from the `agent` frame a new
+//                               WebSocket subscribe brings, as another client opening
+//                               the session would read them
 //   GET  /session/<id>/approval waits until the session has a pending approval
 //                               -> {interactionId, action}
 //   POST /session/<id>/approval {decision?: "approved" | "rejected"} answers the
@@ -427,6 +431,35 @@ async function compact(id: string): Promise<void> {
   throw new Error(`the compaction of session ${id} did not end`);
 }
 
+/** The main agent's settings as a client opening the session reads them: the first
+ * `agent` frame after a subscribe on a new connection. */
+async function agentState(id: string): Promise<Record<string, unknown>> {
+  const ws = new WebSocket(`ws://127.0.0.1:${serverPort}/api/v1/ws?client_id=bench_${Date.now()}`, {
+    headers: { authorization: 'Bearer ' + token },
+  } as any);
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no agent frame for session ${id}`)), 10_000);
+      ws.onerror = () => reject(new Error(`the WebSocket for session ${id} failed`));
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'subscribe', request_id: 'bench', session_id: id, agent_ids: ['main'] }));
+      ws.onmessage = (event) => {
+        const frame = JSON.parse(String(event.data));
+        if (frame.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+        if (frame.type !== 'agent' || frame.agent_id !== 'main') return;
+        clearTimeout(timer);
+        resolve({
+          model: frame.model ?? null,
+          thinking: frame.thinking ?? null,
+          permissionMode: frame.permission_mode ?? null,
+          swarmMode: frame.swarm_mode ?? null,
+        });
+      };
+    });
+  } finally {
+    ws.close();
+  }
+}
+
 /** The session's oldest pending approval, once there is one. */
 async function pendingApproval(id: string): Promise<{ interaction_id: string; request: { action: string } }> {
   const deadline = Date.now() + 20_000;
@@ -457,6 +490,7 @@ const control = createServer(async (req, res) => {
     const prompt = url.pathname.match(/^\/session\/([^/]+)\/prompt$/);
     const action = url.pathname.match(/^\/session\/([^/]+)\/(archive|restore|delete|cancel)$/);
     const approval = url.pathname.match(/^\/session\/([^/]+)\/approval$/);
+    const agent = url.pathname.match(/^\/session\/([^/]+)\/agent$/);
     const compaction = url.pathname.match(/^\/session\/([^/]+)\/compact$/);
     const rename = url.pathname.match(/^\/session\/([^/]+)\/title$/);
     if (req.method === 'GET' && url.pathname === '/bench') {
@@ -499,6 +533,8 @@ const control = createServer(async (req, res) => {
     } else if (compaction && req.method === 'POST') {
       await compact(decodeURIComponent(compaction[1]));
       send(res, 200, {});
+    } else if (agent && req.method === 'GET') {
+      send(res, 200, await agentState(decodeURIComponent(agent[1])));
     } else if (approval && req.method === 'GET') {
       const pending = await pendingApproval(decodeURIComponent(approval[1]));
       send(res, 200, { interactionId: pending.interaction_id, action: pending.request.action });
