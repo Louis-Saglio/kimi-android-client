@@ -314,7 +314,7 @@ class ChatViewModel @Inject constructor(
          * compaction that did not finish. */
         data class CompactionFailed(override val message: String) : Effect
 
-        /** A compaction ended while the chat was open. */
+        /** A compaction completed while the chat was open. */
         data object ContextCompacted : Effect {
             override val message: String get() = "Context compacted"
         }

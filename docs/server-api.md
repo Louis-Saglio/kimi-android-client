@@ -97,11 +97,10 @@ scenarios, 0 failures). Live verification used the end-to-end bench on server
   afterwards, so it survives a reload. Frames in Compact → WebSocket sequence;
   item shape in Conversation → Items. The web client renders it as "Context
   compaction failed" ("Auto-compaction failed" for an automatic one) with the
-  error's details. **App impact:** the app decodes an item's `error` as a
-  string (a tool call's), so it drops this item with a logged
-  `JsonDecodingException` ("Dropping undecodable item"). Nothing breaks on
-  screen, and the notices still show; but the failure is not kept in the
-  conversation. Ticket 233.
+  error's details. **App impact:** the app decodes an item's `error` as text
+  (a tool call's) or as an object (a compaction's) and shows the failed item
+  as a "Context compaction failed" row with the error's `message` (ticket
+  233).
 - **Per-session git worktrees** (commits `48de2e11`, `a9787719`, `9304e3b2`,
   `afd95a25`; verified live). The session object gained an optional
   **`worktree`** (Sessions → List); `POST /api/v1/sessions` accepts
@@ -4531,8 +4530,10 @@ turn-error shape (`code:"compaction.failed"`, `message`, `name?`,
 `status_code?`, `request_id?`, `retryable?`, `provider_error_code?`); it
 carries no counters and no `summary`, and its turn still reads
 `outcome:"completed"`. A tool call's `error` is a string, a compaction's an
-object. Frames in Compact → WebSocket sequence. The app cannot decode the
-object yet and drops the item (ticket 233).
+object. Frames in Compact → WebSocket sequence. The app shows it as a
+"Context compaction failed" row ("Auto-compaction failed" when `trigger` is
+not `manual`) with the error's `message`, and raises no "Context compacted"
+snackbar for it.
 
 `user_message.origin` is `{kind:"user"}`, `{kind:"skill",…}`,
 `{kind:"plugin_command",…}`, `{kind:"cron",…}`, `{kind:"hook",…}`,
@@ -6681,6 +6682,14 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-08 on `2.9.0` through the end-to-end bench (`ModelTest`): the
+  failed compaction item (`outcome:"failed"`, `error` object with `message`
+  `"APIStatusError: testkit error 400"`, `trigger:"manual"`) reached the app
+  live and again from the turns page when the session was opened anew, after
+  the reply that preceded it; the `compaction.cancelled` notice still came
+  ("Context compaction did not finish" showed once). The
+  run's logcat has no "Dropping undecodable item".
 
 - 2026-12-08 on `2.9.0` through the end-to-end bench (by hand and through
   `SessionListTest`, restarted with `[database] base = true`), the session

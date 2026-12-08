@@ -142,7 +142,7 @@ Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to wri
 | Compact from the menu: the pending divider, then the snackbar and the divider; the summary opens | 056, 130, 181, 201 | ✅ `ModelTest` |
 | A session compacted before it opened shows the divider with its counters; the summary opens | 201 | ✅ `ModelTest` |
 | Compact on a session without a message shows the server's 40910 message | 201 | ✅ `ModelTest` |
-| A compaction that fails clears the pending divider, says it did not finish and adds no divider | 201 | ✅ `ModelTest` |
+| A compaction that fails clears the pending divider, says it did not finish and adds a "Context compaction failed" row with the server's message, no divider; the row is still there, after the reply before it, when the session is opened again | 201, 233 | ✅ `ModelTest` |
 
 ## Todo list, background jobs, sub-agents
 
@@ -171,6 +171,7 @@ Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to wri
 | Model-upgrade guidance | 166 | Needs a Kimi account's model metadata (`upgrade` in the catalog). The effort descriptions of 170 show for the managed Kimi provider only, which the bench does not have. |
 | "Search is disabled" explained | 183 | The bench enables search for the search scenarios; needs a second server without it. |
 | A refused Continue (`40940`, `40901`) shows the server's message | 214 | The session must turn busy or non-continuable while the footer still offers Continue; a prompt from another client opens a turn, which removes the footer first. |
+| An automatic compaction that fails reads "Auto-compaction failed" | 233 | The bench cannot make the server compact on its own; the label follows the item's `trigger` (anything but `manual`). |
 
 ## Gaps found while covering
 
@@ -179,4 +180,3 @@ Behaviour the suite cannot show yet, each with its ticket.
 | Gap | Ticket |
 |---|---|
 | The bench cannot show the chat staying at work between two chained turns: the server sends `turn.ended` (`continuation:"turn"`) and the next `turn.started` within a millisecond, and the app never renders the state between them, so `ChatTest`'s steered-turn scenario passes without that rule too. It guards the composer from the steer to the steered reply | 215 |
-| `ModelTest#aCompactionThatFailsSaysSoAndAddsNoDivider` passes only because the app drops the failed compaction item the server sends and the app cannot decode, so the conversation keeps no trace of the failure | 233 |

@@ -55,8 +55,8 @@ data class ContextUsage(
     val maxTokens: Long,
 )
 
-/** A compaction that ended while the session was received: an `item.ended` frame, never
- * a page. */
+/** A compaction that completed while the session was received: an `item.ended` frame,
+ * never a page. A failed one is not one. */
 data class LiveCompaction(val agentId: String, val compaction: Item.Compaction)
 
 /** A live warning or error the server sends outside any turn (`notice`). */

@@ -792,6 +792,7 @@ private fun ChatContentPreview() {
                         compactedCount = 12,
                         summary = "The session pinned the retry fix and verified it with the test suite.",
                     ),
+                    ChatItem.CompactionFailed("msg_compact_failed", manual = true, message = "APIStatusError: 400 bad request"),
                     ChatItem.CompactionDivider(LIVE_COMPACTION_DIVIDER_ID, pending = true),
                     ChatItem.AssistantMessage("live_0", "Streaming reply…", thinking = ""),
                     ChatItem.ToolGroup(

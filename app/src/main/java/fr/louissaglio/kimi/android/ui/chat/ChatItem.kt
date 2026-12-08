@@ -81,6 +81,14 @@ sealed interface ChatItem {
         val summary: String? = null,
     ) : ChatItem
 
+    /** A compaction whose model request failed: the context is unchanged, so it is no
+     * divider. [message] is the server's, null when it sent none. */
+    data class CompactionFailed(
+        override val id: String,
+        val manual: Boolean,
+        val message: String?,
+    ) : ChatItem
+
     /** Closes a turn that stopped early. Only the newest such turn carries one, reset
      * in place; the next turn.started removes it. [continuable]: the footer offers to
      * resume the turn. */

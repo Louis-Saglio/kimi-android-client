@@ -123,7 +123,9 @@ sealed interface Item {
         val agentRefs: List<AgentRef> = emptyList(),
     ) : Item
 
-    /** A `system` item of kind `compaction`. Each counter can be absent. */
+    /** A `system` item of kind `compaction`. Each counter can be absent. A failed one
+     * ([outcome] [Turn.Outcome.Failed]) has no summary and no counter; [error] is its
+     * error's message. [manual]: the user asked for it, rather than the server on its own. */
     data class Compaction(
         override val itemId: String,
         override val running: Boolean,
@@ -132,6 +134,8 @@ sealed interface Item {
         val tokensBefore: Long? = null,
         val tokensAfter: Long? = null,
         val compactedCount: Int? = null,
+        val manual: Boolean = true,
+        val error: String? = null,
     ) : Item
 
     /** `notification`, a `system` item of another kind and any type this app does not

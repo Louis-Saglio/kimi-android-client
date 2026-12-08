@@ -231,7 +231,7 @@ class ChatRepository @Inject constructor(
     /** Only the notices that arrive while collected. */
     fun observeNotices(sessionId: String): Flow<SessionNotice> = socket.observeNotices(sessionId)
 
-    /** Only the compactions that end while collected. */
+    /** Only the compactions that complete while collected. */
     fun observeCompactions(sessionId: String): Flow<LiveCompaction> = socket.observeCompactions(sessionId)
 
     /** Holds the session's connection until cancelled, for a screen that needs it

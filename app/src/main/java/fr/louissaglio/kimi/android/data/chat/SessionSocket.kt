@@ -635,7 +635,9 @@ class SessionSocket @Inject constructor(
             "item.started", "item.ended" -> decodeFlat<ItemFrame>(frame.type, text)?.let { itemFrame ->
                 val item = itemFrame.item?.let(conversations::item) ?: return null
                 session.applyConversation(itemFrame.agentId, ConversationFrame.ItemUpserted(itemFrame.turnId, item))
-                if (item is Item.Compaction && !item.running) session.compactions.tryEmit(LiveCompaction(itemFrame.agentId, item))
+                if (item is Item.Compaction && !item.running && item.outcome == Turn.Outcome.Completed) {
+                    session.compactions.tryEmit(LiveCompaction(itemFrame.agentId, item))
+                }
             }
             "item.updated" -> decodeFlat<ItemFrame>(frame.type, text)?.let { itemFrame ->
                 val itemId = itemFrame.itemId ?: return null

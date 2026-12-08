@@ -143,6 +143,7 @@ internal fun MessageList(
                         )
                     is ChatItem.CompactionDivider ->
                         CompactionDividerRow(item, onOpenSummary = { onOpenCompactionSummary(item) })
+                    is ChatItem.CompactionFailed -> CompactionFailedRow(item)
                     is ChatItem.TurnEnd -> TurnEndFooter(item, continueEnabled = !isContinuing, onContinue = onContinueTurn)
                     // The row function produces no bare rows; they stay renderable for previews.
                     is ChatItem.ToolActivity ->

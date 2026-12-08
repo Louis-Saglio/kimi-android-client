@@ -116,9 +116,10 @@ failure, the pending approvals and questions, and one `AgentState` per agent.
 - **Tasks.** `task` replaces one task; `task.list` lists the running tasks and
   drops the running ones it no longer names (they ended unseen); ended tasks
   stay. A task control's code-0 reply records its task before the call returns.
-- **Events.** `notice` frames and the compaction item an `item.ended` frame
-  brings are replay-less flows (`observeNotices`, `observeCompactions`): a page
-  never emits a compaction event. A main-agent `model.not_configured` notice
+- **Events.** `notice` frames and the completed compaction item an
+  `item.ended` frame brings are replay-less flows (`observeNotices`,
+  `observeCompactions`): a page never emits a compaction event, and a failed
+  compaction emits none. A main-agent `model.not_configured` notice
   makes the socket clear the session's stored model when it is the alias the
   notice names (`SessionPrefsStore.clearModel`), since nothing may be observing.
 
@@ -184,11 +185,14 @@ ids. The sub-agent and swarm pages throttle the same way.
   `ActivityStatusLine` renders it above the composer with an elapsed time that
   ticks only while a status shows.
 - **Compaction.** A compaction is a `system` item whose row is the done divider,
-  which opens the summary. While the main agent's `agent` frame says
-  `compacting`, the ViewModel appends a pending divider after the rows. A
-  compaction that ends while the chat is open shows the "Context compacted"
-  snackbar; a `compaction.cancelled` notice shows as a snackbar, not as the
-  notice banner.
+  which opens the summary. A failed one (`outcome:"failed"`, an `error`
+  object where a tool call's `error` is text) is no divider, since the context
+  did not change: its row says "Context compaction failed" ("Auto-compaction
+  failed" when the user did not ask for it) over the error's message, and has
+  no summary. While the main agent's `agent` frame says `compacting`, the
+  ViewModel appends a pending divider after the rows. A compaction that
+  completes while the chat is open shows the "Context compacted" snackbar; a
+  `compaction.cancelled` notice shows as a snackbar, not as the notice banner.
 - **Skills.** A `user_message` that activated skills shows them as
   `/skill:<name>` ahead of its text, as the web client does: the server strips
   the skill's instructions from the text.

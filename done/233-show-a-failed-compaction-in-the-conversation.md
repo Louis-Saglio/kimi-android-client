@@ -45,17 +45,21 @@ the user the context was compacted, which is false.
 
 ## Acceptance criteria
 
-- [ ] Scenario (rewritten `ModelTest#aCompactionThatFails…`): the bench
+- [x] Scenario (rewritten `ModelTest#aCompactionThatFails…`): the bench
       scripts a reply, then a failing summary request (`httpError: 400`); the
       user compacts from the menu. The chat shows "Context compaction did not
       finish" once, then a row "Context compaction failed" with the server's
       message (`testkit error 400`); no "Context compacted" text, no "Open
       compaction summary" button.
-- [ ] Same scenario, continued: the user leaves the chat and opens the
+- [x] Same scenario, continued: the user leaves the chat and opens the
       session again (app link); the "Context compaction failed" row is still
       there, after the reply that preceded it.
 - [ ] The full suite passes on the pinned server, and the run's logcat has no
-      "Dropping undecodable item".
+      "Dropping undecodable item". Not run here: the full suite runs after
+      this ticket. The classes this change can affect passed on 2.9.0
+      (`ModelTest`, 13 scenarios; `ToolTest`, `ApprovalTest`, `ChatTest`,
+      `TurnTest`, `AgentWorkTest`, `QuestionTest`, 66 scenarios), and neither
+      run's logcat has "Dropping undecodable item".
 
 ## Out of scope
 
@@ -73,3 +77,35 @@ the user the context was compacted, which is false.
 - App: `ConversationDtos.kt` (`ItemDto.error`), `ConversationMapper.kt`,
   `ConversationRows.kt`, `CompactionDividerRow.kt`,
   `SessionSocket.kt` (`compactions.tryEmit`).
+
+## Implementation notes
+
+- Data layer: `ItemDto.error` is a `JsonElement`, and the new `trigger` field
+  is decoded. `ConversationMapper.errorText` reads a string `error` (a tool
+  call's) as it is and an object `error` (a failed compaction's) as its
+  `message`; tool calls and `item.updated` patches go through it too.
+  `Item.Compaction` gained `manual` (`trigger == "manual"`) and `error`; the
+  outcome was already on the item.
+- Live path: `SessionSocket` emits to `observeCompactions` only for a
+  completed compaction, so a failed one raises no "Context compacted"
+  snackbar. The `compaction.cancelled` notice still shows its "did not
+  finish" snackbar, and the `compaction.failed` error notice still shows in
+  the notice banner, as it did before and as the web client still does.
+- Chat rows: a failed compaction maps to the new `ChatItem.CompactionFailed`,
+  rendered by `CompactionFailedRow` (`ui/chat/components/CompactionFailedRow.kt`):
+  centered, "Context compaction failed" / "Auto-compaction failed" in the
+  error color, the server's message under it, one merged semantics node, no
+  summary to open. A sample is in the chat preview.
+- Scenario: `ModelTest#aCompactionThatFailsSaysSoAndAddsNoDivider` is now
+  `aCompactionThatFailsLeavesAFailedRowAndNoDivider`. It checks that the
+  label and `testkit error 400` are in the same row node, so the error
+  banner's copy of the message cannot satisfy it. It also checks that
+  "Context compaction did not finish" shows once, that there is no divider
+  and no summary button, and, after reopening through the session list and
+  the app link, that the row is still there and below the reply.
+- What the server did matched `docs/server-api.md`. Verification log entry
+  of 2026-12-08 added; the "app cannot decode" sentences now describe the
+  row.
+- Not covered by a scenario: the "Auto-compaction failed" label (the bench
+  cannot make the server compact on its own). It is a Deferred row in
+  `docs/e2e-coverage.md`.

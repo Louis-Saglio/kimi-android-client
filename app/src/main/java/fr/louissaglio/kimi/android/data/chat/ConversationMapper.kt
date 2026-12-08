@@ -8,6 +8,8 @@ import javax.inject.Singleton
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
 /** Conversation DTOs → the domain [Conversation] types. */
@@ -72,7 +74,7 @@ class ConversationMapper @Inject constructor(
                 input = dto.input as? JsonObject,
                 inputText = dto.inputText.orEmpty(),
                 output = output(dto.output).orEmpty(),
-                error = dto.error,
+                error = errorText(dto.error),
                 display = display(dto.display),
                 media = media(dto.media).orEmpty(),
                 taskId = dto.taskId,
@@ -88,6 +90,8 @@ class ConversationMapper @Inject constructor(
                 tokensBefore = dto.tokensBefore,
                 tokensAfter = dto.tokensAfter,
                 compactedCount = dto.compactedCount,
+                manual = dto.trigger == "manual",
+                error = errorText(dto.error),
             )
             else -> Item.Other(id, running, outcome, dto.type.orEmpty())
         }
@@ -105,7 +109,7 @@ class ConversationMapper @Inject constructor(
         input = dto.input as? JsonObject,
         inputText = dto.inputText,
         output = output(dto.output),
-        error = dto.error,
+        error = errorText(dto.error),
         display = display(dto.display),
         media = media(dto.media),
         taskId = dto.taskId,
@@ -169,6 +173,12 @@ class ConversationMapper @Inject constructor(
     }
 
     private fun output(element: JsonElement?): String? = element?.let { messages.formatDetail(it) }
+
+    private fun errorText(element: JsonElement?): String? = when (element) {
+        is JsonPrimitive -> element.contentOrNull
+        is JsonObject -> (element["message"] as? JsonPrimitive)?.contentOrNull
+        else -> null
+    }
 
     private fun display(raw: JsonObject?): ToolDisplay? {
         val dto = raw?.let {

@@ -69,7 +69,8 @@ data class ItemDto(
     val input: JsonElement? = null,
     @SerialName("input_text") val inputText: String? = null,
     val output: JsonElement? = null,
-    val error: String? = null,
+    // A tool call's is its result text; a failed compaction's is an object with `message`.
+    val error: JsonElement? = null,
     // Its shape varies by kind: decoded on its own, so a drifted one drops alone.
     val display: JsonObject? = null,
     val media: List<ItemMediaDto>? = null,
@@ -78,6 +79,7 @@ data class ItemDto(
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("agent_refs") val agentRefs: List<AgentRefDto>? = null,
     val kind: String? = null,
+    val trigger: String? = null,
     val summary: String? = null,
     @SerialName("tokens_before") val tokensBefore: Long? = null,
     @SerialName("tokens_after") val tokensAfter: Long? = null,

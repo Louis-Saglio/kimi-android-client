@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -275,9 +276,9 @@ class ModelTest : E2eTest() {
     }
 
     @Test
-    fun aCompactionThatFailsSaysSoAndAddsNoDivider() {
+    fun aCompactionThatFailsLeavesAFailedRowAndNoDivider() {
         Bench.script(marker, say("History to compact"), hold("$marker-summary", 0, httpError(400)))
-        openNewSession(null, "$marker build some history")
+        val id = openNewSession(null, "$marker build some history")
         waitForText("History to compact")
 
         compactFromTheMenu()
@@ -286,7 +287,29 @@ class ModelTest : E2eTest() {
         waitForText("Compacting context…")
         Bench.releaseHold("$marker-summary")
         waitForText("Context compaction did not finish")
+        waitForFailedCompactionRow()
         waitUntilGone("Compacting context…")
+        assertEquals(1, compose.onAllNodesWithText("Context compaction did not finish", substring = true).fetchSemanticsNodes().size)
+        assertNoCompactionDivider()
+
+        App.openSessionList()
+        App.openSession(id)
+
+        waitForText("History to compact")
+        waitForFailedCompactionRow()
+        assertNoCompactionDivider()
+        val reply = firstNodeWithText("History to compact").fetchSemanticsNode().boundsInRoot.top
+        val failed = compose.onNode(failedCompactionRow).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("the failed compaction row shows after the reply", failed > reply)
+    }
+
+    private val failedCompactionRow = hasText("Context compaction failed") and hasText("testkit error 400", substring = true)
+
+    private fun waitForFailedCompactionRow() {
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(failedCompactionRow).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun assertNoCompactionDivider() {
         assertFalse(isShown("Context compacted"))
         assertTrue(compose.onAllNodesWithContentDescription("Open compaction summary").fetchSemanticsNodes().isEmpty())
     }

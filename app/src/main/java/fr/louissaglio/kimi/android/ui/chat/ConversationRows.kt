@@ -106,14 +106,18 @@ class ConversationRows(private val offersContinue: Boolean = false) {
                     is Item.Compaction -> {
                         closeGroup()
                         flushThinking()
-                        rows += ChatItem.CompactionDivider(
-                            id = item.itemId,
-                            pending = false,
-                            tokensBefore = item.tokensBefore,
-                            tokensAfter = item.tokensAfter,
-                            compactedCount = item.compactedCount,
-                            summary = item.summary,
-                        )
+                        rows += if (item.outcome == Turn.Outcome.Failed) {
+                            ChatItem.CompactionFailed(item.itemId, item.manual, item.error?.takeIf { it.isNotBlank() })
+                        } else {
+                            ChatItem.CompactionDivider(
+                                id = item.itemId,
+                                pending = false,
+                                tokensBefore = item.tokensBefore,
+                                tokensAfter = item.tokensAfter,
+                                compactedCount = item.compactedCount,
+                                summary = item.summary,
+                            )
+                        }
                     }
                     is Item.Other -> Unit
                 }
