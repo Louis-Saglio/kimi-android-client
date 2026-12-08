@@ -54,6 +54,26 @@ class ModelTest : E2eTest() {
         assertTrue("effort not sent: ${request.options}", request.options.toString().contains("high"))
     }
 
+    /** A fresh session's thinking is `off`, which the thinking model does not list. */
+    @Test
+    fun aSwitchedModelRunsWithTheEffortItsChipShows() {
+        Bench.script(marker, say("Answered with the default effort"))
+        openNewSession()
+
+        openModelSheet()
+        compose.onAllNodes(hasText("Testkit Thinking") and hasClickAction()).onFirst().performClick()
+        waitForDescription("Model: Testkit Thinking", substring = true)
+        pressBack()
+        waitForDescription("effort low", substring = true)
+
+        send("$marker no effort picked")
+
+        waitForText("Answered with the default effort")
+        val request = Bench.requests(marker).first()
+        assertEquals("testkit-think-model", request.model)
+        assertTrue("effort not sent: ${request.options}", request.options.toString().contains("low"))
+    }
+
     /** The bench's managed-services stub serves a `model_switch_confirm` rule for a switch
      * to the thinking model in a session that has a message. */
     @Test
@@ -115,6 +135,8 @@ class ModelTest : E2eTest() {
         send("$marker think harder")
 
         waitForText("Answered with more effort")
+        val before = Bench.requests(marker).first()
+        assertTrue("dialog's effort not run: ${before.options}", before.options.toString().contains("low"))
         val request = Bench.requests(marker).last()
         assertTrue("effort not sent: ${request.options}", request.options.toString().contains("high"))
     }

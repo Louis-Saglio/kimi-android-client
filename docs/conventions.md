@@ -271,6 +271,13 @@ settings; nothing is stored on the device.
   of that setting is out, returns the selector to the frame's last value. A pick
   made while a turn runs does not change that turn's model: it applies from the
   next turn.
+- **Effort on a model switch.** The server keeps the session's `thinking` across
+  a model switch, even when the new model does not list it (`off` included), and
+  the chip shows the model's default effort for an effort the model does not list
+  (`UiState.effectiveEffort`). So a switch to a model whose `support_efforts` do
+  not include the session's effort writes the model's `default_effort` in the same
+  write (`{"model":…,"thinking":…}`); an effort the new model lists is kept. A
+  switch to a model without efforts writes the model alone (the server sets `off`).
 - **Missing model.** A frame without `model` shows the server's default model on
   the chip. When `missing_model` names the alias (it left the server's config),
   the server refuses prompts until a model is written: the next send first writes

@@ -4446,8 +4446,12 @@ Verified live on 2.7.2 (2026-11-20) and on 2.9.0 (2026-12-08).
 - **Who uses it.** The web client's composer writes each pick here when it is
   made (`{model, thinking?}`, `{permission_mode}`, `{swarm_mode, tower_mode?}`,
   `{plan_mode}`), one write at a time per session, and waits for them before a
-  send. The app does the same for the model, the effort, the permission mode
-  and swarm mode (one field per write); `title` writes are the bench's.
+  send. On a model change the web client always writes the new model's
+  default effort with it. The app does the same for the model, the effort, the
+  permission mode and swarm mode, one field per write, except that a model
+  switch carries `thinking` (the new model's `default_effort`) when the new
+  model lists efforts and not the session's current one; `title` writes are the
+  bench's.
 - **2.9.0 bench (2026-12-08):** each write answered `code:0` with `agent`
   carrying the new value and a higher `profile_revision`, and the `agent`
   frame with the same values reached a subscriber before the HTTP answer. A
@@ -4458,7 +4462,9 @@ Verified live on 2.7.2 (2026-11-20) and on 2.9.0 (2026-12-08).
   low, high.` (no frame for either). A model write while a turn runs answers
   at once (`status:"running"`) and leaves that turn on its model: its next
   model request still used the old one. `{}` changes nothing and answers the
-  current `{session, agent}`.
+  current `{session, agent}`. `{"model":"testkit-think","thinking":"low"}`
+  in one write sets both: the next turn's model request ran with the low
+  effort.
 
 ```bash
 curl -s -X POST 'http://127.0.0.1:58627/api/v1/sessions/session_ff2d15fc-.../profile' \
@@ -6890,6 +6896,12 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-08 on `2.9.0` through the end-to-end bench (`ModelTest`): a fresh
+  session switched to the thinking model with `{"model":…}` alone kept
+  `thinking:"off"` and its next model request carried
+  `"thinking":{"type":"disabled"}`; with `{"model":…,"thinking":"low"}` in one
+  write the request carried the low effort.
 
 - 2026-12-08 on `2.9.0` through the end-to-end bench started by hand, then
   `SessionListTest`: `:delete` of worktree sessions in a bench repository.

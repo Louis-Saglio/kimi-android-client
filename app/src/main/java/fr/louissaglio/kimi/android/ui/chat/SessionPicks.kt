@@ -147,12 +147,12 @@ internal class SessionPicks(
     }
 
     fun onPermissionModeSelected(mode: PermissionMode) {
-        write(Setting.Permission, ProfilePick.Permission(mode.wire)) { it.copy(sessionPermission = mode.wire) }
+        write(listOf(Setting.Permission), ProfilePick.Permission(mode.wire)) { it.copy(sessionPermission = mode.wire) }
     }
 
     fun onSwarmModeToggled() {
         val on = !state().swarmMode
-        write(Setting.Swarm, ProfilePick.Swarm(on)) { it.copy(swarmMode = on) }
+        write(listOf(Setting.Swarm), ProfilePick.Swarm(on)) { it.copy(swarmMode = on) }
     }
 
     /** A null model or thinking shows the server default on the chip. */
@@ -183,25 +183,44 @@ internal class SessionPicks(
     }
 
     private fun selectModel(model: String) {
-        write(Setting.Model, ProfilePick.Model(model)) { it.copy(sessionModel = model) }
+        val effort = effortForSwitchTo(model)
+        val settings = listOfNotNull(Setting.Model, Setting.Effort.takeIf { effort != null })
+        write(settings, ProfilePick.Model(model, effort)) {
+            it.copy(sessionModel = model, sessionEffort = effort ?: it.sessionEffort)
+        }
+    }
+
+    /** The server keeps the session's thinking across a model switch, even one the new
+     * model does not list (`off` included), while the chip shows the model's default
+     * effort for it. So a switch to a model whose efforts do not include the session's
+     * writes the model's default effort with it; a listed effort is kept. Null writes the
+     * model alone. */
+    private fun effortForSwitchTo(model: String): String? {
+        val current = state()
+        val target = current.availableModels.firstOrNull { it.model == model } ?: return null
+        val efforts = target.supportEfforts.orEmpty()
+        if (efforts.isEmpty() || current.sessionEffort in efforts) return null
+        return target.defaultEffort
     }
 
     private fun selectEffort(effort: String) {
-        write(Setting.Effort, ProfilePick.Effort(effort)) { it.copy(sessionEffort = effort) }
+        write(listOf(Setting.Effort), ProfilePick.Effort(effort)) { it.copy(sessionEffort = effort) }
     }
 
-    /** Undispatched, the write is queued before this returns, ahead of any later send. */
-    private fun write(setting: Setting, pick: ProfilePick, show: (ChatViewModel.UiState) -> ChatViewModel.UiState) {
-        writesOut[setting.ordinal]++
+    /** Undispatched, the write is queued before this returns, ahead of any later send.
+     * [settings] are the ones the write changes; the first one names it in an error. */
+    private fun write(settings: List<Setting>, pick: ProfilePick, show: (ChatViewModel.UiState) -> ChatViewModel.UiState) {
+        settings.forEach { writesOut[it.ordinal]++ }
         updateState(show)
         scope().launch(start = CoroutineStart.UNDISPATCHED) {
             val result = chatRepository.writePick(sessionId, pick, settingsRepository::current)
-            writesOut[setting.ordinal]--
+            settings.forEach { writesOut[it.ordinal]-- }
             result.onFailure { error ->
-                sendEffect(ChatViewModel.Effect.PickFailed("Could not change the ${setting.label}: ${error.toUserMessage()}"))
+                sendEffect(ChatViewModel.Effect.PickFailed("Could not change the ${settings.first().label}: ${error.toUserMessage()}"))
             }
-            // A success keeps the pick shown: its frame may still be on its way.
-            if (result.isFailure && !isOut(setting)) showReported()
+            // A success keeps the pick shown: its frame may still be on its way. A failure
+            // shows the frame's values, except for settings another write still changes.
+            if (result.isFailure) showReported()
         }
     }
 

@@ -140,11 +140,12 @@ Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to wri
 |---|---|---|
 | The chosen model and effort reach the model request | 017, 031, 032, 038, 107, 108 | ✅ `ModelTest` |
 | A model picked just before leaving the chat stays with the session | 227, 237 | ✅ `ModelTest` |
+| A switch to a model that does not list the session's effort runs with the model's default effort, the one its chip shows | 239 | ✅ `ModelTest` |
 | A model and effort picked without sending anything are the session's already: another client opening it reads them | 237 | ✅ `ModelTest` |
 | A pick whose write never reaches the server shows "Could not change the model" and the chip returns to the session's model | 237 | ✅ `ModelTest` |
 | A session whose model the server's config dropped shows the notice and the default model on its chip; the next prompt reaches the default model | 198, 213, 237 | ✅ `ModelTest` |
 | A model switch the cloud policy names shows its hint and warning and waits for Continue; the next prompt reaches the new model | 167, 212 | ✅ `ModelTest` |
-| An effort change in a session with a message shows the effort policy's hint before it applies | 170, 212 | ✅ `ModelTest` |
+| An effort change in a session with a message shows the effort policy's hint before it applies | 170, 212, 239 | ✅ `ModelTest` |
 | The context ring shows the turn's usage | 041, 053, 161 | ✅ `ModelTest` |
 | An opened session shows its context fill before any prompt | 210 | ✅ `ModelTest` |
 | The context ring's dialog lists what fills the context (system prompt, tool definitions, messages, tool results), largest first | 216 | ✅ `ModelTest` |

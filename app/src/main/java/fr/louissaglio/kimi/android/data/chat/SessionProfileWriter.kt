@@ -19,7 +19,8 @@ import kotlinx.serialization.json.putJsonObject
 
 /** A composer pick, applied to the session's main agent at once. */
 sealed interface ProfilePick {
-    data class Model(val alias: String) : ProfilePick
+    /** A non-null [effort] is written with the model, in the same write. */
+    data class Model(val alias: String, val effort: String? = null) : ProfilePick
     data class Effort(val effort: String) : ProfilePick
     /** A wire mode: `manual`, `auto` or `yolo`. */
     data class Permission(val mode: String) : ProfilePick
@@ -60,7 +61,10 @@ class SessionProfileWriter @Inject constructor(
         val body = api.jsonBody {
             putJsonObject("agent_config") {
                 when (pick) {
-                    is ProfilePick.Model -> put("model", pick.alias)
+                    is ProfilePick.Model -> {
+                        put("model", pick.alias)
+                        pick.effort?.let { put("thinking", it) }
+                    }
                     is ProfilePick.Effort -> put("thinking", pick.effort)
                     is ProfilePick.Permission -> put("permission_mode", pick.mode)
                     is ProfilePick.Swarm -> put("swarm_mode", pick.on)

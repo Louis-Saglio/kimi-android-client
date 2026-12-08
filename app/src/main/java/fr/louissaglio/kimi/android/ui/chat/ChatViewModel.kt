@@ -239,7 +239,8 @@ class ChatViewModel @Inject constructor(
         val supportedEfforts: List<String>
             get() = currentModel?.supportEfforts.orEmpty()
 
-        /** A stored effort the current model does not support is neither shown nor sent. */
+        /** Null when the session's effort is not one the current model lists (`off`, or no
+         * effort reported): the chip then shows the model's default effort. */
         val selectedEffort: String?
             get() = sessionEffort?.takeIf { it in supportedEfforts }
 
