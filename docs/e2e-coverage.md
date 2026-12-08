@@ -53,6 +53,9 @@ Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to wri
 | A session just created reads as now, never "In …", while the device's clock lags the server's by half a minute | 113, 220 | ✅ `SessionListTest` |
 | A session just archived reads as now, never "In …", while the device's clock lags the server's by half a minute | 113, 220 | ✅ `SessionListTest` |
 | Delete a session | 151 | ✅ `SessionListTest` |
+| Delete a worktree session with its worktree and branch: the options default to remove the worktree and keep the branch; the bench reports both gone | 236 | ✅ `SessionListTest` |
+| Delete a worktree session without its worktree: the branch option is off and disabled; the bench reports the directory and branch still there | 236 | ✅ `SessionListTest` |
+| Delete a worktree session while another session works in its directory: the server keeps the worktree and the list says so | 236 | ✅ `SessionListTest` |
 | Fork a session from the list | 128 | ✅ `SessionListTest` |
 | Search messages across sessions | 146 | ✅ `SearchTest` |
 
@@ -181,6 +184,7 @@ Status: ✅ covered · ❌ written, fails (a bug, with its ticket) · ⬜ to wri
 | An automatic compaction that fails reads "Auto-compaction failed" | 233 | The bench cannot make the server compact on its own; the label follows the item's `trigger` (anything but `manual`). |
 | A held prompt whose release fails is reported, and its text comes back to the composer | 234 | The bench cannot make a release fail: a server restart during the setup leaves it `stopped` with the prompt still held, not failed. |
 | A worktree action the server refuses (`40943`) shows its message | 235 | The card offers only the actions that fit the setup's state; a refusal needs another client to act between the frame and the tap. |
+| A worktree removal that fails on delete shows git's output, and a branch kept though asked to go says so | 236 | The server forces the removal (a dirty worktree goes too); a failure needs git itself to fail, and the branch is kept only for a worktree without one. |
 | Fetch, conflict and disk-full failures read their own title and details | 235 | The bench repository has no remote and the app sends no `use_remote` or `include_local_changes`; only `create_failed` can be made. |
 
 ## Gaps found while covering

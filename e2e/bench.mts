@@ -48,6 +48,11 @@
 //                               agent's settings, from the `agent` frame a new
 //                               WebSocket subscribe brings, as another client opening
 //                               the session would read them
+//   GET  /session/<id>/worktree waits until the session's worktree setup is ready
+//                               -> {path, branch}
+//   GET  /worktree?repo=<dir>&path=<path>&branch=<name>
+//                               -> {directory, branch} whether the worktree directory
+//                               and the branch of the repository still exist
 //   GET  /session/<id>/approval waits until the session has a pending approval
 //                               -> {interactionId, action}
 //   POST /session/<id>/approval {decision?: "approved" | "rejected"} answers the
@@ -100,7 +105,7 @@
 //   {"httpError": 503}
 //   {"usage": {input, output, cacheRead?}, "step": Step} reports that token usage
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -288,12 +293,16 @@ await writeConfig([], false);
 let serverLog = '';
 
 // Git runs with the server's HOME, so the machine's own git config (signing, hooks) stays out.
-async function initRepository(path: string, holdCheckout: boolean, failCheckout: boolean): Promise<void> {
-  const git = (...args: string[]) =>
+function gitIn(path: string) {
+  return (...args: string[]) =>
     promisify(execFile)('git', ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', ...args], {
       cwd: path,
       env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' },
     });
+}
+
+async function initRepository(path: string, holdCheckout: boolean, failCheckout: boolean): Promise<void> {
+  const git = gitIn(path);
   await git('init', '--initial-branch=main');
   await writeFile(join(path, 'README.md'), 'bench repository\n');
   await git('add', 'README.md');
@@ -460,6 +469,24 @@ async function runTurn(id: string, text: string): Promise<void> {
   throw new Error(`the turn of "${text}" did not end`);
 }
 
+/** Waits until the worktree setup of the session is ready; answers its directory and branch. */
+async function readyWorktree(id: string): Promise<{ path: string; branch: string }> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const { worktree } = await api('GET', `/api/v1/sessions/${id}`);
+    if (worktree?.setup?.status === 'ready') return { path: worktree.path, branch: worktree.branch };
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`the worktree of ${id} did not get ready`);
+}
+
+/** Whether the worktree directory [path] and the branch [branch] of the repository [repo] exist. */
+async function worktreeState(repo: string, path: string, branch: string): Promise<{ directory: boolean; branch: boolean }> {
+  const directory = await stat(path).then(() => true, () => false);
+  const hasBranch = await gitIn(repo)('rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).then(() => true, () => false);
+  return { directory, branch: hasBranch };
+}
+
 async function systemTurns(id: string): Promise<number> {
   const { turns } = await api('GET', `/api/v1/sessions/${id}/agents/main/turns?page_size=200`);
   return (turns as any[]).filter((t) => t.kind === 'system').length;
@@ -539,6 +566,7 @@ const control = createServer(async (req, res) => {
     const agent = url.pathname.match(/^\/session\/([^/]+)\/agent$/);
     const compaction = url.pathname.match(/^\/session\/([^/]+)\/compact$/);
     const rename = url.pathname.match(/^\/session\/([^/]+)\/title$/);
+    const worktree = url.pathname.match(/^\/session\/([^/]+)\/worktree$/);
     if (req.method === 'GET' && url.pathname === '/bench') {
       send(res, 200, { serverUrl: `http://${deviceHost}:${proxyPort}`, token, workspace, serverVersion });
     } else if (req.method === 'POST' && url.pathname === '/drop') {
@@ -585,6 +613,11 @@ const control = createServer(async (req, res) => {
     } else if (compaction && req.method === 'POST') {
       await compact(decodeURIComponent(compaction[1]));
       send(res, 200, {});
+    } else if (worktree && req.method === 'GET') {
+      send(res, 200, await readyWorktree(decodeURIComponent(worktree[1])));
+    } else if (req.method === 'GET' && url.pathname === '/worktree') {
+      const q = (name: string) => url.searchParams.get(name) ?? '';
+      send(res, 200, await worktreeState(q('repo'), q('path'), q('branch')));
     } else if (agent && req.method === 'GET') {
       send(res, 200, await agentState(decodeURIComponent(agent[1])));
     } else if (approval && req.method === 'GET') {

@@ -3,6 +3,9 @@ package fr.louissaglio.kimi.android.e2e
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -12,6 +15,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -340,6 +344,72 @@ class SessionListTest : E2eTest() {
     }
 
     @Test
+    fun aWorktreeSessionIsDeletedWithItsWorktreeAndBranch() {
+        val repo = Bench.createDirectory("wt-$marker", git = true)
+        val id = Bench.createSession(title = title, cwd = repo, worktreeBranch = "main")
+        val worktree = Bench.readyWorktree(id)
+        refreshList()
+        waitForRow(title)
+        val answered = Bench.answeredCount()
+
+        rowAction(title, "Delete")
+        waitForText("Also remove its worktree")
+        compose.onNode(removeWorktreeOption).assertIsOn()
+        compose.onNode(deleteBranchOption(worktree.branch)).assertIsOff().performClick()
+        compose.onNode(deleteBranchOption(worktree.branch)).assertIsOn()
+        compose.onAllNodes(hasText("Delete") and hasClickAction()).onFirst().performClick()
+
+        waitUntilGone(title)
+        eventually { Bench.answeredSince(answered).any { it.endsWith("$id:delete") } }
+        assertEquals(Bench.WorktreeState(directory = false, branch = false), Bench.worktreeState(repo, worktree))
+        compose.waitForIdle()
+        assertFalse(isShown("Session deleted"))
+    }
+
+    @Test
+    fun aWorktreeSessionDeletedWithoutItsWorktreeLeavesItOnDisk() {
+        val repo = Bench.createDirectory("wt-$marker", git = true)
+        val id = Bench.createSession(title = title, cwd = repo, worktreeBranch = "main")
+        val worktree = Bench.readyWorktree(id)
+        refreshList()
+        waitForRow(title)
+        val answered = Bench.answeredCount()
+
+        rowAction(title, "Delete")
+        waitForText("Also remove its worktree")
+        compose.onNode(removeWorktreeOption).performClick()
+        compose.onNode(removeWorktreeOption).assertIsOff()
+        // The server deletes the branch only with the worktree.
+        compose.onNode(deleteBranchOption(worktree.branch)).assertIsOff().assertIsNotEnabled()
+        compose.onAllNodes(hasText("Delete") and hasClickAction()).onFirst().performClick()
+
+        waitUntilGone(title)
+        eventually { Bench.answeredSince(answered).any { it.endsWith("$id:delete") } }
+        assertEquals(Bench.WorktreeState(directory = true, branch = true), Bench.worktreeState(repo, worktree))
+    }
+
+    @Test
+    fun aWorktreeAnotherSessionWorksInIsKeptAndTheListSaysSo() {
+        val repo = Bench.createDirectory("wt-$marker", git = true)
+        val worktree = Bench.readyWorktree(Bench.createSession(title = title, cwd = repo, worktreeBranch = "main"))
+        val other = Bench.createSession(cwd = worktree.path)
+        try {
+            refreshList()
+            waitForRow(title)
+
+            rowAction(title, "Delete")
+            waitForText("Also remove its worktree")
+            compose.onAllNodes(hasText("Delete") and hasClickAction()).onFirst().performClick()
+
+            waitUntilGone(title)
+            waitForText("Session deleted. Its worktree is kept: another session works in it.")
+            assertEquals(Bench.WorktreeState(directory = true, branch = true), Bench.worktreeState(repo, worktree))
+        } finally {
+            Bench.sessionAction(other, "delete")
+        }
+    }
+
+    @Test
     fun aForkFromTheListOpensWithTheHistory() {
         Bench.script(marker, say("Original answer"))
         Bench.createSession(title = title, prompts = listOf("$marker original question"))
@@ -571,6 +641,10 @@ class SessionListTest : E2eTest() {
         val matcher = row(title) and (also or hasAnyDescendant(also))
         compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     }
+
+    private val removeWorktreeOption = hasText("Also remove its worktree") and isToggleable()
+
+    private fun deleteBranchOption(branch: String) = hasText("Also delete branch $branch") and isToggleable()
 
     private fun rowAction(title: String, action: String) {
         compose.onAllNodes(row(title)).onFirst().performTouchInput { longClick() }

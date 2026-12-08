@@ -40,6 +40,7 @@ data class SessionDto(
 data class WorktreeDto(
     /** Null until the setup's create step made the branch. */
     val branch: String? = null,
+    val path: String? = null,
     val setup: WorktreeSetupDto = WorktreeSetupDto(),
     /** The prompt sent while the setup runs; the server starts it once the setup is ready. */
     @SerialName("held_prompt") val heldPrompt: HeldPromptDto? = null,
@@ -105,10 +106,29 @@ data class SessionArchiveData(
     val archived: Boolean = false,
 )
 
+/** [worktree] is null unless the delete asked to remove a worktree the server knows. */
 @Serializable
 data class SessionDeleteData(
-    val deleted: Boolean = false,
+    val worktree: WorktreeRemovalDto? = null,
 )
+
+@Serializable
+data class WorktreeRemovalDto(
+    /** "removed" | "kept_in_use" | "missing" | "failed". */
+    val outcome: String = "",
+    @SerialName("branch_deleted") val branchDeleted: Boolean = false,
+    @SerialName("other_sessions") val otherSessions: Int = 0,
+    val output: String? = null,
+)
+
+/** Null for an outcome the app does not know. */
+internal fun WorktreeRemovalDto.toDomain(): WorktreeRemoval? = when (outcome) {
+    "removed" -> WorktreeRemoval.Removed(branchDeleted)
+    "kept_in_use" -> WorktreeRemoval.KeptInUse(otherSessions)
+    "missing" -> WorktreeRemoval.Missing
+    "failed" -> WorktreeRemoval.Failed(output?.takeIf(String::isNotBlank))
+    else -> null
+}
 
 /** An idle session, with no lock to evict, also answers true. */
 @Serializable
@@ -130,6 +150,7 @@ internal fun SessionDto.toDomain(): Session = Session(
 
 private fun WorktreeDto.toDomain(): SessionWorktree = SessionWorktree(
     branch = branch?.takeIf { it.isNotBlank() },
+    path = path?.takeIf { it.isNotBlank() },
     setup = SessionWorktree.Setup.fromWire(setup.status),
     step = (setup.steps.lastOrNull { it.state in CURRENT_STEP_STATES } ?: setup.steps.firstOrNull { it.state == "pending" })
         ?.let { step ->

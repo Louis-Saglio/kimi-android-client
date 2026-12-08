@@ -150,6 +150,24 @@ object Bench {
             ),
         ).getString("path")
 
+    data class Worktree(val path: String, val branch: String)
+
+    /** Blocks until the worktree setup of [sessionId] is ready. */
+    fun readyWorktree(sessionId: String): Worktree {
+        val o = JSONObject(call("GET", "/session/$sessionId/worktree"))
+        return Worktree(o.getString("path"), o.getString("branch"))
+    }
+
+    data class WorktreeState(val directory: Boolean, val branch: Boolean)
+
+    /** Whether [worktree]'s directory and its branch in the repository [repo] still exist. */
+    fun worktreeState(repo: String, worktree: Worktree): WorktreeState {
+        val query = listOf("repo" to repo, "path" to worktree.path, "branch" to worktree.branch)
+            .joinToString("&") { (key, value) -> key + "=" + URLEncoder.encode(value, "UTF-8") }
+        val o = JSONObject(call("GET", "/worktree?$query"))
+        return WorktreeState(o.getBoolean("directory"), o.getBoolean("branch"))
+    }
+
     /** How many requests of the app the bench has answered so far. */
     fun answeredCount(): Int = JSONObject(call("GET", "/answered?since=0")).getInt("total")
 

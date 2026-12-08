@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +34,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -62,11 +67,13 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +86,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.louissaglio.kimi.android.data.sessions.GitBranches
 import fr.louissaglio.kimi.android.data.sessions.Session
 import fr.louissaglio.kimi.android.data.sessions.Workspace
+import fr.louissaglio.kimi.android.data.sessions.WorktreeCleanup
+import fr.louissaglio.kimi.android.data.sessions.WorktreeRemoval
 import fr.louissaglio.kimi.android.data.sessions.displayName
 import fr.louissaglio.kimi.android.ui.common.EmptyState
 import fr.louissaglio.kimi.android.ui.common.ErrorState
@@ -138,6 +147,11 @@ fun SessionsScreen(
                     snackbarHostState.showSnackbar(effect.message)
                 is SessionListViewModel.Effect.DeleteFailed ->
                     snackbarHostState.showSnackbar(effect.message)
+                is SessionListViewModel.Effect.WorktreeNotRemoved ->
+                    snackbarHostState.showSnackbar(
+                        message = effect.removal.message(),
+                        duration = SnackbarDuration.Long,
+                    )
             }
         }
     }
@@ -198,7 +212,7 @@ private fun SessionsContent(
     onCreateSessionConfirm: () -> Unit,
     onForkSession: (Session) -> Unit,
     onArchiveSession: (String) -> Unit,
-    onDeleteSession: (String) -> Unit,
+    onDeleteSession: (String, WorktreeCleanup?) -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -479,7 +493,7 @@ private fun SessionList(
     onEndReached: () -> Unit,
     onForkSession: (Session) -> Unit,
     onArchiveSession: (String) -> Unit,
-    onDeleteSession: (String) -> Unit,
+    onDeleteSession: (String, WorktreeCleanup?) -> Unit,
 ) {
     val sessions = uiState.sessions.orEmpty()
     val listState = rememberLazyListState()
@@ -501,7 +515,7 @@ private fun SessionList(
                 onClick = { onSessionClick(session) },
                 onFork = { onForkSession(session) },
                 onArchive = { onArchiveSession(session.id) },
-                onDelete = { onDeleteSession(session.id) },
+                onDelete = { cleanup -> onDeleteSession(session.id, cleanup) },
             )
         }
         if (uiState.isLoadingMore || uiState.loadMoreError != null) {
@@ -522,7 +536,7 @@ private fun GroupedSessionList(
     onNewSessionClick: (String?) -> Unit,
     onForkSession: (Session) -> Unit,
     onArchiveSession: (String) -> Unit,
-    onDeleteSession: (String) -> Unit,
+    onDeleteSession: (String, WorktreeCleanup?) -> Unit,
 ) {
     val listState = rememberLazyListState()
     StayAtTopWhenRowsArriveAbove(listState, firstKey = uiState.groups?.firstOrNull()?.workspaceId)
@@ -547,7 +561,7 @@ private fun GroupedSessionList(
                         onClick = { onSessionClick(session) },
                         onFork = { onForkSession(session) },
                         onArchive = { onArchiveSession(session.id) },
-                        onDelete = { onDeleteSession(session.id) },
+                        onDelete = { cleanup -> onDeleteSession(session.id, cleanup) },
                         modifier = Modifier.padding(start = 16.dp),
                     )
                 }
@@ -681,7 +695,7 @@ internal fun SessionRow(
     onClick: () -> Unit,
     onFork: () -> Unit,
     onArchive: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (WorktreeCleanup?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var fullNameShown by remember { mutableStateOf(false) }
@@ -698,9 +712,9 @@ internal fun SessionRow(
     if (deleteConfirmShown) {
         DeleteSessionConfirmDialog(
             session = session,
-            onConfirm = {
+            onConfirm = { cleanup ->
                 deleteConfirmShown = false
-                onDelete()
+                onDelete(cleanup)
             },
             onDismiss = { deleteConfirmShown = false },
         )
@@ -798,18 +812,46 @@ private fun SessionFullNameDialog(
     )
 }
 
-/** Only delete confirms: archive has an undo, deletion has none. */
+/** Only delete confirms: archive has an undo, deletion has none. A session with a
+ * worktree directory also asks what to do with it; [onConfirm] gets null otherwise. */
 @Composable
 private fun DeleteSessionConfirmDialog(
     session: Session,
-    onConfirm: () -> Unit,
+    onConfirm: (WorktreeCleanup?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val worktree = session.worktree?.takeIf { it.hasDirectory }
+    var removeWorktree by rememberSaveable { mutableStateOf(true) }
+    var deleteBranch by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        text = { Text("Delete session \"${session.displayName}\"? This cannot be undone.") },
+        text = {
+            Column {
+                Text("Delete session \"${session.displayName}\"? This cannot be undone.")
+                if (worktree != null) {
+                    Spacer(Modifier.height(8.dp))
+                    CheckboxRow(
+                        label = "Also remove its worktree",
+                        supportingText = "Uncommitted changes in it are lost.",
+                        checked = removeWorktree,
+                        onCheckedChange = { removeWorktree = it },
+                    )
+                    // The server deletes the branch only along with the worktree.
+                    CheckboxRow(
+                        label = worktree.branch?.let { "Also delete branch $it" } ?: "Also delete its branch",
+                        checked = removeWorktree && deleteBranch,
+                        enabled = removeWorktree,
+                        onCheckedChange = { deleteBranch = it },
+                    )
+                }
+            }
+        },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            TextButton(
+                onClick = {
+                    onConfirm(worktree?.let { WorktreeCleanup(removeWorktree, removeWorktree && deleteBranch) })
+                },
+            ) {
                 Text("Delete", color = MaterialTheme.colorScheme.error)
             }
         },
@@ -817,6 +859,55 @@ private fun DeleteSessionConfirmDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+@Composable
+private fun CheckboxRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    supportingText: String? = null,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Column {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (enabled) LocalContentColor.current else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            )
+            supportingText?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private fun WorktreeRemoval.message(): String = when (this) {
+    is WorktreeRemoval.KeptInUse ->
+        if (otherSessions == 1) {
+            "Session deleted. Its worktree is kept: another session works in it."
+        } else {
+            "Session deleted. Its worktree is kept: $otherSessions other sessions work in it."
+        }
+    is WorktreeRemoval.Failed ->
+        "Session deleted, but its worktree could not be removed" +
+            (output?.lines()?.lastOrNull(String::isNotBlank)?.let { ": ${it.trim()}" } ?: ".")
+    is WorktreeRemoval.Removed -> "Session deleted with its worktree. Its branch is kept."
+    WorktreeRemoval.Missing -> "Session deleted. Its worktree was already gone."
 }
 
 @Composable
@@ -902,7 +993,7 @@ private fun SessionsContentPreview() {
             onCreateSessionConfirm = {},
             onForkSession = {},
             onArchiveSession = {},
-            onDeleteSession = {},
+            onDeleteSession = { _, _ -> },
         )
     }
 }

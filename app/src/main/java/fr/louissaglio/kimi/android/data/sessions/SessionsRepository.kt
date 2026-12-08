@@ -144,11 +144,23 @@ class SessionsRepository @Inject constructor(
         }
 
     /** Final. Can be slow: the server drains a running session's background work first.
-     * An unknown id answers 40401. */
-    suspend fun deleteSession(settings: ServerSettings, sessionId: String): Result<Boolean> =
-        api.post(settings, "/api/v1/sessions/$sessionId:delete", api.jsonBody {}) { responseBody ->
-            json.decodeFromString<Envelope<SessionDeleteData>>(responseBody).toResult().map { it.deleted }
+     * An unknown id answers 40401. Without [worktree] the server leaves a worktree on
+     * disk. Answers what it did with the worktree, null when it touched none. */
+    suspend fun deleteSession(
+        settings: ServerSettings,
+        sessionId: String,
+        worktree: WorktreeCleanup?,
+    ): Result<WorktreeRemoval?> {
+        val body = api.jsonBody {
+            if (worktree != null) {
+                put("remove_worktree", worktree.removeWorktree)
+                put("delete_branch", worktree.deleteBranch)
+            }
         }
+        return api.post(settings, "/api/v1/sessions/$sessionId:delete", body) { responseBody ->
+            json.decodeFromString<Envelope<SessionDeleteData>>(responseBody).toResult().map { it.worktree?.toDomain() }
+        }
+    }
 
     /** Closes and resumes the session on the server after another client changed it.
      * A busy session answers 40901. */

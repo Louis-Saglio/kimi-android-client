@@ -478,6 +478,14 @@ sub-agent by its task's description (`UiState.subagentNames`).
 - A fork inherits its source's `updated_at`, so it lands next to its source; a
   created session lands at the top. A delete is final, and a 40401 answer drops
   the row like a success.
+- **Delete with the worktree.** For a session with a worktree directory
+  (`SessionWorktree.hasDirectory`: a `path`, and the setup not given up for the
+  project folder), the delete confirmation offers "Also remove its worktree"
+  (on) and "Also delete branch <name>" (off, and disabled while the worktree
+  stays, since the server deletes the branch only with it), and the request
+  carries both (`WorktreeCleanup`). Another session gets `{}`. When the answer
+  is not what was asked (`kept_in_use`, `failed`, a branch kept), a long
+  snackbar says so (`Effect.WorktreeNotRemoved`); the row goes in every case.
 
 ## Search
 

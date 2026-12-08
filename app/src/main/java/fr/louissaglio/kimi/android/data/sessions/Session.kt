@@ -25,6 +25,8 @@ data class Session(
 /** The session's own git checkout, on a branch of its own, made by the server. */
 data class SessionWorktree(
     val branch: String?,
+    /** The worktree's directory on the server; null until the setup made it. */
+    val path: String? = null,
     val setup: Setup,
     /** The prompt the server holds until the setup is ready: no prompt queue lists it. */
     val heldPrompt: HeldPrompt?,
@@ -46,6 +48,10 @@ data class SessionWorktree(
 
     val holdsPrompts: Boolean
         get() = setupHolds || waitingPrompt != null
+
+    /** A delete can remove the directory: a session gone [Setup.Local] no longer works in it. */
+    val hasDirectory: Boolean
+        get() = path != null && setup != Setup.Local
 
     /** Only the text parts of the prompt. */
     data class HeldPrompt(val promptId: String, val text: String, val failure: String?)
@@ -140,6 +146,24 @@ data class SessionWorktree(
             }
         }
     }
+}
+
+/** What the user asks a session's delete to do with its worktree. The server ignores
+ * [deleteBranch] unless [removeWorktree]. */
+data class WorktreeCleanup(val removeWorktree: Boolean, val deleteBranch: Boolean)
+
+/** What the server did with the worktree of a session it deleted. */
+sealed interface WorktreeRemoval {
+    data class Removed(val branchDeleted: Boolean) : WorktreeRemoval
+
+    /** Another session works in the directory: the server leaves it and its branch. */
+    data class KeptInUse(val otherSessions: Int) : WorktreeRemoval
+
+    /** The directory was already gone. */
+    data object Missing : WorktreeRemoval
+
+    /** [output] is git's, or the server's error message. */
+    data class Failed(val output: String?) : WorktreeRemoval
 }
 
 /** [branches] is empty when [isRepository] is false. */

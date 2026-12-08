@@ -121,8 +121,8 @@ scenarios, 0 failures). Live verification used the end-to-end bench on server
   dialog offers a worktree for a git repository and the chat follows the
   setup (Sessions → Create, Workspaces → Git branches; ticket 234); the chat
   stops a running setup and retries or gives up a failed or stopped one
-  (Sessions → Worktree actions; ticket 235). Deleting a session with its
-  worktree is ticket 236.
+  (Sessions → Worktree actions; ticket 235); deleting a session asks
+  whether to remove its worktree and branch (Sessions → Delete; ticket 236).
 - **Agent frame: `missing_model` and `profile_revision`** (commit `f89a339b`;
   WebSocket → Session frames). The app reads `missing_model` (a send on such
   a session first writes the default model); neither client reads
@@ -3410,8 +3410,9 @@ Every REST response is JSON wrapped in an envelope:
   the `{tail}` "unsupported action"), `40910`, `40902` and the file `40407` —
   carried no `stack`. Do not rely on it either way.
 - **2.9.0 codes** (only `40943` reaches the app, shown with its `msg`): `40422` directory not found,
-  `40423` worktree not found, `40937` worktree remove failed (details
-  `{reason:"in_use"|"session_busy"|"unknown", output}`), `40938` worktrees
+  `40423` worktree not found, `40937` worktree remove failed (`POST
+  /api/v1/worktrees:remove`; details `{reason:"in_use"|"session_busy"|
+  "unknown", output}`), `40938` worktrees
   unsupported, `40941` primary directory of an implicit workspace, `40942`
   UI-preferences type mismatch, `40943` worktree state invalid (`:fork`
   while a worktree setup runs, a second held prompt, a worktree action that
@@ -3820,7 +3821,9 @@ Session object, verified live on 2.8.1 (create/list/get share it):
   stopped step. A setup that ended `local` keeps its `failure`. The chat reads
   `branch`, `setup.status`, the step in state `running`, `failed` or
   `stopped` (else the first `pending` one) with its `kind`, `ref` and
-  `output`, `setup.failure`, and `held_prompt`.
+  `output`, `setup.failure`, and `held_prompt`; the session list reads `path`
+  (the delete confirmation's worktree options). List and grouped-list items
+  carry the whole object (verified on the bench).
 - `cwd` is top-level since 2.7.0; `metadata` carries only custom keys (the
   reserved `goal` key is dropped). `activity` is `idle` / `turn` (a
   main-agent turn runs) / `background` (no main turn, but detached tasks or
@@ -4179,11 +4182,37 @@ cleanup is serialized server-side (the session's background work is
 drained first). The app's session list removes the row on that frame.
 
 **2.9.0:** the body may carry `{remove_worktree?, delete_branch?}` for a
-worktree session. With both true it answered
-`{"deleted":true,"worktree":{"outcome":"removed","branch_deleted":true}}`
-(verified live); with `{}` the plain `{"deleted":true}`, and the worktree
-stays on disk. `worktree.outcome` is `removed`, `kept_in_use`, `missing` or
-`failed`; a removal that fails answers `40937`. The app posts `{}`.
+worktree session (verified live on the bench, 2026-12-08, each case):
+
+- `{remove_worktree:true, delete_branch:true}` →
+  `{"deleted":true,"worktree":{"outcome":"removed","branch_deleted":true}}`;
+  the directory and the branch are gone. A worktree with uncommitted files is
+  removed all the same (the server forces it).
+- `{remove_worktree:true, delete_branch:false}` →
+  `{"outcome":"removed","branch_deleted":false}`; the branch stays.
+- `{remove_worktree:false, delete_branch:true}` and `{}` → the plain
+  `{"deleted":true}`; directory and branch stay. The server reads
+  `delete_branch` only along with `remove_worktree`.
+- Another session working in the worktree directory (a session created with
+  that directory as its `workspace_root`) →
+  `{"outcome":"kept_in_use","other_sessions":1}`; both stay. A setup still
+  running for that directory counts as one.
+- A session with no worktree directory the server knows (no worktree, or one
+  gone `local`) → the plain `{"deleted":true}`, whatever the body.
+- Source-derived: `missing` (the directory was already gone; the worktree
+  record is pruned, `branch_deleted` as asked) and `failed` with `reason`
+  (`in_use`, `session_busy`, `unknown`) and `output` (git's output or the
+  error message) in the `worktree` object. The session is deleted in every
+  case: a failed removal still answers code 0, not `40937` (that code is
+  `POST /api/v1/worktrees:remove`'s).
+
+The web client offers the branch option only (it always removes the
+worktree). The app posts `{}` for a session without a worktree directory
+(`worktree.path` absent, or setup `local`); for one with it, its delete
+confirmation offers "Also remove its worktree" (on by default) and "Also
+delete branch <name>" (off by default, disabled while the worktree stays) and
+posts both flags. A `kept_in_use` or `failed` answer, or a branch kept though
+asked to go, shows in a snackbar after the row went.
 
 ### Fork — `POST /api/v1/sessions/{id}:fork`
 
@@ -6861,6 +6890,16 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-08 on `2.9.0` through the end-to-end bench started by hand, then
+  `SessionListTest`: `:delete` of worktree sessions in a bench repository.
+  Both flags true removed the directory and the branch (also with an
+  uncommitted file in it); `remove_worktree` alone kept the branch;
+  `delete_branch` alone and `{}` answered the plain `{"deleted":true}` and
+  kept both; with a second session created in the worktree directory the
+  answer was `kept_in_use` with `other_sessions:1` and both stayed; a session
+  without a worktree answered the plain `{"deleted":true}` whatever the body.
+  List and grouped-list items carry `worktree.path`.
 
 - 2026-12-08 on `2.9.0` through the end-to-end bench started by hand, then
   `SessionsTest`: worktree sessions on a bench repository whose

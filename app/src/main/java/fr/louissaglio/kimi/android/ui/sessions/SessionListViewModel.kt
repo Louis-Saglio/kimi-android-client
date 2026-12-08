@@ -17,6 +17,8 @@ import fr.louissaglio.kimi.android.data.sessions.SessionPage
 import fr.louissaglio.kimi.android.data.sessions.SessionsRepository
 import fr.louissaglio.kimi.android.data.sessions.UnreadSessionsStore
 import fr.louissaglio.kimi.android.data.sessions.Workspace
+import fr.louissaglio.kimi.android.data.sessions.WorktreeCleanup
+import fr.louissaglio.kimi.android.data.sessions.WorktreeRemoval
 import fr.louissaglio.kimi.android.data.sessions.workspaceLabelsFor
 import fr.louissaglio.kimi.android.data.settings.SettingsRepository
 import javax.inject.Inject
@@ -118,6 +120,9 @@ class SessionListViewModel @Inject constructor(
         data class RestoreFailed(val message: String) : Effect
 
         data class DeleteFailed(val message: String) : Effect
+
+        /** The session is deleted, but its worktree or branch is not gone as asked. */
+        data class WorktreeNotRemoved(val removal: WorktreeRemoval) : Effect
     }
 
     val uiState: StateFlow<UiState>
@@ -707,11 +712,17 @@ class SessionListViewModel @Inject constructor(
     }
 
     /** The server has no restore, so there is no undo. Unknown session means another
-     * client already deleted it: the row drops with no error. */
-    fun onDeleteSession(sessionId: String) {
+     * client already deleted it: the row drops with no error. [worktree] is null for a
+     * session without a worktree directory. */
+    fun onDeleteSession(sessionId: String, worktree: WorktreeCleanup?) {
         viewModelScope.launch {
-            sessionsRepository.deleteSession(settingsRepository.current(), sessionId)
-                .onSuccess { removeRow(sessionId) }
+            sessionsRepository.deleteSession(settingsRepository.current(), sessionId, worktree)
+                .onSuccess { removal ->
+                    removeRow(sessionId)
+                    if (worktree != null && removal != null && !removal.fulfils(worktree)) {
+                        _effects.send(Effect.WorktreeNotRemoved(removal))
+                    }
+                }
                 .onFailure { error ->
                     if (error is DataError.Api && error.code == SESSION_NOT_FOUND_CODE) {
                         removeRow(sessionId)
@@ -720,6 +731,12 @@ class SessionListViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    private fun WorktreeRemoval.fulfils(asked: WorktreeCleanup): Boolean = when (this) {
+        is WorktreeRemoval.Removed -> branchDeleted || !asked.deleteBranch
+        WorktreeRemoval.Missing -> true
+        is WorktreeRemoval.KeptInUse, is WorktreeRemoval.Failed -> false
     }
 
     /** Lists are `updated_at`-descending, so a fork lands next to its source. An id
