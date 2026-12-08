@@ -271,6 +271,10 @@ class SessionListTest : E2eTest() {
      * a `GET` of it puts it back in the server's list. */
     @Test
     fun aSessionCreatedElsewhereInANewFolderSurvivesARefreshWhileTheServerIndexLags() {
+        Bench.ensureWorkspaces(INDEXED_WORKSPACES)
+        // The bench's own workspace exists before the restart, so the list's probes create
+        // no workspace whose re-projection would hold back the first attempt's.
+        Bench.createSession(title = title)
         // The index reconciles a minute after the server starts: the lag holds until then.
         Bench.restartServer(sessionIndex = true)
         try {
@@ -450,8 +454,10 @@ class SessionListTest : E2eTest() {
      * in the grouped view, whose answer leaves out the new workspace's whole group. */
     @Test
     fun aSessionCreatedElsewhereInANewFolderKeepsItsGroupThroughARefreshWhileTheServerIndexLags() {
+        Bench.ensureWorkspaces(INDEXED_WORKSPACES)
         // The restarted index lists this session's workspace: its row showing means the
-        // grouped load has landed, and the list's probes go into its group.
+        // grouped load has landed, and the list's probes go into its group. Created after
+        // the fillers, its group is in the server's first page of groups.
         Bench.createSession(title = title)
         Bench.restartServer(sessionIndex = true)
         try {
@@ -503,16 +509,24 @@ class SessionListTest : E2eTest() {
         }
     }
 
-    /** Creates sessions elsewhere, each in a new folder, until the server's list ([grouped]:
-     * its grouped answer) leaves one out (whether it does depends on when the index's
-     * rebuild reads the session files); returns that session's folder and title. */
+    /**
+     * Creates sessions elsewhere, each in a new folder, until the server's list ([grouped]:
+     * its grouped answer) leaves one out; returns that session's folder and title.
+     *
+     * A new workspace makes the index re-project from a scan that misses its session. The
+     * session drops out only when the index's write-behind queue, which flushes on a 100 ms
+     * tick, has put it in the old generation before the new one is published: a race inside
+     * the server that a client can neither watch nor order. An attempt wins it about one
+     * time in two; the [INDEXED_WORKSPACES] fillers lengthen the re-projection, which widens
+     * the window.
+     */
     private fun createSessionsUntilTheServerLeavesOneOut(grouped: Boolean = false): Pair<String, String> {
         repeat(INDEX_ATTEMPTS) { attempt ->
             val dir = Bench.createDirectory("indexed-$attempt-$marker")
             val title = "Indexed $attempt $marker"
             Bench.createSession(title = title, cwd = dir)
             waitForRow(title)
-            val left = runCatching { eventually(timeoutMs = 2_000) { Bench.listedSessions(dir, grouped) == 0 } }
+            val left = runCatching { eventually(INDEX_LAG_ONSET_MS) { Bench.listedSessions(dir, grouped) == 0 } }
             if (left.isSuccess) return dir to title
         }
         error("the server listed all of $INDEX_ATTEMPTS sessions created in new folders")
@@ -569,6 +583,10 @@ class SessionListTest : E2eTest() {
         const val GROUP_PAGE_SIZE = 5 // sessions per workspace before "Show more"
         const val FILLER_ROWS = 30 // more than a screen holds
         const val CLOCK_LAG_MS = 30_000L // within the minute the app reads as now
-        const val INDEX_ATTEMPTS = 5
+        const val INDEXED_WORKSPACES = 100
+        const val INDEX_ATTEMPTS = 10
+        // The index reconciles a minute after the server starts and puts the session back:
+        // the attempts and the checks after them fit in that minute.
+        const val INDEX_LAG_ONSET_MS = 3_000L
     }
 }

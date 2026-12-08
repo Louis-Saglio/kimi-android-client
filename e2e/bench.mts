@@ -48,6 +48,9 @@
 //                               session's pending approval (waiting for one), as
 //                               another client would -> {interactionId}
 //   POST /dir                   {name} -> {path} creates a directory (a workspace)
+//   POST /workspaces            {count} -> {} makes sure the server holds that many filler
+//                               workspaces, one session each; the ones a previous call
+//                               made are kept, not made again
 //   GET  /listed?cwd=<root>[&grouped=true]
 //                               -> {count} sessions of that workspace root in the first
 //                               page of GET /api/v1/sessions (grouped: of its
@@ -251,8 +254,8 @@ async function writeConfig(removedModels: string[], sessionIndex: boolean): Prom
       'api_key = "testkit-key"',
       '',
       ...models,
-      // The session index read model re-indexes when a workspace appears and drops the
-      // sessions created meanwhile from GET /api/v1/sessions until its next reconciliation
+      // The session index read model re-indexes when a workspace appears and can drop the
+      // new workspace's session from GET /api/v1/sessions until its next reconciliation
       // (up to a minute). Without it the list reads the session files. The server's
       // default is the index; the bench runs without it unless a scenario asks.
       '[database]',
@@ -521,6 +524,16 @@ const control = createServer(async (req, res) => {
       const path = join(home, String(name).replace(/[^A-Za-z0-9._-]/g, '_'));
       await mkdir(path, { recursive: true });
       send(res, 200, { path });
+    } else if (req.method === 'POST' && url.pathname === '/workspaces') {
+      const { count } = await bodyOf(req);
+      for (let i = 0; i < Number(count); i++) {
+        const path = join(home, `filler-workspace-${i}`);
+        // mkdir answers undefined for a directory that already exists: its workspace does too.
+        if ((await mkdir(path, { recursive: true })) !== undefined) {
+          await api('POST', '/api/v1/sessions', { workspace_root: path });
+        }
+      }
+      send(res, 200, {});
     } else if (req.method === 'GET' && url.pathname === '/listed') {
       const root = url.searchParams.get('cwd') ?? '';
       const listed: any[] =

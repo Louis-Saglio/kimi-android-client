@@ -3852,18 +3852,27 @@ Session object, verified live on 2.8.1 (create/list/get share it):
   (including `view`) and a mismatch answers `40001`.
 - Sessions of deleted workspaces stay hidden from every view (2.5.1 rule).
   `last_prompt` still redacts session-dir attachment paths.
-- **Index lag (verified on the 2.8.1 bench).** With the default
-  `[database] base = true`, the list reads a session index that is rebuilt
-  when a workspace appears. The session that creates a new workspace answers
-  in the list at once and can drop out of it about 0.3 s later (most times,
-  not every time); sessions created meanwhile or shortly before can drop out
-  with it. The index reconciles every 60 s from the server's start
-  (`RECONCILE_INTERVAL_MS`), which lists them again. `GET
+- **Index lag (verified on the 2.9.0 bench).** With the default
+  `[database] base = true`, the list reads a session index whose generation
+  is re-projected from a scan of the session files whenever a workspace
+  appears in the catalog (`FileSessionIndex.refreshPrimaries` →
+  `ensureProjection`). That scan starts before the new workspace's session is
+  written, so the new generation lacks it. Meanwhile each write of the
+  session's metadata goes through a write-behind queue
+  (`SessionIndexMirror`, flushed on a 100 ms tick) into the generation
+  current at flush time, and the list merges what is still queued. The
+  session therefore answers in the list at once, and drops out only when the
+  queue flushed it into the old generation before the new one is published:
+  on the bench, 0.05–2.2 s after the create, about one attempt in two (from 1
+  in 8 to every time depending on how many workspaces the scan walks). The
+  index reconciles every 60 s from the server's start
+  (`RECONCILE_INTERVAL_MS`), which lists it again. `GET
   /api/v1/sessions/{id}` still answers, and puts the session back in the
-  list at once; so does a `subscribe` to it, most times. The grouped view
-  leaves out the new workspace's whole group meanwhile. With `base = false`
-  the list reads the session files and never lags (the bench runs that way;
-  a scenario can restart it with the index).
+  list at once (a read that misses the index re-records the session); a
+  change to the workspace's catalog entry does too while the session is
+  loaded. The grouped view leaves out the new workspace's whole group
+  meanwhile. With `base = false` the list reads the session files and never
+  lags (the bench runs that way; a scenario can restart it with the index).
 - **What the app does about the lag.** A first page (flat or grouped) that
   lacks a session the list inserted in the last 90 s (from its own create or
   fork, or from a `session` `created`/`restored` frame), and that nothing
@@ -6672,6 +6681,23 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-08 on `2.9.0` through the end-to-end bench (by hand and through
+  `SessionListTest`, restarted with `[database] base = true`), the session
+  list's index lag, timed against the server log's `session index generation
+  published` lines and the index's dirty marks (one
+  `sessions/.index-dirty/<id>.<ms>` file per record into the write-behind
+  queue). Every generation a new workspace triggered lacked that workspace's
+  session (its `sessions=` count). A session written at 23:55:48.879–.896 with
+  the generation published at .933 stayed listed; one written at
+  51.977–.996 with the generation published at 52.035 dropped out: the queue's
+  100 ms tick decides. Per attempt right after a restart: 1 drop in 8 with a
+  few workspaces, 7 in 8 with 100 more, 25 in 28 with 200, and about 1 in 2
+  through the app's scenarios with 100 more. The drop came 0.05–0.45 s after
+  the create on a fresh server and up to 2.2 s on one holding 120 workspaces
+  and 90 generations. A new workspace created while another one's
+  re-projection runs is re-projected after it, from a scan that holds its
+  session: it never dropped out.
 
 - 2026-12-07 on `2.9.0` through the end-to-end bench started by hand: `GET
   /api/v1/meta` (seven experimental flags, `experimental_beta`, seven
