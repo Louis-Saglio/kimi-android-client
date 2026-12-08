@@ -28,6 +28,11 @@ data class SessionWorktree(
     val setup: Setup,
     /** The prompt the server holds until the setup is ready: no prompt queue lists it. */
     val heldPrompt: HeldPrompt?,
+    /** The step that failed or stopped the setup, or the one it is at; null before the
+     * server planned any. */
+    val step: SetupStep? = null,
+    /** Set once the setup failed; it stays after the session went [Setup.Local]. */
+    val failure: SetupFailure? = null,
 ) {
     /** Until the setup is ready or given up, the server holds the next prompt, refuses
      * another one (40943), and a steer would start a turn at once in the project
@@ -44,6 +49,77 @@ data class SessionWorktree(
 
     /** Only the text parts of the prompt. */
     data class HeldPrompt(val promptId: String, val text: String, val failure: String?)
+
+    /** [ref] is the branch or remote ref the step works from; [output] is git's, when
+     * the server kept it. */
+    data class SetupStep(val kind: Kind, val ref: String?, val output: String?) {
+        enum class Kind {
+            /** Removing a stale worktree record before a recreate. */
+            Prune,
+            Fetch,
+            Create,
+
+            /** Applying the project directory's uncommitted changes. */
+            Changes,
+
+            /** Copying the files `.worktreeinclude` lists. */
+            Include,
+            Unknown;
+
+            companion object {
+                fun fromWire(kind: String): Kind = when (kind) {
+                    "prune" -> Prune
+                    "fetch" -> Fetch
+                    "create" -> Create
+                    "changes" -> Changes
+                    "include" -> Include
+                    else -> Unknown
+                }
+            }
+        }
+    }
+
+    /** [conflictFiles] is empty unless [kind] is [Kind.Conflict]; [timeoutSeconds] is
+     * null unless it is [Kind.FetchTimeout]. */
+    data class SetupFailure(
+        val kind: Kind,
+        val remoteRef: String?,
+        val conflictFiles: List<String>,
+        val timeoutSeconds: Int?,
+    ) {
+        enum class Kind {
+            FetchFailed, FetchTimeout,
+
+            /** The uncommitted changes did not apply on the source branch. */
+            Conflict,
+            DiskFull, CreateFailed, Unknown;
+
+            companion object {
+                fun fromWire(kind: String): Kind = when (kind) {
+                    "fetch_failed" -> FetchFailed
+                    "fetch_timeout" -> FetchTimeout
+                    "conflict" -> Conflict
+                    "disk_full" -> DiskFull
+                    "create_failed" -> CreateFailed
+                    else -> Unknown
+                }
+            }
+        }
+    }
+
+    /** What the user can do with the setup. The server refuses one that does not fit the
+     * setup's state with 40943. */
+    enum class Action(val wire: String) {
+        /** A fresh setup, after a failed or stopped one. */
+        Retry("retry"),
+
+        /** Gives up the worktree: the session works in the project directory and the
+         * held prompt runs there. */
+        UseLocal("use_local"),
+
+        /** Stops a running setup and removes what it made. */
+        Cancel("cancel"),
+    }
 
     enum class Setup {
         Running, Ready, Failed, Stopped,

@@ -128,6 +128,8 @@ class ChatViewModel @Inject constructor(
         val sessionCwd: String? = null,
         /** Null for a session working in the project directory. */
         val worktree: SessionWorktree? = null,
+        /** The worktree action posted and not answered yet: the card's actions wait. */
+        val worktreeAction: SessionWorktree.Action? = null,
         /** A turn runs, or a sent prompt or a continue waits for its turn to start. */
         val isWorking: Boolean = false,
         /** A continue was posted and its turn has not started yet: the footer's Continue
@@ -305,6 +307,10 @@ class ChatViewModel @Inject constructor(
         /** The prompt the worktree held could not start; its text is back in the composer
          * unless the user was typing another one. */
         data class HeldPromptFailed(override val message: String) : Effect
+
+        /** The server's refusal (40943 when the setup moved on meanwhile); the card stays
+         * as the session frames have it. */
+        data class WorktreeActionFailed(override val message: String) : Effect
 
         /** A recovery step failed; the draft is intact and nothing was resubmitted. */
         data class SessionRecoveryFailed(override val message: String) : Effect
@@ -585,7 +591,7 @@ class ChatViewModel @Inject constructor(
         if (state.questions != previous?.questions) questions.onPending(state.questions)
         // After a restart the retained frame can be stale: the read at start replaces it.
         if (previous != null && state.session != null && state.session !== previous.session) {
-            sessionFrames++
+            sessionUpdates++
             showWorktree(state.session.worktree)
         }
         val reconnecting = state.connection == SessionState.Connection.Reconnecting
@@ -1063,22 +1069,45 @@ class ChatViewModel @Inject constructor(
 
     fun onSwarmModeToggled() = picks.onSwarmModeToggled()
 
-    /** The `session` frames applied since the screen was created. */
-    private var sessionFrames = 0
+    /** The session objects of frames and of worktree action answers applied since the
+     * screen was created. */
+    private var sessionUpdates = 0
 
     private var sessionInfoJob: CoroutineJob? = null
 
     /** A failure leaves the fields as they are: the top bar falls back to the id. A newer
-     * read replaces an older one, and the worktree of a frame that arrives while the read
-     * is out wins over its answer's. */
+     * read replaces an older one, and the worktree of a frame or an action answer that
+     * arrives while the read is out wins over its answer's. */
     private fun refreshSessionInfo() {
         sessionInfoJob?.cancel()
-        val framesBefore = sessionFrames
+        val updatesBefore = sessionUpdates
         sessionInfoJob = viewModelScope.launch {
             sessionsRepository.getSession(settingsRepository.current(), sessionId)
                 .onSuccess { session ->
                     uiState.update { it.copy(sessionTitle = session.displayName, sessionCwd = session.cwd) }
-                    if (sessionFrames == framesBefore) showWorktree(session.worktree)
+                    if (sessionUpdates == updatesBefore) showWorktree(session.worktree)
+                }
+        }
+    }
+
+    /** One action at a time. Its answer shows unless a frame came meanwhile: the frames
+     * carry the setup's later steps, which the answer can predate. */
+    fun onWorktreeAction(action: SessionWorktree.Action) {
+        if (uiState.value.worktreeAction != null) return
+        uiState.update { it.copy(worktreeAction = action) }
+        val updatesBefore = sessionUpdates
+        viewModelScope.launch {
+            sessionsRepository.actOnWorktree(settingsRepository.current(), sessionId, action)
+                .onSuccess { session ->
+                    uiState.update { it.copy(worktreeAction = null) }
+                    if (sessionUpdates == updatesBefore) {
+                        sessionUpdates++
+                        showWorktree(session.worktree)
+                    }
+                }
+                .onFailure { error ->
+                    uiState.update { it.copy(worktreeAction = null) }
+                    _effects.send(Effect.WorktreeActionFailed(error.toUserMessage()))
                 }
         }
     }

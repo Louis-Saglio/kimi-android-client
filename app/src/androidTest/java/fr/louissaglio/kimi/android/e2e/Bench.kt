@@ -44,12 +44,16 @@ object Bench {
         permissionMode: String? = null,
         /** Starts the session in plan mode: the agent plans, then asks to exit with the plan. */
         planMode: Boolean = false,
+        /** Gives the session a new worktree made from this branch of the repository [cwd];
+         * returns without waiting for its setup. */
+        worktreeBranch: String? = null,
     ): String {
         val body = JSONObject().put("prompts", JSONArray(prompts))
         title?.let { body.put("title", it) }
         cwd?.let { body.put("cwd", it) }
         permissionMode?.let { body.put("permissionMode", it) }
         if (planMode) body.put("planMode", true)
+        worktreeBranch?.let { body.put("worktreeBranch", it) }
         return JSONObject(call("POST", "/session", body)).getString("id")
     }
 
@@ -128,10 +132,22 @@ object Bench {
     /** Creates a directory on the server host (a new workspace) and returns its path. With
      * [git], a git repository on branch `main` holding one commit. With [holdCheckout] too,
      * every checkout in it, the server's worktree setup included, waits until
-     * `createDirectory("<name>-go")`, for 120 s at most. */
-    fun createDirectory(name: String, git: Boolean = false, holdCheckout: Boolean = false): String =
+     * `createDirectory("<name>-go")`, for 120 s at most. With [failCheckout], every
+     * checkout then fails, printing "bench: checkout refused", until
+     * `createDirectory("<name>-fixed")`. */
+    fun createDirectory(
+        name: String,
+        git: Boolean = false,
+        holdCheckout: Boolean = false,
+        failCheckout: Boolean = false,
+    ): String =
         JSONObject(
-            call("POST", "/dir", JSONObject().put("name", name).put("git", git).put("holdCheckout", holdCheckout)),
+            call(
+                "POST",
+                "/dir",
+                JSONObject().put("name", name).put("git", git).put("holdCheckout", holdCheckout)
+                    .put("failCheckout", failCheckout),
+            ),
         ).getString("path")
 
     /** How many requests of the app the bench has answered so far. */

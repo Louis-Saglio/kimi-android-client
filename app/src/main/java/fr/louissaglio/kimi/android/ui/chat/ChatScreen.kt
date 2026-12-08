@@ -62,6 +62,7 @@ import fr.louissaglio.kimi.android.data.chat.asCardModel
 import fr.louissaglio.kimi.android.data.chat.bashCommandOf
 import fr.louissaglio.kimi.android.data.chat.bashDescriptionOf
 import fr.louissaglio.kimi.android.data.sessions.Session
+import fr.louissaglio.kimi.android.data.sessions.SessionWorktree
 import fr.louissaglio.kimi.android.ui.common.EmptyState
 import fr.louissaglio.kimi.android.ui.common.ErrorState
 import fr.louissaglio.kimi.android.ui.common.LoadingState
@@ -260,6 +261,7 @@ fun ChatScreen(
         onCancelJob = viewModel::onCancelJob,
         onCancelJobs = viewModel::onCancelJobs,
         onOpenSearch = onOpenSearch,
+        onWorktreeAction = viewModel::onWorktreeAction,
     )
     fullScreenImage?.let { image ->
         FullScreenImageViewer(
@@ -432,6 +434,7 @@ private fun ChatContent(
     onCancelJob: (String) -> Unit = {},
     onCancelJobs: (List<String>) -> Unit = {},
     onOpenSearch: () -> Unit = {},
+    onWorktreeAction: (SessionWorktree.Action) -> Unit = {},
 ) {
     var showModelPicker by rememberSaveable { mutableStateOf(false) }
     var showPermissionPicker by rememberSaveable { mutableStateOf(false) }
@@ -566,6 +569,9 @@ private fun ChatContent(
                             onMinimize = onMinimizeQuestion,
                         )
                     }
+                }
+                uiState.worktree?.let { worktree ->
+                    WorktreeSetupCard(worktree, uiState.worktreeAction, onWorktreeAction)
                 }
                 TodoJobsDock(
                     todos = uiState.todos,

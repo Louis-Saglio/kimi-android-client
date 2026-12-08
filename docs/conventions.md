@@ -198,16 +198,24 @@ ids. The sub-agent and swarm pages throttle the same way.
 - **Session object and worktree.** The top bar's title and root come from
   `GET /api/v1/sessions/{id}` at each start and after a reconnect, one read at
   a time (a newer one cancels the older). The worktree comes from that read and
-  from the session socket's `session` frames: a frame that arrives while the
-  read is out wins over its answer, and a frame retained from before a restart
-  is not shown. A chat opened from a Worktree create starts with the setup
+  from the session socket's `session` frames: a frame or a worktree action's
+  answer that arrives while the read is out wins over its answer, and a frame
+  retained from before a restart is not shown. A chat opened from a Worktree create starts with the setup
   running (`Chat.preparingWorktree`), so a send before the first read is known
   to be held.
 - **Worktree setup.** While it runs, the top bar says "Preparing the
   worktree…" and the activity line "Waiting for the worktree…" until a turn
   starts; once ready, the top bar shows "Worktree · <branch>"; a failed or
-  stopped setup says so there, and its held prompt no longer counts as
-  waiting. The server holds a prompt sent meanwhile on the session, not in its
+  stopped setup says so there. `WorktreeSetupCard`, above the composer, shows
+  the running step with Stop setup, and for a failed or stopped setup why
+  (failure kind, step, the last lines of git's output), that a held prompt
+  waits, and Retry and Continue in the project folder. `onWorktreeAction`
+  posts one action at a time (`SessionsRepository.actOnWorktree`); its answer
+  counts as a session update like a frame, so it shows unless a frame came
+  while it was out, and a stale session read does not override it. A held
+  prompt does not count as working while the setup is failed or stopped; it
+  runs once Retry reaches `ready` or Continue makes the session `local`. The
+  server holds a prompt sent meanwhile on the session, not in its
   queue: `held_prompt` gives it its bubble (keyed by prompt id, so a chat
   opened after the send shows it once); the queue read keeps that echo while
   the setup holds prompts or `held_prompt` names it, and runs again when the
@@ -415,8 +423,8 @@ sub-agent by its task's description (`UiState.subagentNames`).
   (`before_id` cursor), the archived list, the grouped list
   (`view=by_workspace&group_page_size=5`, one unpaged request), a group's next
   page (`workspace_id` + `before_id`), create (in the project directory or in
-  a new worktree), fork, archive, restore, delete, reload and takeover, and the
-  workspaces with their git branches.
+  a new worktree), fork, archive, restore, delete, reload and takeover, the
+  worktree actions, and the workspaces with their git branches.
 - **Socket.** `SessionListSocket` is open while the list is visible and
   subscribes to nothing: it turns the global `session`, `config` and
   `invalidated` (kind `models`) frames into `SessionListEvent`s. The ViewModel

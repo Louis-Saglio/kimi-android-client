@@ -118,6 +118,18 @@ class SessionsRepository @Inject constructor(
             json.decodeFromString<Envelope<SessionDto>>(responseBody).toResult().map { it.toDomain() }
         }
 
+    /** Answers the session as the action left it; a setup the action started or stopped
+     * goes on reporting through the session frames. */
+    suspend fun actOnWorktree(
+        settings: ServerSettings,
+        sessionId: String,
+        action: SessionWorktree.Action,
+    ): Result<Session> =
+        // The route refuses a request with a JSON content type and no body.
+        api.post(settings, "/api/v1/sessions/$sessionId/worktree:${action.wire}", api.jsonBody {}) { responseBody ->
+            json.decodeFromString<Envelope<SessionDto>>(responseBody).toResult().map { it.toDomain() }
+        }
+
     /** Allowed on a running session. Does not bump `updated_at`, so an undo reinserts the
      * row at its old position. */
     suspend fun archiveSession(settings: ServerSettings, sessionId: String): Result<Boolean> =

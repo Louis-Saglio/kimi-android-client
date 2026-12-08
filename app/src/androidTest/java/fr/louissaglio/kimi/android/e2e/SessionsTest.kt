@@ -107,6 +107,83 @@ class SessionsTest : E2eTest() {
         }
     }
 
+    @Test
+    fun aWorktreeWhoseSetupFailedContinuesInTheProjectFolder() {
+        Bench.script(marker, say("Ready in the project folder"))
+        val folder = "repo-$marker"
+        val prompt = "$marker hello"
+        val repository = Bench.createDirectory(folder, git = true, holdCheckout = true, failCheckout = true)
+        try {
+            App.openSession(Bench.createSession(cwd = repository, worktreeBranch = "main"))
+            waitForDescription("Message input")
+            waitForText("Creating the worktree from main")
+            send(prompt)
+            waitForText("Waiting for the worktree")
+
+            Bench.createDirectory("$folder-go")
+            waitForText("The worktree could not be created")
+            waitForText("Failed at: create the worktree from main")
+            waitForText("bench: checkout refused")
+            waitForText("Your message waits")
+            assertEquals(1, compose.onAllNodesWithText(prompt, substring = true).fetchSemanticsNodes().size)
+            assertTrue("the held prompt ran before the user chose", Bench.requests(marker).isEmpty())
+
+            hideKeyboard()
+            compose.onNode(hasText("Continue in the project folder") and hasClickAction()).performClick()
+            waitForText("Ready in the project folder")
+            waitUntilGone("The worktree could not be created")
+            waitForText(repository, substring = false)
+            assertEquals(1, compose.onAllNodesWithText(prompt, substring = true).fetchSemanticsNodes().size)
+            assertEquals(listOf("finished"), Bench.requestStates(marker))
+        } finally {
+            Bench.createDirectory("$folder-go")
+        }
+    }
+
+    @Test
+    fun aWorktreeWhoseSetupFailedIsRetriedOnceTheCauseIsGone() {
+        Bench.script(marker, say("Ready in the retried worktree"))
+        val folder = "repo-$marker"
+        val prompt = "$marker hello"
+        val repository = Bench.createDirectory(folder, git = true, failCheckout = true)
+        App.openSession(Bench.createSession(cwd = repository, worktreeBranch = "main"))
+        waitForDescription("Message input")
+        waitForText("The worktree could not be created")
+        // A failed setup still holds the next prompt.
+        send(prompt)
+        waitForText(prompt)
+        waitForText("Your message waits")
+
+        Bench.createDirectory("$folder-fixed")
+        hideKeyboard()
+        compose.onNode(hasText("Retry", substring = false) and hasClickAction()).performClick()
+        waitForText("Ready in the retried worktree")
+        waitForText("Worktree · kimi/")
+        assertFalse(isShown("The worktree could not be created"))
+        assertEquals(listOf("finished"), Bench.requestStates(marker))
+    }
+
+    @Test
+    fun aRunningWorktreeSetupIsStoppedThenRetried() {
+        val folder = "repo-$marker"
+        val repository = Bench.createDirectory(folder, git = true, holdCheckout = true)
+        try {
+            App.openSession(Bench.createSession(cwd = repository, worktreeBranch = "main"))
+            waitForDescription("Message input")
+            waitForText("Creating the worktree from main")
+            compose.onNode(hasText("Stop setup") and hasClickAction()).performClick()
+            waitForText("The worktree setup was stopped")
+            waitForText("Stopped at: create the worktree from main")
+
+            Bench.createDirectory("$folder-go")
+            compose.onNode(hasText("Retry", substring = false) and hasClickAction()).performClick()
+            waitForText("Worktree · kimi/")
+            assertFalse(isShown("The worktree setup was stopped"))
+        } finally {
+            Bench.createDirectory("$folder-go")
+        }
+    }
+
     /** A queue read (`GET …/prompts`) answered after the prompt's own answer. */
     private fun queueReadAfterSend(answered: List<String>): Boolean {
         val sent = answered.indexOfFirst { it.startsWith("POST ") && it.endsWith("/prompts") }

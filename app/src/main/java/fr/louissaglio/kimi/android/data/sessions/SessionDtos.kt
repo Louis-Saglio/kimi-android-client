@@ -48,6 +48,24 @@ data class WorktreeDto(
 @Serializable
 data class WorktreeSetupDto(
     val status: String = "",
+    val steps: List<WorktreeStepDto> = emptyList(),
+    val failure: WorktreeFailureDto? = null,
+)
+
+@Serializable
+data class WorktreeStepDto(
+    val kind: String = "",
+    val state: String = "",
+    val ref: String? = null,
+    val output: String? = null,
+)
+
+@Serializable
+data class WorktreeFailureDto(
+    val kind: String = "",
+    @SerialName("remote_ref") val remoteRef: String? = null,
+    @SerialName("conflict_files") val conflictFiles: List<String> = emptyList(),
+    @SerialName("timeout_seconds") val timeoutSeconds: Int? = null,
 )
 
 @Serializable
@@ -113,6 +131,22 @@ internal fun SessionDto.toDomain(): Session = Session(
 private fun WorktreeDto.toDomain(): SessionWorktree = SessionWorktree(
     branch = branch?.takeIf { it.isNotBlank() },
     setup = SessionWorktree.Setup.fromWire(setup.status),
+    step = (setup.steps.lastOrNull { it.state in CURRENT_STEP_STATES } ?: setup.steps.firstOrNull { it.state == "pending" })
+        ?.let { step ->
+            SessionWorktree.SetupStep(
+                kind = SessionWorktree.SetupStep.Kind.fromWire(step.kind),
+                ref = step.ref?.takeIf(String::isNotBlank),
+                output = step.output?.takeIf(String::isNotBlank),
+            )
+        },
+    failure = setup.failure?.let { failure ->
+        SessionWorktree.SetupFailure(
+            kind = SessionWorktree.SetupFailure.Kind.fromWire(failure.kind),
+            remoteRef = failure.remoteRef?.takeIf(String::isNotBlank),
+            conflictFiles = failure.conflictFiles,
+            timeoutSeconds = failure.timeoutSeconds,
+        )
+    },
     heldPrompt = heldPrompt?.let { held ->
         SessionWorktree.HeldPrompt(
             promptId = held.promptId,
@@ -121,6 +155,9 @@ private fun WorktreeDto.toDomain(): SessionWorktree = SessionWorktree(
         )
     },
 )
+
+/** The states of the step a setup is at or ended on. */
+private val CURRENT_STEP_STATES = setOf("running", "failed", "stopped")
 
 internal fun SessionDto.toArchivedDomain(): ArchivedSession = ArchivedSession(
     id = id,

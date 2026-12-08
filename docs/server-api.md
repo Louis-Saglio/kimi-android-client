@@ -112,15 +112,17 @@ scenarios, 0 failures). Live verification used the end-to-end bench on server
   remote_ref?, remote?, remote_source?}]}` (verified:
   `{"is_repo":true,"head_branch":"main","dirty":false,"remotes":[],"branches":[{"name":"main","committed_at":"2026-12-04T04:39:51.000Z"}]}`);
   `POST /api/v1/sessions/{id}/worktree:retry|cancel|use_local|recreate`
-  (each returns the updated session; source-derived); `GET
+  (each returns the updated session; verified for the first three, Sessions
+  → Worktree actions); `GET
   /api/v1/worktrees` (verified: one item `{path, name, repo_root,
   workspace_id, workspace_name, branch, origin:"product", sessions:[{id,
   title, archived, busy}]}`), `POST /api/v1/worktrees:inspect|remove|lookup`.
   New error codes in Response envelope. **App impact:** the new-session
   dialog offers a worktree for a git repository and the chat follows the
-  setup (Sessions → Create, Workspaces → Git branches; ticket 234).
-  Recovering a failed setup and deleting a session with its worktree are
-  tickets 235 and 236.
+  setup (Sessions → Create, Workspaces → Git branches; ticket 234); the chat
+  stops a running setup and retries or gives up a failed or stopped one
+  (Sessions → Worktree actions; ticket 235). Deleting a session with its
+  worktree is ticket 236.
 - **Agent frame: `missing_model` and `profile_revision`** (commit `f89a339b`;
   WebSocket → Session frames). The app reads `missing_model` (a send on such
   a session first writes the default model); neither client reads
@@ -3407,12 +3409,13 @@ Every REST response is JSON wrapped in an envelope:
   live):** the envelopes probed in this run — `40401`, `40001` (including
   the `{tail}` "unsupported action"), `40910`, `40902` and the file `40407` —
   carried no `stack`. Do not rely on it either way.
-- **2.9.0 codes** (none reaches the app today): `40422` directory not found,
+- **2.9.0 codes** (only `40943` reaches the app, shown with its `msg`): `40422` directory not found,
   `40423` worktree not found, `40937` worktree remove failed (details
   `{reason:"in_use"|"session_busy"|"unknown", output}`), `40938` worktrees
   unsupported, `40941` primary directory of an implicit workspace, `40942`
-  UI-preferences type mismatch, `40943` worktree state invalid (e.g. `:fork`
-  while a worktree setup runs), `41306` UI preferences too large.
+  UI-preferences type mismatch, `40943` worktree state invalid (`:fork`
+  while a worktree setup runs, a second held prompt, a worktree action that
+  does not fit the setup's state), `41306` UI preferences too large.
 
 ## Meta
 
@@ -3810,8 +3813,14 @@ Session object, verified live on 2.8.1 (create/list/get share it):
   sessions omit it. Once the setup is `ready`, `cwd` and `environment_cwd`
   name the worktree while `workspace_root` stays the project root. `branch`
   and `path` are set as soon as the create step ran, while the setup still
-  reads `running`. The chat reads `branch`, `setup.status` and
-  `held_prompt.prompt_id`.
+  reads `running`. Each of `setup.steps[]` is `{kind:
+  "prune"|"fetch"|"create"|"changes"|"include", state:
+  "pending"|"running"|"done"|"failed"|"stopped"|"skipped", ref?, command?,
+  output?}`; `output` is the command's (git's) output, kept on a failed or
+  stopped step. A setup that ended `local` keeps its `failure`. The chat reads
+  `branch`, `setup.status`, the step in state `running`, `failed` or
+  `stopped` (else the first `pending` one) with its `kind`, `ref` and
+  `output`, `setup.failure`, and `held_prompt`.
 - `cwd` is top-level since 2.7.0; `metadata` carries only custom keys (the
   reserved `goal` key is dropped). `activity` is `idle` / `turn` (a
   main-agent turn runs) / `background` (no main turn, but detached tasks or
@@ -3993,10 +4002,12 @@ the 2.9.0 bench, 2026-12-08:
   (`stopped_step:"create"`) with the prompt still held and no `failure`: a
   `stopped` setup holds prompts.
 
+- **`failed` and `stopped` setups hold prompts** like a running one (a prompt
+  sent after the failure answered `queued` and ran after `:retry`); only
+  `ready` and `local` release them.
+
 Source-derived (`services/worktrees/`):
 
-- `failed` and `stopped` setups hold prompts like a running one; only `ready`
-  and `local` release them.
 - `held_prompt.failure` (`{code, msg}`) is set when the released prompt could
   not be sent (its dispatch failed, or the server stopped before sending it:
   "the server stopped before this prompt could be sent; send it again"); the
@@ -4024,8 +4035,8 @@ over its answer. It reads `branch`, `setup.status`, and `held_prompt`'s
 `prompt_id`, text parts and `failure`.
 
 - While the setup runs, the top bar says "Preparing the worktree…"; a failed
-  or stopped setup says so there instead, and its held prompt no longer shows
-  as waiting. Once `ready`, the top bar shows the branch.
+  or stopped setup says so there instead. Once `ready`, the top bar shows the
+  branch. Recovering a failed or stopped setup: Worktree actions below.
 - The held prompt shows as a bubble from `held_prompt` (a chat opened after
   the send shows it too), keyed by its prompt id; the queue read keeps it
   while the setup holds prompts or while `held_prompt` names it, and is read
@@ -4034,6 +4045,51 @@ over its answer. It reads `branch`, `setup.status`, and `held_prompt`'s
   `…/steer`: the server refuses it with `40943`, shown with the draft kept.
 - A `held_prompt` with a `failure` is reported once ("Your message did not
   run: …"), its bubble goes and its text returns to an empty composer.
+
+### Worktree actions — `POST /api/v1/sessions/{id}/worktree:<action>`
+
+**2.9.0** (verified on the 2.9.0 bench, 2026-12-08, for `retry`,
+`use_local` and `cancel`). Each answers the session object as the action left
+it, and the `session`/`updated` frames follow as for a create. The body is
+`{}` (`retry` also takes `{use_remote?, include_local_changes?}` to change
+the request); a request with a JSON content type and **no body** answers
+`50001` `"Body cannot be empty when content-type is set to
+'application/json'"`. A request that does not fit the setup's state answers
+**`40943`** with a readable `msg`.
+
+- **`:retry`** — a failed or stopped setup starts again (new branch name, new
+  `started_at`): the answer has `setup.status:"running"` with its steps
+  `pending`, and the held prompt runs once the setup is `ready`. While the
+  setup runs: `40943` `"worktree setup is running; only a failed or stopped
+  setup can be retried"`.
+- **`:use_local`** — a failed or stopped setup gives up its worktree: the
+  answer has `setup.status:"local"` (the `failure` and steps stay) and
+  `held_prompt`; the held prompt's turn then starts in the project root, and
+  the session frame after it drops `held_prompt`. Again: `40943` `"worktree
+  setup is local; it cannot switch to local mode"`.
+- **`:cancel`** — stops a running setup (it kills the running git command) and
+  removes what it made: the answer has `setup.status:"stopped"`,
+  `stopped_step`, the step `state:"stopped"` with its output so far, and no
+  `failure`. Again: `40943` `"worktree setup is stopped, not running"`.
+- **`:recreate`** — rebuilds a worktree whose directory went missing, from
+  its recorded branch (source-derived; not used by the app).
+
+A failing `git worktree add` (the bench's `post-checkout` hook exiting 1) ends
+the setup `failed` with `failure.kind:"create_failed"`,
+`stopped_step:"create"` and the create step `failed`, its `output` git's
+(`"Preparing worktree (new branch 'kimi/…')\nHEAD is now at …\nbench:
+checkout refused\n"`); the server removes the directory and the branch, so
+`:retry` is allowed.
+
+**What the app does.** While the setup runs, the chat shows the step it is at
+(from the step's `kind` and `ref`) with Stop setup (`:cancel`). Once it failed
+or stopped, a card says why: a title from `failure.kind` (or "stopped"), the
+failure's details (`remote_ref`, `timeout_seconds`, `conflict_files`), the
+step it ended on, the last lines of that step's `output`, and, while a
+prompt is held, that the message waits. It offers Retry (`:retry` with `{}`)
+and Continue in the project folder (`:use_local`). One action at a time; its
+answer shows unless a session frame arrived while it was out, and a refusal
+shows the server's `msg`.
 
 ### Get one — `GET /api/v1/sessions/{id}`
 
@@ -6805,6 +6861,16 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-08 on `2.9.0` through the end-to-end bench started by hand, then
+  `SessionsTest`: worktree sessions on a bench repository whose
+  `post-checkout` hook fails `git worktree add`. The setup ended `failed`
+  (`create_failed`, the create step's `output` git's and the hook's), with a
+  prompt sent during the setup still held. `:use_local` answered the session
+  `local` with `held_prompt` and the prompt ran once; `:retry` after the hook
+  was fixed answered `running`, reached `ready` and ran the held prompt once;
+  `:cancel` on a setup held by the hook answered `stopped`. A second call of
+  each answered `40943`; `:retry` with no body answered `50001`.
 
 - 2026-12-08 on `2.9.0` through the end-to-end bench started by hand, then
   `SessionsTest`: a worktree session on a repository with one commit,

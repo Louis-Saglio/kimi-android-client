@@ -32,9 +32,11 @@
 //   POST /drop/stop             -> {dropped} passes requests again; dropped counts the
 //                               requests cut
 //   POST /script                {match, steps: Step[]} -> {}
-//   POST /session               {title?, cwd?, permissionMode?, planMode?, prompts?: string[]} -> {id, cwd}
-//                               creates a session through the server's API and
-//                               runs each prompt to the end of its turn
+//   POST /session               {title?, cwd?, permissionMode?, planMode?, worktreeBranch?,
+//                               prompts?: string[]} -> {id, cwd}
+//                               creates a session through the server's API (in a new
+//                               worktree made from worktreeBranch, without waiting for
+//                               its setup) and runs each prompt to the end of its turn
 //                               (script the prompts first)
 //   POST /session/<id>/prompt   {text} -> {} sends a prompt without waiting, as
 //                               another client (the web UI) would
@@ -51,13 +53,16 @@
 //   POST /session/<id>/approval {decision?: "approved" | "rejected"} answers the
 //                               session's pending approval (waiting for one), as
 //                               another client would -> {interactionId}
-//   POST /dir                   {name, git?, holdCheckout?} -> {path} creates a directory
-//                               (a workspace); with git: true, a git repository on
-//                               branch main holding one commit. With holdCheckout: true,
-//                               every checkout in it (the server's `git worktree add`)
-//                               waits until the directory <path>-go exists: POST /dir
-//                               {name: "<name>-go"} releases it (it gives up after 120 s
-//                               or once <path> is gone)
+//   POST /dir                   {name, git?, holdCheckout?, failCheckout?} -> {path}
+//                               creates a directory (a workspace); with git: true, a git
+//                               repository on branch main holding one commit. With
+//                               holdCheckout: true, every checkout in it (the server's
+//                               `git worktree add`) waits until the directory <path>-go
+//                               exists: POST /dir {name: "<name>-go"} releases it (it
+//                               gives up after 120 s or once <path> is gone). With
+//                               failCheckout: true, every checkout then fails, printing
+//                               "bench: checkout refused", until the directory
+//                               <path>-fixed exists
 //   GET  /answered?since=<n>    -> {answered: ["METHOD /path", ...], total} the requests
 //                               the forwarding port answered, in the order their answers
 //                               ended, from the n-th on
@@ -283,7 +288,7 @@ await writeConfig([], false);
 let serverLog = '';
 
 // Git runs with the server's HOME, so the machine's own git config (signing, hooks) stays out.
-async function initRepository(path: string, holdCheckout: boolean): Promise<void> {
+async function initRepository(path: string, holdCheckout: boolean, failCheckout: boolean): Promise<void> {
   const git = (...args: string[]) =>
     promisify(execFile)('git', ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', ...args], {
       cwd: path,
@@ -293,20 +298,20 @@ async function initRepository(path: string, holdCheckout: boolean): Promise<void
   await writeFile(join(path, 'README.md'), 'bench repository\n');
   await git('add', 'README.md');
   await git('commit', '-m', 'initial commit');
+  if (!holdCheckout && !failCheckout) return;
+  // `git worktree add` exits with the post-checkout hook's status.
+  const lines = ['#!/bin/sh'];
   if (holdCheckout) {
-    const hook = join(path, '.git', 'hooks', 'post-checkout');
     // Bounded, so a scenario that fails before releasing it leaves no loop behind.
-    await writeFile(
-      hook,
-      [
-        '#!/bin/sh',
-        'end=$(($(date +%s) + 120))',
-        `while [ ! -d '${path}-go' ] && [ -d '${path}' ] && [ "$(date +%s)" -lt "$end" ]; do sleep 0.1; done`,
-        '',
-      ].join('\n'),
-      { mode: 0o755 },
+    lines.push(
+      'end=$(($(date +%s) + 120))',
+      `while [ ! -d '${path}-go' ] && [ -d '${path}' ] && [ "$(date +%s)" -lt "$end" ]; do sleep 0.1; done`,
     );
   }
+  if (failCheckout) {
+    lines.push(`if [ ! -d '${path}-fixed' ]; then echo 'bench: checkout refused' >&2; exit 1; fi`);
+  }
+  await writeFile(join(path, '.git', 'hooks', 'post-checkout'), [...lines, ''].join('\n'), { mode: 0o755 });
 }
 
 function startServer(): ChildProcess {
@@ -552,9 +557,13 @@ const control = createServer(async (req, res) => {
       script(String(match), steps as Step[]);
       send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/session') {
-      const { title, cwd, prompts, permissionMode, planMode } = await bodyOf(req);
+      const { title, cwd, prompts, permissionMode, planMode, worktreeBranch } = await bodyOf(req);
       const root = cwd ?? workspace;
-      const session = await api('POST', '/api/v1/sessions', { workspace_root: root, ...(title ? { title } : {}) });
+      const session = await api('POST', '/api/v1/sessions', {
+        workspace_root: root,
+        ...(title ? { title } : {}),
+        ...(worktreeBranch ? { worktree: { source_branch: String(worktreeBranch) } } : {}),
+      });
       if (permissionMode || planMode) {
         await api('POST', `/api/v1/sessions/${session.id}/profile`, {
           agent_config: { ...(permissionMode ? { permission_mode: permissionMode } : {}), ...(planMode ? { plan_mode: true } : {}) },
@@ -599,10 +608,10 @@ const control = createServer(async (req, res) => {
       await restartServer(((removeModels ?? []) as unknown[]).map(String), sessionIndex === true);
       send(res, 200, {});
     } else if (req.method === 'POST' && url.pathname === '/dir') {
-      const { name, git, holdCheckout } = await bodyOf(req);
+      const { name, git, holdCheckout, failCheckout } = await bodyOf(req);
       const path = join(home, String(name).replace(/[^A-Za-z0-9._-]/g, '_'));
       await mkdir(path, { recursive: true });
-      if (git === true) await initRepository(path, holdCheckout === true);
+      if (git === true) await initRepository(path, holdCheckout === true, failCheckout === true);
       send(res, 200, { path });
     } else if (req.method === 'POST' && url.pathname === '/workspaces') {
       const { count } = await bodyOf(req);
