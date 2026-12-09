@@ -78,6 +78,77 @@ job installed it and restarted the server at 19:23 UTC. This revision
 therefore reinstates the 2.6 conversation protocol, now verified against
 `2.6.3`.
 
+**Drift notes for 2.9.1 (not migrated yet; the rest of this document still
+describes 2.9.0).** The drift from 2.9.0 to 2.9.1 is **one behaviour change
+on the wire: a tool call whose arguments are invalid is now a failed
+`tool_call` item instead of a hidden retry; no route, frame, field or enum
+changed shape**. Reviewed through a local diff of the two release tags
+(60 files): nothing under `packages/kap-server` changed (its published
+contract included), and the web bundle differs only in its build stamp
+(date and commit strings). The three changes are in `packages/core` and
+`packages/agent-core-v2` (`apps/kimi-code/CHANGELOG.md`, 2.9.1). The
+unchanged end-to-end suite passed against 2.9.1 (2026-12-09: 123 scenarios,
+0 failures, no "Dropping undecodable" in logcat). Live verification used the
+end-to-end bench on servers `2.9.1` and `2.9.0` with the testkit fake model,
+side by side, the model scripted to send three Bash calls in a row: one with
+truncated JSON arguments (`{"command": "echo hi`), one with blank arguments
+and one with `{}` (missing `command`).
+
+- **Invalid tool-call arguments become a failed tool call** (commit
+  `4de5b72`, PR 6070; verified live). On **2.9.0** the server hid such a call:
+  `item.started` (`stage:"input"`), then `item.removed`, the step ended
+  `outcome:"failed"`/`finish_reason:"error"`, and a `turn.updated` `retry`
+  named the problem before the model was asked again (the turn's steps
+  re-used index 1):
+
+  ```json
+  {"type":"item.removed","turn_id":"t_2e1b989097d5","item_id":"call_0_0",…}
+  {"type":"turn.updated","turn_id":"t_2e1b989097d5","step":{"index":1,"outcome":"failed","started_at":"2026-12-09T04:37:01.188Z","ended_at":"2026-12-09T04:37:01.217Z","finish_reason":"error"},…}
+  {"type":"turn.updated","turn_id":"t_2e1b989097d5","retry":{"attempt":1,"next_attempt":2,"max_attempts":10,"delay_ms":0,"error":{"name":"invalid_tool_arguments","message":"Tool call \"Bash\" was not executed because its arguments were invalid: Tool arguments are not valid JSON. Generate a new tool call with valid arguments."}},…}
+  ```
+
+  On **2.9.1** the call stays in the conversation: `item.started`
+  (`stage:"input"`), `item.updated` `set:{stage:"executing", input:{}}`, then
+  `item.ended` with **`outcome:"failed"`**, **`input:{}`** whatever the model
+  sent, and the reason as the usual `error` string; the step ends
+  `outcome:"completed"`, `finish_reason:"tool_use"`, no `retry` is sent, and
+  the model receives the same text as the call's result and goes on. Verbatim
+  (session id trimmed):
+
+  ```json
+  {"type":"item.ended","turn_id":"t_c6afb3405651","item":{"type":"tool_call","item_id":"call_0_0","step_index":1,"status":"ended","created_at":"2026-12-09T04:36:28.015Z","name":"Bash","input":{},"started_at":"2026-12-09T04:36:28.015Z","outcome":"failed","error":"Invalid args for tool \"Bash\": Tool arguments are not valid JSON: Unterminated string in JSON at position 20 (line 1 column 21)\n\nReceived arguments:\n{\"command\": \"echo hi\n\nUpdate the arguments and call the tool again.","ended_at":"2026-12-09T04:36:28.016Z"},"session_id":"session_959f…","agent_id":"main"}
+  ```
+
+  The `error` text is `Invalid args for tool "<name>": <issue>\n\nReceived
+  arguments:\n<what the model sent, cut at 2000 characters>\n\nUpdate the
+  arguments and call the tool again.`; for a schema failure the issue reads
+  like `must have required property 'command'` and the received arguments are
+  the parsed object, pretty-printed. The turns page holds the same failed
+  items after a reload, so they survive it. The `invalid_tool_arguments`
+  error kind is gone from the engine: a `retry` whose `error.name` is
+  `invalid_tool_arguments` no longer exists (the other retries, e.g. HTTP
+  503, are unchanged). **App impact:** none that breaks. The app already
+  renders a failed tool call: on 2.9.1 the Bash row reads "Bash ✗" with no
+  description (the input is `{}`), its tool group reads "N tool calls ·
+  error" even though the turn recovered, and expanding the row shows `{}`
+  then the error text (checked on the emulator with a throwaway scenario,
+  2026-12-09). On 2.9.0 such a call left no row, since the server removed
+  the item. The app has no code for `invalid_tool_arguments`.
+  Covered by the pin ticket (240), which adds a scenario for it.
+- **Unknown provider fields kept per model** (commit `b2f47b8`, PR 5871;
+  engine-internal). Extension fields an OpenAI-compatible provider adds to
+  assistant content parts and tool calls (e.g. Gemini thought signatures) are
+  stored under a `passthrough` key and replayed only to the same endpoint and
+  model. The agent state snapshot (`state-manifest.d.ts`) gained an optional
+  `passthrough` on text and think parts; no conversation item carries it.
+- **Tool parameter schemas normalised** (commit `2d03874`, PR 6078;
+  engine-internal). A tool registered without a top-level `type` gets
+  `type:"object"` and empty `properties`, so MCP tools with empty schemas no
+  longer fail strict providers. Source-derived: the tools catalog (`GET
+  /api/v1/tools`) may show `{"type":"object","properties":{}}` for such a
+  tool where it showed the raw schema; the app does not read tool
+  parameters.
+
 The drift from 2.8.1 to 2.9.0 is **additive on the wire: one new item
 outcome (a failed compaction), per-session git worktrees, two agent-frame
 fields, a UI-preferences store, and deprecations on the prompt body; no route,
@@ -6896,6 +6967,21 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-09 on `2.9.1` and `2.9.0` (2.9.1 not yet the pinned version)
+  through two end-to-end benches started by hand side by side, the bench's
+  `call` step given the testkit's `rawArguments`: three Bash calls in one
+  turn (truncated JSON, blank arguments, `{}`), then a reply. On 2.9.1 each
+  call ended as a `tool_call` item with `outcome:"failed"`, `input:{}` and
+  the `Invalid args for tool "Bash": …` error, every step ended `completed`,
+  the model's next request carried the same text as the call's result, the
+  turn ended `completed`, and `GET …/agents/main/turns` returned the three
+  failed items. On 2.9.0 the same script gave `item.removed` for each call,
+  a failed step and a `retry` with `error.name:"invalid_tool_arguments"`,
+  and no item stayed. A throwaway app scenario on 2.9.1 (not committed)
+  showed the failed row as "Bash ✗" in a "2 tool calls · error" group,
+  `{}` and the error text once expanded, and the reply after it. The
+  unchanged suite against 2.9.1: 123 scenarios, 0 failures, 288 s.
 
 - 2026-12-08 on `2.9.0` through the end-to-end bench (`ModelTest`): a fresh
   session switched to the thinking model with `{"model":…}` alone kept
