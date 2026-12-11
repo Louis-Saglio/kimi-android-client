@@ -78,6 +78,111 @@ job installed it and restarted the server at 19:23 UTC. This revision
 therefore reinstates the 2.6 conversation protocol, now verified against
 `2.6.3`.
 
+**Drift notes for 2.10.0 (not migrated yet; the rest of this document still
+describes 2.9.0, and the 2.9.1 notes below still apply).** The drift from
+2.9.1 to 2.10.0 is **one removed route the app uses (global and in-session
+message search), a fix that ends the session list's index lag, and additive
+fields (client kind and visibility on sessions and workspaces); no frame or
+field the app reads changed shape**. Reviewed through a local diff of the two
+release tags (246 commits, 2649 files): `packages/kap-server/src`, its
+published contract (`packages/kap-server/schema/contract.txt`, shape names
+normalised), `packages/agent-core-v2` and `apps/kimi-code/CHANGELOG.md`
+(2.10.0). The unchanged end-to-end suite against 2.10.0 (2026-12-11): 123
+scenarios, **4 failures** (the two `SearchTest` scenarios and the two
+`SessionListTest` index-lag scenarios), no "Dropping undecodable" in logcat.
+Live verification used the end-to-end bench on server `2.10.0` started by
+hand, with the testkit fake model.
+
+- **Message search is gone** (commit `827dc5f`, PR 4845; verified live).
+  `POST /api/v1/search` no longer exists, global or scoped to a session
+  (`container.session_id`): Fastify answers a plain 404 with no envelope.
+  Verbatim, with and without a `container`:
+
+  ```
+  HTTP/1.1 404 Not Found
+  {"message":"Route POST:/api/v1/search not found","error":"Not Found","statusCode":404}
+  ```
+
+  The `[database]` keys `global_search`, `search`, `search_sync_session_cap`,
+  `search_sync_debounce_ms` and their environment variables
+  (`KIMI_CODE_GLOBAL_SEARCH`, `KIMI_CODE_SEARCH_WORKER`, …) are ignored, with
+  a config warning naming each one that is still set. The 50001 "global
+  search is disabled" answer is gone with the route. The web client sends no
+  message search on either version; its only text search left is the
+  session list's `query` (below). **App impact (breaks):** both search
+  screens (across sessions, from the session list; inside a session, from the
+  chat) show "Unexpected server response (HTTP 404)" with a Retry that fails
+  the same way, where a server with search off used to show "Search is
+  disabled on this server" (seen in the failure dumps of
+  `SearchTest#aSearchAcrossSessionsOpensTheMatchingSession` and
+  `#aSearchInsideTheSessionFindsItsMessage`).
+- **Session list text filter** (unchanged route, now the only search;
+  verified live). `GET /api/v1/sessions?query=<text>` keeps the sessions
+  whose title or last prompt contains the text, case-insensitively, in the
+  flat and the `view=by_workspace` answers. It does not look into replies or
+  earlier prompts: on the bench, a session titled "Otter notes" whose prompt
+  was `walrus-prompt please` and whose reply mentioned "narwhal" matched
+  `query=otter` and `query=walrus`, not `query=narwhal`.
+- **The session index no longer drops a new folder's session** (commit
+  `b9dcf32`, PR 6021, "keep sessions created during a session index rebuild";
+  the minidb index is also replaced by one on `node:sqlite`, commit
+  `827dc5f`; verified live). With the default index (`[database] base =
+  true`, still a valid key), a session created in a new folder stays in
+  `GET /api/v1/sessions`: on the bench, 10 sessions each in a new folder,
+  the list polled every 0.5 s for 20 s after each, never missed one; and the
+  two scenarios that wait for the drop (10 attempts each, with the filler
+  workspaces that made it happen about one attempt in two on 2.9.x) saw
+  none. **App impact:** none that breaks. The app's guard for the lag
+  (`RecentlyAddedSessions`, the 90 s keep and its
+  `findUnarchivedSession` check) now has no server behaviour to answer, and
+  the two scenarios that need the lag fail with "the server listed all of 10
+  sessions created in new folders".
+- **Client kind and visibility on sessions and workspaces** (verified live;
+  frames source-derived from the contract). Session objects (list, get,
+  create, the `session` global event) and workspace objects (`GET
+  /api/v1/workspaces`, the `workspace` global event) gain optional
+  `client_kind` (`desktop`, `desktop/rc`, `cli`, `cli/web`, `cli/rc`,
+  `vscode`, `acp`: the client that created it) and `visibility` (a list of
+  `desktop`, `cli`, `vscode`, `acp`: the clients whose lists show it). The
+  server reads the caller's kind from the header `x-kimi-caller-client-kind`,
+  else from how it was started: `kimi web` is `cli`, and its HTTP callers
+  count as `cli/web`. A session the app creates on the bench:
+
+  ```json
+  {"id":"session_f58101e9-…","title":"Probe A","client_kind":"cli/web","visibility":["desktop","cli"],"activity":"idle","last_turn_outcome":"completed"}
+  ```
+
+  The session list, the workspace list, its `session_count` and the worktree
+  inventory now leave out what is not visible to the caller's kind
+  (source-derived): on a `kimi web` server, sessions and projects created
+  from VS Code or an ACP editor are hidden; sessions from the terminal CLI,
+  the desktop app and the web or this app all show, and sessions without
+  `visibility` (made before 2.10.0) show everywhere. On the bench a list with
+  `x-kimi-caller-client-kind: vscode` returned none of the web-created
+  sessions. New routes `GET /api/v1/sessions:importable?target=…` (sessions
+  of other client kinds hidden from `target`, grouped by directory, cursor
+  paged) and `POST /api/v1/sessions:import {ids, target}` (adds `target` to
+  their visibility) serve the desktop app's import flow. **App impact:**
+  none; the app sends no client-kind header and ignores the new fields.
+- **Smaller changes** (source-derived unless said). `GET
+  /api/v1/workspaces/{id}/git/branches` adds an optional
+  `worktree_unavailable_reason` (`not_git_repo`, `repo_subdirectory`,
+  `invalid_git_metadata`, `empty_repo`, `git_unavailable`,
+  `git_check_failed`) next to `is_repo:false`; the web client keeps its one
+  message "The current project is not a Git repository." and uses the reason
+  only internally. `GET`/`POST /api/v1/config` gain an optional
+  `update_channel` (`latest`, `canary`, `stable`). `POST
+  /api/v1/oauth/logout` accepts `reason:"revoked"`, and OAuth workspace names
+  may be empty. A session created with a `title` now gets a custom title and
+  keeps its `updated_at`. A `session` event for an archive carries the closed
+  session's facts (no running activity). Stopping a prompt right after
+  sending it (`…/prompts/{id}:abort` before the turn starts) cancels it
+  instead of letting it run later. The conversation feed now builds deltas
+  and `retry` from the engine's loop events (`llm.delta.part`, `llm.retry`):
+  the frames the app reads keep their shape, and the suite's streaming,
+  retry and steer scenarios pass. `/meta` is unchanged apart from the
+  version (same `capabilities`, same experimental flags).
+
 **Drift notes for 2.9.1 (not migrated yet; the rest of this document still
 describes 2.9.0).** The drift from 2.9.0 to 2.9.1 is **one behaviour change
 on the wire: a tool call whose arguments are invalid is now a failed
@@ -6967,6 +7072,22 @@ There are no `seq`, `epoch` or `resync_required` fields on 2.6.0. The old v3
 protocol (0.43.0, removed in 2.0.2) remains gone.
 
 ## Verification log
+
+- 2026-12-11 on `2.10.0` (not yet the pinned version) through the end-to-end
+  bench started by hand: `POST /api/v1/search`, with and without a
+  `container`, answered a plain HTTP 404 `Route POST:/api/v1/search not
+  found`; `/meta` carried the same capabilities and experimental flags as
+  2.9.0; a session created through the bench read `client_kind:"cli/web"`,
+  `visibility:["desktop","cli"]` (its workspace too) and was absent from a
+  list asked with `x-kimi-caller-client-kind: vscode`; `GET
+  /api/v1/sessions?query=` matched a session's title and last prompt, not
+  its reply; `GET /api/v1/sessions:importable?target=desktop` answered an
+  empty `{total:0, groups:[]}`. With the server restarted on its default
+  session index, 10 sessions each created in a new folder stayed in the
+  list over 20 s of polling every 0.5 s. The unchanged suite against
+  2.10.0: 123 scenarios, 4 failures (`SearchTest` ×2 on the 404,
+  `SessionListTest` ×2 waiting for an index drop that no longer happens),
+  431 s, no "Dropping undecodable".
 
 - 2026-12-09 on `2.9.1` and `2.9.0` (2.9.1 not yet the pinned version)
   through two end-to-end benches started by hand side by side, the bench's
